@@ -1,42 +1,42 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 网盘平台。识别规则见 `ShareLinkParser`，解析能力见 `SharePlatform.isResolvable`。
+/// Cloud drive platforms. Detection rules are in `ShareLinkParser`, resolving support in `SharePlatform.isResolvable`.
 public enum SharePlatform: String, Codable, CaseIterable, Sendable, Identifiable {
     case quark, uc, xunlei, baidu, c139, pan123, pan115, guangya, ilanzou, lanzou, aliyun, gdrive, onedrive
     case pikpak, cloud189, dropbox, ctfile
-    /// 只有「我的网盘」（没有分享链接）
+    /// Only "My Drive" (no share links)
     case webdav
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .quark: return "夸克网盘"
-        case .uc: return "UC 网盘"
-        case .xunlei: return "迅雷网盘"
-        case .baidu: return "百度网盘"
-        case .c139: return "139 网盘"
-        case .pan123: return "123 云盘"
-        case .pan115: return "115 网盘"
-        case .guangya: return "光鸭云盘"
-        case .ilanzou: return "蓝奏云优享版"
-        case .lanzou: return "蓝奏云"
-        case .aliyun: return "阿里云盘"
-        case .gdrive: return "Google 云端硬盘"
+        case .quark: return "Quark Drive"
+        case .uc: return "UC Drive"
+        case .xunlei: return "Xunlei Drive"
+        case .baidu: return "Baidu Netdisk"
+        case .c139: return "139 Cloud"
+        case .pan123: return "123Pan"
+        case .pan115: return "115 Drive"
+        case .guangya: return "GuangYa Drive"
+        case .ilanzou: return "Lanzou Cloud Plus"
+        case .lanzou: return "Lanzou Cloud"
+        case .aliyun: return "Aliyun Drive"
+        case .gdrive: return "Google Drive"
         case .onedrive: return "OneDrive"
         case .pikpak: return "PikPak"
-        case .cloud189: return "天翼云盘"
+        case .cloud189: return "Tianyi Cloud"
         case .dropbox: return "Dropbox"
-        case .ctfile: return "城通网盘"
+        case .ctfile: return "CTFile"
         case .webdav: return "WebDAV"
         }
     }
 
-    /// 已实现解析的平台（识别规则新增平台时，在实现解析器之前保持 false 会提示「暂未支持」）
+    /// Platforms with resolving implemented (when detection rules add a platform, keep false until the resolver is implemented, so it shows "not supported yet")
     public var isResolvable: Bool { true }
 
-    /// 对应的登录账号类型（不需要登录的平台为 nil）
+    /// The matching login account type (nil for platforms that need no login)
     public var accountKind: AccountKind? {
         switch self {
         case .quark: return .quark
@@ -61,7 +61,7 @@ public enum SharePlatform: String, Codable, CaseIterable, Sendable, Identifiable
     }
 }
 
-/// 链接识别结果：分享 id + 提取码 + 平台 + 原始链接
+/// Link detection result: share id + access code + platform + original link
 public struct ParsedShare: Equatable, Sendable {
     public let shareId: String
     public let pwd: String?
@@ -76,14 +76,14 @@ public struct ParsedShare: Equatable, Sendable {
     }
 }
 
-/// 一次分享解析的会话凭证
+/// Session credentials for one share resolve
 public struct ShareSession: Hashable, Sendable {
     public let platform: SharePlatform
     public let shareId: String
-    /// 分享访问令牌（夸克/UC 的 stoken；蓝奏云存提取码）
+    /// Share access token (Quark/UC's stoken; Lanzou stores the access code)
     public let stoken: String
     public let title: String
-    /// 根目录 id（夸克/UC 为 "0"）
+    /// Root folder id ("0" for Quark/UC)
     public let rootId: String
 
     public init(platform: SharePlatform, shareId: String, stoken: String, title: String, rootId: String = "0") {
@@ -95,14 +95,14 @@ public struct ShareSession: Hashable, Sendable {
     }
 }
 
-/// 分享内的文件 / 目录
+/// A file / folder in a share
 public struct ShareFile: Hashable, Identifiable, Sendable {
     public let fid: String
     public let name: String
     public let size: Int64
     public let isDirectory: Bool
     public let parentId: String
-    /// 文件令牌（夸克/UC 的 share_fid_token；蓝奏云为文件分享页地址）
+    /// File token (Quark/UC's share_fid_token; the file share page URL for Lanzou)
     public let token: String
     public let modified: String
 
@@ -119,13 +119,13 @@ public struct ShareFile: Hashable, Identifiable, Sendable {
     }
 }
 
-/// 下载直链：直链 + 下载时必须带的请求头（Cookie / UA / Referer，缺一 CDN 即 403/412）
+/// Direct download link: the link + request headers required when downloading (Cookie / UA / Referer; without any of them the CDN returns 403/412)
 public struct DownloadLink: Sendable, Equatable {
     public let fileName: String
     public let url: String
     public let size: Int64
     public let headers: [String: String]
-    /// 下载完成后交回解析器清理的令牌（夸克临时转存子目录 fid）；nil 表示无需清理
+    /// Token handed back to the resolver for cleanup after download (Quark temporary save subfolder fid); nil means no cleanup needed
     public let cleanupToken: String?
 
     public init(fileName: String, url: String, size: Int64, headers: [String: String], cleanupToken: String? = nil) {
@@ -137,39 +137,39 @@ public struct DownloadLink: Sendable, Equatable {
     }
 }
 
-/// 需要登录的平台账号类型
+/// Platform account types that need login
 public enum AccountKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case quark, uc, baidu, xunlei, pan123, pan115, c139, guangya, ilanzou, lanzou, aliyun, cloud189, pikpak, onedrive, gdrive, dropbox, webdav, douyin, bilibili, xiaohongshu, pixiv, zhihu, yuanbao
-    /// 海外视频平台（可选登录：解析受限内容、避开游客限额）
+    /// Overseas video platforms (optional login: resolve restricted content, avoid guest limits)
     case twitter, instagram, tiktok, reddit, facebook, threads
 
     public var id: String { rawValue }
 
     public var displayName: String {
         switch self {
-        case .quark: return "夸克网盘"
-        case .uc: return "UC 网盘"
-        case .baidu: return "百度网盘"
-        case .xunlei: return "迅雷网盘"
-        case .pan123: return "123 云盘"
-        case .pan115: return "115 网盘"
-        case .c139: return "139 网盘"
-        case .guangya: return "光鸭云盘"
-        case .ilanzou: return "蓝奏云优享版"
-        case .lanzou: return "蓝奏云"
-        case .aliyun: return "阿里云盘"
+        case .quark: return "Quark Drive"
+        case .uc: return "UC Drive"
+        case .baidu: return "Baidu Netdisk"
+        case .xunlei: return "Xunlei Drive"
+        case .pan123: return "123Pan"
+        case .pan115: return "115 Drive"
+        case .c139: return "139 Cloud"
+        case .guangya: return "GuangYa Drive"
+        case .ilanzou: return "Lanzou Cloud Plus"
+        case .lanzou: return "Lanzou Cloud"
+        case .aliyun: return "Aliyun Drive"
         case .onedrive: return "OneDrive"
-        case .gdrive: return "Google 云端硬盘"
-        case .cloud189: return "天翼云盘"
+        case .gdrive: return "Google Drive"
+        case .cloud189: return "Tianyi Cloud"
         case .pikpak: return "PikPak"
         case .dropbox: return "Dropbox"
         case .webdav: return "WebDAV"
-        case .douyin: return "抖音"
-        case .bilibili: return "哔哩哔哩"
-        case .xiaohongshu: return "小红书"
+        case .douyin: return "Douyin"
+        case .bilibili: return "Bilibili"
+        case .xiaohongshu: return "Xiaohongshu"
         case .pixiv: return "Pixiv"
-        case .zhihu: return "知乎"
-        case .yuanbao: return "腾讯元宝"
+        case .zhihu: return "Zhihu"
+        case .yuanbao: return "Tencent Yuanbao"
         case .twitter: return "X"
         case .instagram: return "Instagram"
         case .tiktok: return "TikTok"
@@ -179,13 +179,13 @@ public enum AccountKind: String, Codable, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// 网盘账号（区别于视频平台账号）
+    /// Drive accounts (as opposed to video platform accounts)
     public var isDrive: Bool {
         ![.douyin, .bilibili, .xiaohongshu, .pixiv, .zhihu, .yuanbao, .twitter, .instagram, .tiktok, .reddit, .facebook, .threads].contains(self)
     }
 }
 
-/// 解析过程中给用户看的错误（文案即提示语）
+/// Errors shown to the user during resolving (the message is the prompt)
 public struct CloudnError: Error, LocalizedError, Sendable, Equatable {
     public let message: String
     public let code: Int

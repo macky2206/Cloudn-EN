@@ -1,49 +1,49 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 YunX（AGPL-3.0）的 StarSeaApi / StarSeaConstants。
+// Based on YunX's (AGPL-3.0) StarSeaApi / StarSeaConstants.
 import Foundation
 
-/// 夸克 / UC 中文口令（如「绝对有效 咐置松君杂货铺叩苓」）→ 分享链接。
+/// Quark / UC Chinese passcodes (like 「绝对有效 咐置松君杂货铺叩苓」) → share link.
 ///
-/// 夸克 / UC 口令由官方服务签发、只有夸克 / UC App 自己能还原，没有公开接口，本地也解不出来。
-/// 这里问一次第三方「星海」口令解析服务拿分享 ID（pwdId），再合成 `pan.quark.cn/s/<pwdId>` /
-/// `drive.uc.cn/s/<pwdId>`，之后提取码、登录态、列目录、取链全部走本地既有的夸克 / UC 流程。
+/// Quark / UC passcodes are issued by the official service and only the Quark / UC apps can decode them; there's no public API and they can't be decoded locally.
+/// Here we ask the third-party "StarSea" passcode service once for the share ID (pwdId), then build `pan.quark.cn/s/<pwdId>` /
+/// `drive.uc.cn/s/<pwdId>`; after that, the access code, login state, listing and link fetching all use the existing local Quark / UC flow.
 ///
-/// ★ 只用 `step=parse`：只拿 pwdId，不索取 stoken、不发送任何账号凭据。
-/// ★ 隐私：口令原文会发往第三方（不是夸克 / UC 自己的服务器），调用方必须先征得用户同意；
-///   这里也刻意不记录口令内容。
+/// ★ Only `step=parse` is used: only the pwdId is fetched; no stoken is requested and no account credentials are sent.
+/// ★ Privacy: the passcode text is sent to a third party (not Quark / UC's own servers), so the caller must get the user's consent first;
+///   the passcode content is also deliberately not logged here.
 ///
-/// 和迅雷口令从文字上分不开（都是一串中文），建议顺序：
-/// 文字里带夸克 / UC 标记（`mentionsQuarkOrUC`）的直接问这里；
-/// 否则能按迅雷口令处理的（`XunleiKouling.looksLikeKouling`）先问迅雷（平台自己的接口、免授权），
-/// 迅雷没有对应分享、或带空格标点不像迅雷口令的，再经用户同意问这里。
+/// Indistinguishable from Xunlei passcodes by text (both are strings of Chinese), so the suggested order is:
+/// text with a Quark / UC marker (`mentionsQuarkOrUC`) asks here directly;
+/// otherwise anything that can be treated as a Xunlei passcode (`XunleiKouling.looksLikeKouling`) asks Xunlei first (the platform's own API, no authorization),
+/// and if Xunlei has no matching share, or it has spaces and punctuation unlike a Xunlei passcode, ask here with the user's consent.
 public enum QuarkKouling {
-    /// 第三方服务名，给 UI 的同意提示用
-    public static let serviceName = "星海"
+    /// Third-party service name, for the UI's consent prompt
+    public static let serviceName = "StarSea"
     static let resolveURL = "https://starsea-api.qwq.pics/api/resolve"
-    /// 服务端按 IP 限流（60 次 / 分钟）；仓库开源、Key 本就公开，服务端轮换后同步改这里
+    /// The server rate limits by IP (60 / minute); the repo is open source and the key is public anyway; update here when the server rotates it
     static let apiKey = "8bfbe163c670ae500aca5f3b2f060ecc8463e1eb1691ba8d"
-    /// 口令都很短，超过这个长度多半是整段文案，不该发给第三方
+    /// Passcodes are short; anything longer is most likely a whole paragraph and shouldn't be sent to a third party
     static let maxLength = 120
-    /// 失败要快：UI 可能还要回退去问迅雷
+    /// Fail fast: the UI may still fall back to asking Xunlei
     static let timeout: TimeInterval = 15
-    /// 整段被成对符号包起来时去掉外层
+    /// Strip the outer pair when the whole text is wrapped in paired symbols
     static let wrappers: [(Character, Character)] = [("「", "」"), ("『", "』"), ("【", "】"), ("“", "”"), ("\"", "\""), ("《", "》")]
-    /// 夸克 / UC 口令里常见的标记：引导文案里的 App 名、`/~xxxx~:/` 形式的口令码
+    /// Common markers in Quark / UC passcodes: app names in the prompt text, passcode codes like `/~xxxx~:/`
     static let markerRx = Rx(#"夸克|UC\s*(?:浏览器|网盘|APP)|/~[A-Za-z0-9]+~:/"#, ignoreCase: true)
-    /// pwdId 只接受字母数字：服务端返回的是外部数据，合成链接前要校验（也保证 ShareLinkParser 能认出来）
+    /// pwdId only accepts letters and digits: the server's response is external data and must be validated before building the link (also ensures ShareLinkParser recognizes it)
     static let pwdIdRx = Rx(#"^[A-Za-z0-9]{4,64}$"#)
 
-    /// 文本像夸克 / UC 口令时返回去掉两侧空白与外层括号后的口令，否则 nil。
+    /// When the text looks like a Quark / UC passcode, returns it with surrounding whitespace and outer brackets removed, otherwise nil.
     ///
-    /// 判定：非空、不超过 `maxLength`、本身不含链接（含链接说明本地识别没认出来，问了也没用），
-    /// 且至少有一个汉字或带夸克 / UC 标记（纯英文数字的随手输入不该发给第三方）。
-    /// 口令里的「打开夸克APP…」之类引导文案**不去掉**：服务端靠这些标记词判断是夸克还是 UC。
-    /// 调用方需先确认 `DetectedInput.detect` 没认出链接。
+    /// Criteria: non-empty, at most `maxLength`, contains no link itself (a link means local detection missed it, so asking won't help),
+    /// and has at least one Chinese character or a Quark / UC marker (casual pure alphanumeric input shouldn't be sent to a third party).
+    /// Prompt text in the passcode like "打开夸克APP…" is **not removed**: the server relies on these marker words to tell Quark from UC.
+    /// The caller must first confirm `DetectedInput.detect` found no link.
     public static func extract(_ text: String) -> String? {
         var t = text.trimmed
         for (open, close) in wrappers where t.count >= 2 && t.first == open && t.last == close {
             let inner = String(t.dropFirst().dropLast())
-            // 只在外层这一对确实是整体包裹时才去（内部不再出现同种括号）
+            // Only strip the outer pair if it really wraps the whole thing (the same bracket type doesn't appear inside)
             if !inner.contains(open) && !inner.contains(close) { t = inner.trimmed }
             break
         }
@@ -55,17 +55,17 @@ public enum QuarkKouling {
         return t
     }
 
-    /// 文字里有夸克 / UC 的标记（App 名或 `/~xxxx~:/` 口令码）：可以跳过迅雷直接问这里
+    /// The text has a Quark / UC marker (app name or `/~xxxx~:/` passcode code): can skip Xunlei and ask here directly
     public static func mentionsQuarkOrUC(_ text: String) -> Bool {
         markerRx.first(in: text, group: 0) != nil
     }
 
-    /// 平台标记 + 分享 ID → 分享链接（未知平台按夸克兜底）
+    /// Platform marker + share ID → share link (unknown platforms fall back to Quark)
     public static func shareURL(platform: String, pwdId: String) -> String {
         platform.lowercased() == "uc" ? "https://drive.uc.cn/s/\(pwdId)" : "https://pan.quark.cn/s/\(pwdId)"
     }
 
-    /// 解析请求：`platform=auto` 让服务端按机器码 / 标记词判定夸克还是 UC
+    /// Parse request: `platform=auto` lets the server decide Quark or UC by machine code / marker words
     static func request(for kouling: String) -> HTTPRequest {
         let body = OrderedJSON.object([("clipboard", .string(kouling)), ("platform", .string("auto")), ("step", .string("parse"))])
         return HTTPRequest(url: resolveURL, method: "POST", headers: [
@@ -73,37 +73,37 @@ public enum QuarkKouling {
         ], body: Data(body.text.utf8), timeout: timeout)
     }
 
-    /// 解析响应 → 分享链接。业务失败与 HTTP 状态码分离：非 2xx 也可能带着可读的原因，所以先看 body
+    /// Parse response → share link. Business failure is separate from the HTTP status: non-2xx may also carry a readable reason, so check the body first
     static func shareURL(status: Int, body: Data) throws -> String {
         let json = JSON(data: body) ?? JSON(nil)
         guard json["success"].bool else {
             throw CloudnError(failureMessage(status: status, server: json["msg"].string))
         }
         let data = json["data"]
-        guard data.isObject else { throw CloudnError("口令解析失败：响应缺少 data") }
+        guard data.isObject else { throw CloudnError("Passcode lookup failed: response is missing data") }
         let pwdId = data["pwdId"].string.trimmed
-        guard !pwdId.isEmpty else { throw CloudnError("口令解析失败：未取到分享 ID") }
-        guard pwdIdRx.first(in: pwdId, group: 0) != nil else { throw CloudnError("口令解析失败：分享 ID 格式异常") }
+        guard !pwdId.isEmpty else { throw CloudnError("Passcode lookup failed: no share ID returned") }
+        guard pwdIdRx.first(in: pwdId, group: 0) != nil else { throw CloudnError("Passcode lookup failed: invalid share ID format") }
         return shareURL(platform: data["platform"].string, pwdId: pwdId)
     }
 
     static func failureMessage(status: Int, server: String) -> String {
         if !server.trimmed.isEmpty { return server.trimmed }
         switch status {
-        case 400: return "口令为空或格式不对"
-        case 401, 403: return "口令解析服务鉴权失败，请更新应用"
-        case 404: return "口令解析服务暂不可用"
-        case 413: return "口令过长"
-        case 429: return "口令解析服务繁忙，请稍后再试"
-        case 200..<300: return "无法识别该口令"
-        default: return "口令解析失败（HTTP \(status)）"
+        case 400: return "The passcode is empty or malformed"
+        case 401, 403: return "Passcode service authentication failed; update the app"
+        case 404: return "The passcode service is temporarily unavailable"
+        case 413: return "The passcode is too long"
+        case 429: return "The passcode service is busy; try again later"
+        case 200..<300: return "Couldn't recognize this passcode"
+        default: return "Passcode lookup failed (HTTP \(status))"
         }
     }
 
-    /// 口令 → 分享链接（夸克 `pan.quark.cn` / UC `drive.uc.cn`，不含提取码，提取码仍走分享页输入）。
-    /// 失败时抛 `CloudnError`，信息可直接展示。**会把口令原文发给第三方，调用前先征得用户同意。**
+    /// Passcode → share link (Quark `pan.quark.cn` / UC `drive.uc.cn`, without the access code, which is still entered on the share page).
+    /// Throws `CloudnError` on failure, with a message ready to display. **Sends the passcode text to a third party; get the user's consent before calling.**
     public static func resolve(_ kouling: String, client: HTTPClient = .shared) async throws -> String {
-        guard let text = extract(kouling) else { throw CloudnError("不像夸克 / UC 口令") }
+        guard let text = extract(kouling) else { throw CloudnError("Doesn't look like a Quark / UC passcode") }
         let r = try await client.send(request(for: text))
         return try shareURL(status: r.status, body: r.body)
     }

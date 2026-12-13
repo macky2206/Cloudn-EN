@@ -232,7 +232,7 @@ public enum AccountValidator {
         case .c139:
             // 139 has no lightweight account info API: considered valid if login fields are complete and a phone number can be decoded (the server validates again when fetching links)
             guard C139Resolver.isValidCookie(cookie), C139Resolver.account(in: cookie) != nil else { return nil }
-            return C139Resolver.displayAccount(in: cookie) ?? "139 Drive user"
+            return C139Resolver.displayAccount(in: cookie) ?? "139 Cloud user"
         case .xunlei:
             guard let cred = XunleiCredential.parse(cookie),
                   await XunleiResolver(credentials: NoCredentials()).validate(cred) else { return nil }
@@ -255,7 +255,7 @@ public enum AccountValidator {
             return await ILanzouResolver.accountInfo(appToken: cred.appToken, uuid: cred.uuid, client: .shared)?.nickname
         case .lanzou:
             guard let params = await LanzouAccount.loginParams(cookie: cookie) else { return nil }
-            return "Lanzou user \(params.uid)"
+            return "Lanzou Cloud user \(params.uid)"
         case .onedrive:
             guard let cred = OAuthCredential.parse(cookie) else { return nil }
             return await OneDriveResolver.accountName(cred)

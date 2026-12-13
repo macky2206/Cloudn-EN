@@ -1,15 +1,15 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 facebook 解析。
+// Based on yt-dlp's (Unlicense) facebook parser.
 import Foundation
 
-/// Facebook：视频 / Reels / 图片帖。
-/// 页面里的 `<script type="application/json" data-sjs>` 是 Relay 预取数据，视频节点上有
-/// browser_native_hd_url / browser_native_sd_url / playable_url(_quality_hd)、DASH 清单（manifest_xml）
-/// 以及 videoDeliveryResponseResult.progressive_urls；图片节点是 __typename == "Photo"。
-/// 1. 纯 HTTP 取页面（桌面 UA，带浏览器导航头）解析上述数据；
-/// 2. 取不到（登录墙 / 数据改由接口异步下发）时用隐藏浏览器打开页面，读同样的脚本数据，
-///    并钩住页面自己发出的 /api/graphql/ 响应。
-/// 分享链（/share/v|r|p/、fb.watch）在解析器里逐跳展开。
+/// Facebook: videos / Reels / photo posts.
+/// The page's `<script type="application/json" data-sjs>` is Relay prefetched data; video nodes have
+/// browser_native_hd_url / browser_native_sd_url / playable_url(_quality_hd), a DASH manifest (manifest_xml)
+/// and videoDeliveryResponseResult.progressive_urls; photo nodes have __typename == "Photo".
+/// 1. Plain HTTP fetches the page (desktop UA with browser navigation headers) and parses the data above;
+/// 2. When unavailable (login wall / data delivered asynchronously via API), open the page in a hidden browser, read the same script data,
+///    and hook the /api/graphql/ responses the page sends itself.
+/// Share links (/share/v|r|p/, fb.watch) are expanded hop by hop in the parser.
 struct FacebookParser: VideoParser {
     let platform = VideoPlatform.facebook
     let extractor: WebPageExtractor?
@@ -18,10 +18,10 @@ struct FacebookParser: VideoParser {
         self.extractor = extractor
     }
 
-    /// yt-dlp：浏览器 UA 下载会被限速，换成抓取器 UA
+    /// yt-dlp: downloads with a browser UA get throttled, so use a crawler UA
     static let mediaUA = "facebookexternalhit/1.1"
 
-    // MARK: 数据模型（纯数据，便于离线测试）
+    // MARK: Data model (plain data, for offline tests)
 
     struct Video {
         var id = ""
@@ -68,7 +68,7 @@ struct FacebookParser: VideoParser {
         var url = ""
     }
 
-    /// 选定的一条视频下载方式
+    /// The chosen way to download one video
     struct Playback: Equatable {
         var url = ""
         var audioURL = ""
@@ -81,7 +81,7 @@ struct FacebookParser: VideoParser {
         case photo(Photo)
     }
 
-    /// 页面元信息
+    /// Page metadata
     struct PageMeta {
         var title = ""
         var description = ""
@@ -91,7 +91,7 @@ struct FacebookParser: VideoParser {
         var interstitial = ""
     }
 
-    // MARK: 解析入口
+    // MARK: Parse entry
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         var kind = link.kind
@@ -110,7 +110,7 @@ struct FacebookParser: VideoParser {
         }
         let pageURL = Self.pageURL(kind: kind, id: id, url: url)
 
-        // 1. 纯 HTTP
+        // 1. Plain HTTP
         var meta = PageMeta()
         var httpError: Error?
         do {
@@ -127,7 +127,7 @@ struct FacebookParser: VideoParser {
             httpError = error
         }
 
-        // 2. 隐藏浏览器
+        // 2. Hidden browser
         if let extractor,
            let text = await extractor.extract(url: pageURL, userAgent: VideoHTTP.uaChrome, cookie: cookie,
                                               documentStartScripts: [Self.hookJS], readyScript: Self.readyJS,
@@ -155,18 +155,18 @@ struct FacebookParser: VideoParser {
         }
 
         if !meta.interstitial.isEmpty {
-            throw VideoParseError(.notFound, "Facebook 提示：\(meta.interstitial)")
+            throw VideoParseError(.notFound, "Facebook says: \(meta.interstitial)")
         }
         if meta.loginWall {
-            throw OverseasHTTP.loginRequired("Facebook", reason: "Facebook 未返回媒体数据")
+            throw OverseasHTTP.loginRequired("Facebook", reason: "Facebook returned no media data")
         }
         if let httpError { throw httpError }
-        throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频（也可能需要登录 Facebook 才能查看）")
+        throw VideoParseError(.unsupported, "This content has no downloadable images or videos (or it may require signing in to Facebook to view)")
     }
 
-    // MARK: 账号校验
+    // MARK: Account validation
 
-    /// Facebook 没有轻量的网页账号接口：取首页，看 CurrentUserInitialData 里的 USER_ID 是否就是 Cookie 里的 c_user
+    /// Facebook has no lightweight web account API: get the home page and check whether USER_ID in CurrentUserInitialData is the c_user in the cookie
     static func validate(cookie: String) async -> String? {
         let cUser = CookieUtil.value(of: "c_user", in: cookie) ?? ""
         let request = HTTPRequest.get("https://www.facebook.com/", headers: navigationHeaders(cookie: cookie).sortedPairs)
@@ -175,7 +175,7 @@ struct FacebookParser: VideoParser {
         }
     }
 
-    /// 跳到登录 / 安全检查页，或 USER_ID 为 0（游客）算失效；拿不到页面数据（风控、改版）说不准
+    /// Redirected to the login / security check page, or USER_ID 0 (guest), counts as invalid; without page data (risk control, redesign) it's uncertain
     static func probeResult(status: Int, html: String, finalURL: String, cUser: String) -> OverseasAccount.Probe {
         let lower = finalURL.lowercased()
         if lower.contains("/login") || lower.contains("/checkpoint") { return .invalid }
@@ -204,12 +204,12 @@ struct FacebookParser: VideoParser {
 
     private func fetchPage(_ url: String, cookie: String) async throws -> String {
         let r = try await OverseasHTTP.send(.get(url, headers: Self.navigationHeaders(cookie: cookie).sortedPairs), site: "Facebook")
-        if r.status == 404 { throw VideoParseError(.notFound, "Facebook 内容不存在（HTTP 404）") }
-        try VideoHTTP.requireSuccess(r, "Facebook 页面")
+        if r.status == 404 { throw VideoParseError(.notFound, "The Facebook content doesn't exist (HTTP 404)") }
+        try VideoHTTP.requireSuccess(r, "Facebook page")
         return r.text
     }
 
-    /// 分享链逐跳展开（不自动跟随，便于从登录跳转里取回 next）；拿不到 3xx 时看页面的 og:url / canonical
+    /// Expand share links hop by hop (not following automatically, so next can be recovered from login redirects); without a 3xx, check the page's og:url / canonical
     static func resolveShare(_ url: String) async throws -> String {
         var current = url
         for _ in 0..<6 {
@@ -230,7 +230,7 @@ struct FacebookParser: VideoParser {
         return current
     }
 
-    // MARK: 纯逻辑：链接
+    // MARK: Pure logic: links
 
     static let linkRules: [(kind: String, rx: Rx)] = [
         ("share", Rx(#"(?<![A-Za-z0-9.\-])fb\.watch/([A-Za-z0-9_\-]+)"#, ignoreCase: true)),
@@ -243,7 +243,7 @@ struct FacebookParser: VideoParser {
         ("post", Rx(#"facebook\.com/(?:[^/\s?#]+/posts/|groups/[^/\s?#]+/(?:permalink|posts)/|(?:permalink|story)\.php\?(?:[^\s#]*?&)?story_fbid=)(pfbid[A-Za-z0-9]+|\d+)"#, ignoreCase: true))
     ]
 
-    /// 链接 → (类型, id)；与 VideoLinkParser 里的 Facebook 规则一致
+    /// Link → (type, id); consistent with the Facebook rules in VideoLinkParser
     static func classify(_ url: String) -> (kind: String, id: String)? {
         for rule in linkRules {
             if let id = rule.rx.first(in: url), !id.isEmpty { return (rule.kind, id) }
@@ -251,7 +251,7 @@ struct FacebookParser: VideoParser {
         return nil
     }
 
-    /// 登录跳转（/login/?next=…）里取回真正的目标地址
+    /// Recover the real target from login redirects (/login/?next=…)
     static func unwrapLogin(_ url: String) -> String {
         guard url.contains("/login"), let comps = URLComponents(string: url),
               let next = comps.queryItems?.first(where: { $0.name == "next" })?.value, next.hasPrefix("http") else { return url }
@@ -266,7 +266,7 @@ struct FacebookParser: VideoParser {
         return nil
     }
 
-    /// 实际抓取的页面：m./web./mbasic. 统一成 www；Reels 按 yt-dlp 走 watch 页
+    /// The page actually fetched: m./web./mbasic. normalized to www; Reels use the watch page per yt-dlp
     static func pageURL(kind: String, id: String, url: String) -> String {
         if kind == "video" && url.range(of: "/reel/") != nil {
             return "https://www.facebook.com/watch/?v=\(id)&_rdr"
@@ -276,7 +276,7 @@ struct FacebookParser: VideoParser {
         return normalized.hasPrefix("http") ? normalized : "https://" + normalized
     }
 
-    // MARK: 纯逻辑：页面
+    // MARK: Pure logic: pages
 
     static func sjsBlobs(in html: String) -> [String] {
         Rx(#"<script\b[^>]*\bdata-sjs\b[^>]*>(.*?)</script>"#, ignoreCase: true, dotAll: true)
@@ -299,7 +299,7 @@ struct FacebookParser: VideoParser {
         return m
     }
 
-    /// 按链接类型挑出这条内容的媒体
+    /// Pick this content's media by link type
     static func select(kind: String, id: String, collector: FacebookCollector) -> [Item] {
         let videos = collector.videos
         let photos = collector.photos
@@ -324,7 +324,7 @@ struct FacebookParser: VideoParser {
         }
     }
 
-    /// 一条视频的最佳下载方式：DASH 画质高于渐进式且有分轨音频时用 DASH（视频 + 音频合轨），否则渐进式 HD/SD，最后 HLS
+    /// Best way to download one video: DASH when its quality beats progressive and it has separate audio (video + audio muxed), otherwise progressive HD/SD, finally HLS
     static func bestStream(_ v: Video) -> Playback? {
         var reps: [DashRep] = []
         for m in v.manifests { reps += dashRepresentations(m) }
@@ -353,9 +353,9 @@ struct FacebookParser: VideoParser {
         return nil
     }
 
-    /// 一条视频可选的各档：第一档即 bestStream 选中的那条，其余按画质从高到低——
-    /// DASH 各分辨率（每个高度取码率最高的一路，须有分轨音频才列出，配最高码率音轨）与渐进式 HD / SD；
-    /// 有这些时不再列 HLS
+    /// Selectable qualities of one video: the first is the one bestStream chose, the rest by quality high to low:
+    /// DASH resolutions (highest bitrate per height, only listed with separate audio, paired with the highest-bitrate audio) and progressive HD / SD;
+    /// HLS isn't listed when these exist
     static func streams(_ v: Video) -> [Playback] {
         guard let best = bestStream(v) else { return [] }
         var reps: [DashRep] = []
@@ -382,7 +382,7 @@ struct FacebookParser: VideoParser {
         return Array(out.prefix(OverseasVariants.maxOptions))
     }
 
-    /// DASH 清单（MPD XML）→ 各路表示；FB 的每个 Representation 的 BaseURL 都是完整的 mp4 文件
+    /// DASH manifest (MPD XML) → representations; every FB Representation's BaseURL is a complete mp4 file
     static func dashRepresentations(_ manifest: String) -> [DashRep] {
         var xml = manifest
         if !xml.contains("<") {
@@ -412,7 +412,7 @@ struct FacebookParser: VideoParser {
         return out
     }
 
-    /// 图片地址可用性：og:image 里的 lookaside 抓取器地址多半取不到
+    /// Image URL usability: lookaside crawler URLs in og:image mostly don't work
     static func usableImage(_ url: String) -> Bool {
         url.hasPrefix("http") && url.contains("fbcdn") && !url.contains("lookaside") && !url.contains("rsrc.php")
     }
@@ -421,13 +421,13 @@ struct FacebookParser: VideoParser {
         Rx(#"\s*\|\s*Facebook$"#).replacing(in: DomesticHTML.unescape(s), with: "").trimmed
     }
 
-    // MARK: 组装
+    // MARK: Assembly
 
     private func build(kind: String, id: String, pageURL: String, collector: FacebookCollector, meta: PageMeta,
                        domVideos: [String]) -> VideoParseResult? {
         var items = Self.select(kind: kind, id: id, collector: collector)
         if items.isEmpty {
-            // 兜底：og:video / 页面 <video> 直链 / og:image
+            // Fallback: og:video / page <video> direct link / og:image
             let video = [meta.video].filter { $0.hasPrefix("http") } + domVideos
             if let v = video.first {
                 var one = Video()
@@ -473,9 +473,9 @@ struct FacebookParser: VideoParser {
                                 text: text, timestamp: firstVideo?.timestamp ?? 0, url: pageURL, medias: medias)
     }
 
-    // MARK: 隐藏浏览器脚本
+    // MARK: Hidden browser script
 
-    /// 文档开始前注入：页面自己请求的 /api/graphql/ 响应里含视频地址的，存到 window.__cloudnFbGraphQL
+    /// Injected before document start: /api/graphql/ responses the page requests itself that contain video URLs are stored in window.__cloudnFbGraphQL
     static let hookJS = #"""
     (function () {
       try {
@@ -527,7 +527,7 @@ struct FacebookParser: VideoParser {
     })();
     """#
 
-    /// 钩到含视频地址的接口响应，或页面脚本里已有媒体数据即就绪；页面加载完 10 秒后无论如何收尾
+    /// Ready once an API response with video URLs is hooked, or the page scripts already have media data; wraps up regardless 10 seconds after the page loads
     static let readyJS = #"""
     (function () {
       if (window.__cloudnFbGraphQL && window.__cloudnFbGraphQL.length > 0) return true;
@@ -574,11 +574,11 @@ struct FacebookParser: VideoParser {
     """#
 }
 
-/// 遍历 Relay 预取数据（保持键顺序），收集视频节点、图片节点与帖子附件顺序
+/// Walk Relay prefetched data (keeping key order), collecting video nodes, photo nodes and post attachment order
 final class FacebookCollector {
     private(set) var videos: [FacebookParser.Video] = []
     private(set) var photos: [FacebookParser.Photo] = []
-    /// 第一个帖子附件组里的媒体 id（按出现顺序）
+    /// Media ids in the first post attachment group (in order of appearance)
     private(set) var attachmentIDs: [String] = []
 
     private static let interesting = ["playable_url", "browser_native_", "dash_manifest", "progressive_url", "manifest_xml",
@@ -604,7 +604,7 @@ final class FacebookCollector {
             if node["__typename"]?.stringValue == "Photo" { addPhoto(node) }
             if attachmentIDs.isEmpty { noteAttachments(node) }
             for (k, v) in pairs {
-                // 视频节点的投递字段已在 addVideo 里读过，不再单独当成视频
+                // Video nodes' delivery fields were already read in addVideo; don't treat them as videos separately
                 if isVideo && (k == "videoDeliveryLegacyFields" || k == "videoDeliveryResponseFragment") { continue }
                 walk(v, depth: depth + 1)
             }
@@ -681,7 +681,7 @@ final class FacebookCollector {
         }
     }
 
-    /// Photo 节点：直接子对象里带 uri 的图片中面积最大的一张
+    /// Photo node: the largest-area image among direct children with a uri
     static func photo(from j: JSON) -> FacebookParser.Photo? {
         guard let dict = j.dictionary else { return nil }
         var best = FacebookParser.Photo()
@@ -699,7 +699,7 @@ final class FacebookCollector {
         return best.url.isEmpty ? nil : best
     }
 
-    /// 帖子附件：all_subattachments.nodes[].media（多图 / 多视频），否则 attachment.media（单个）
+    /// Post attachments: all_subattachments.nodes[].media (multiple images / videos), otherwise attachment.media (single)
     private func noteAttachments(_ node: JSLiteral) {
         var ids: [String] = []
         if let subs = node["all_subattachments"]?["nodes"] {

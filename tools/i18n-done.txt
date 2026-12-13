@@ -48,11 +48,13 @@ Cloudn/Views/Resolve/BatchView.swift
 Cloudn/Views/Resolve/BookmarksView.swift
 Cloudn/Views/Resolve/Clipboard.swift
 Cloudn/Views/Resolve/SaveToDriveView.swift
+Cloudn/Views/Resolve/ShareBrowserModel.swift
 Cloudn/Views/Resolve/TorrentView.swift
 Cloudn/Views/Settings/AccentPicker.swift
 Cloudn/Views/Settings/DownloadSettingsViews.swift
 Cloudn/Views/Settings/NetworkProxyView.swift
 CloudnKit/Sources/CloudnKit/Download/DownloadModels.swift
+CloudnKit/Sources/CloudnKit/Download/HLSTransfer.swift
 CloudnKit/Sources/CloudnKit/Download/MSESegments.swift
 CloudnKit/Sources/CloudnKit/Download/MediaProbe.swift
 CloudnKit/Sources/CloudnKit/Download/RateLimiter.swift
@@ -60,6 +62,7 @@ CloudnKit/Sources/CloudnKit/Download/RetryPolicy.swift
 CloudnKit/Sources/CloudnKit/Download/StreamingSession.swift
 CloudnKit/Sources/CloudnKit/GitHub/GitHub.swift
 CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift
+CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift
 CloudnKit/Sources/CloudnKit/Share/CtFile.swift
 CloudnKit/Sources/CloudnKit/Share/GoogleDrive.swift
 CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift
@@ -68,7 +71,9 @@ CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift
 CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift
 CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift
+CloudnKit/Sources/CloudnKit/Share/QuarkKouling.swift
 CloudnKit/Sources/CloudnKit/Share/ShareLinkParser.swift
+CloudnKit/Sources/CloudnKit/Share/ShareModels.swift
 CloudnKit/Sources/CloudnKit/Share/ShareResolver.swift
 CloudnKit/Sources/CloudnKit/Share/Upload/EC115.swift
 CloudnKit/Sources/CloudnKit/Share/Upload/UploadSupport.swift
@@ -114,6 +119,7 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/DomesticParserSupport.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/DoubanParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/DouyinParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/DouyinProfile.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/FacebookParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/HaokanParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/HuoshanParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/HuyaParser.swift

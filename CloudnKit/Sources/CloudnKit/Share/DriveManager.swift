@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 「我的网盘」文件管理：浏览、下载、新建文件夹、重命名、移动、删除、创建分享、容量。
-// 各平台个人盘接口参考 YunX（AGPL-3.0）的 *Api / *CloudViewModel。
+// "My Drive" file management: browse, download, create folders, rename, move, delete, create shares, quota.
+// Each platform's personal drive API is based on YunX's (AGPL-3.0) *Api / *CloudViewModel.
 import Foundation
 
-/// 网盘容量（字节）
+/// Drive quota (bytes)
 public struct DriveQuota: Equatable, Sendable {
     public let used: Int64
     public let total: Int64
@@ -14,7 +14,7 @@ public struct DriveQuota: Equatable, Sendable {
     }
 }
 
-/// 新建的分享链接
+/// A newly created share link
 public struct DriveShareLink: Equatable, Sendable {
     public let url: String
     public let pwd: String
@@ -24,61 +24,61 @@ public struct DriveShareLink: Equatable, Sendable {
         self.pwd = pwd
     }
 
-    /// 复制给别人的文本
-    public var text: String { pwd.isEmpty ? url : "\(url) 提取码：\(pwd)" }
+    /// Text to copy for others
+    public var text: String { pwd.isEmpty ? url : "\(url) Access code: \(pwd)" }
 }
 
-/// 分享有效期（按天）；0 = 永久。各平台字段语义不同，在各自的 createShare 里换算（参考 YunX §3.20）
+/// Share expiry (in days); 0 = never expires. Field semantics differ per platform and are converted in each createShare (see YunX §3.20)
 public struct ShareExpiry: Hashable, Sendable, Identifiable {
     public let days: Int
     public init(days: Int) { self.days = days }
 
     public var id: Int { days }
     public var isForever: Bool { days == 0 }
-    public var label: String { isForever ? "永久有效" : "\(days) 天" }
+    public var label: String { isForever ? "Never expires" : (days == 1 ? "1 day" : "\(days) days") }
 
     public static let forever = ShareExpiry(days: 0)
-    /// 夸克 / UC / 百度 / 迅雷 / 123 / 139 / 光鸭
+    /// Quark / UC / Baidu / Xunlei / 123 / 139 / GuangYa
     public static let standard = [0, 1, 7, 30].map(ShareExpiry.init(days:))
-    /// 115 只有这几档
+    /// 115 only has these options
     public static let pan115 = [0, 1, 3, 7, 15].map(ShareExpiry.init(days:))
 
-    /// 不在平台档位里的有效期直接报错，不悄悄换成别的档位
+    /// An expiry not among the platform's options errors out instead of quietly switching to another option
     func require(in options: [ShareExpiry]) throws {
-        guard options.contains(self) else { throw CloudnError("该网盘不支持「\(label)」的分享有效期") }
+        guard options.contains(self) else { throw CloudnError("This drive doesn't support a share expiry of \"\(label)\"") }
     }
 }
 
-/// 分享链接谁能打开
+/// Who can open the share link
 public enum ShareAudience: String, Sendable, CaseIterable, Identifiable {
-    /// 知道链接的任何人
+    /// Anyone with the link
     case anyone
-    /// 只有同一组织（工作或学校账号）的人
+    /// Only people in the same organization (work or school account)
     case organization
 
     public var id: String { rawValue }
     public var label: String {
         switch self {
-        case .anyone: return "知道链接的任何人"
-        case .organization: return "仅组织内的人"
+        case .anyone: return "Anyone with the link"
+        case .organization: return "People in your organization"
         }
     }
 }
 
-/// 打开分享链接的人能做什么
+/// What people who open the share link can do
 public enum ShareRole: String, Sendable, CaseIterable, Identifiable {
     case view, edit
 
     public var id: String { rawValue }
-    public var label: String { self == .view ? "仅查看" : "可编辑" }
+    public var label: String { self == .view ? "View only" : "Can edit" }
 }
 
-/// 创建分享的完整选项（支持的平台在分享设置页里逐项选择）
+/// Full options for creating a share (supported platforms choose each item on the share settings page)
 public struct ShareOptions: Sendable, Equatable {
     public var audience: ShareAudience
     public var role: ShareRole
     public var expiry: ShareExpiry
-    /// 空串为不设密码
+    /// Empty string for no password
     public var password: String
 
     public init(audience: ShareAudience = .anyone, role: ShareRole = .view, expiry: ShareExpiry = .forever, password: String = "") {
@@ -89,16 +89,16 @@ public struct ShareOptions: Sendable, Equatable {
     }
 }
 
-/// 一个已存在的分享链接
+/// An existing share link
 public struct DriveShareInfo: Sendable, Equatable, Identifiable {
     public let id: String
     public let url: String
     public let audience: String
     public let role: String
-    /// 过期时间（已格式化），永久为空
+    /// Expiry time (formatted), empty when it never expires
     public let expires: String
     public let hasPassword: Bool
-    /// 继承自上级文件夹的分享：该文件夹的名字（取消时会作用在那个文件夹上）
+    /// Share inherited from a parent folder: that folder's name (revoking applies to that folder)
     public let inheritedFrom: String?
 
     public init(id: String, url: String, audience: String, role: String, expires: String, hasPassword: Bool, inheritedFrom: String? = nil) {
@@ -112,7 +112,7 @@ public struct DriveShareInfo: Sendable, Equatable, Identifiable {
     }
 }
 
-/// 平台支持的管理操作
+/// Management operations a platform supports
 public struct DriveCapabilities: OptionSet, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
@@ -125,35 +125,35 @@ public struct DriveCapabilities: OptionSet, Sendable {
     public static let all: DriveCapabilities = [.createFolder, .rename, .move, .delete, .share]
 }
 
-/// 登录后管理自己网盘里的文件（需要对应平台已登录）
+/// Manage files in your own drive after signing in (requires the platform to be signed in)
 public protocol DriveManager: Sendable {
-    /// 根目录 id
+    /// Root folder id
     var driveRootId: String { get }
     var driveCapabilities: DriveCapabilities { get }
 
-    /// 列出目录（文件 + 文件夹）
+    /// List a folder (files + folders)
     func listDrive(_ folderId: String) async throws -> [ShareFile]
-    /// 个人盘文件直链
+    /// Personal drive file direct link
     func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink
     func createFolder(_ name: String, in parentId: String) async throws
     func rename(_ file: ShareFile, to name: String) async throws
     func move(_ files: [ShareFile], to folderId: String) async throws
     func delete(_ files: [ShareFile]) async throws
-    /// 可选的分享有效期，第一项为默认
+    /// Available share expiries; the first is the default
     var shareExpiryOptions: [ShareExpiry] { get }
     func createShare(_ files: [ShareFile], expiry: ShareExpiry) async throws -> DriveShareLink
-    /// 容量；拿不到返回 nil
+    /// Quota; nil if unavailable
     func quota() async -> DriveQuota?
 
-    /// 分享设置页的「谁能访问」选项；为空表示平台不支持细分设置，只用有效期菜单
+    /// "Who can access" options on the share settings page; empty means the platform has no fine-grained settings and only uses the expiry menu
     var shareAudienceOptions: [ShareAudience] { get }
     var shareRoleOptions: [ShareRole] { get }
-    /// 能否给分享设密码
+    /// Whether shares can have a password
     var supportsSharePassword: Bool { get }
-    /// 分享设置页底部的说明（例如个人版设密码要订阅）
+    /// Note at the bottom of the share settings page (e.g. a password on the personal edition requires a subscription)
     var shareOptionsNote: String { get }
     func createShare(_ files: [ShareFile], options: ShareOptions) async throws -> DriveShareLink
-    /// 能否列出 / 取消已有的分享
+    /// Whether existing shares can be listed / revoked
     var supportsShareManagement: Bool { get }
     func existingShares(_ file: ShareFile) async throws -> [DriveShareInfo]
     func revokeShare(_ file: ShareFile, id: String) async throws
@@ -161,13 +161,13 @@ public protocol DriveManager: Sendable {
 
 public extension DriveManager {
     var driveCapabilities: DriveCapabilities { .all }
-    func createFolder(_ name: String, in parentId: String) async throws { throw CloudnError("该网盘暂不支持新建文件夹") }
-    func rename(_ file: ShareFile, to name: String) async throws { throw CloudnError("该网盘暂不支持重命名") }
-    func move(_ files: [ShareFile], to folderId: String) async throws { throw CloudnError("该网盘暂不支持移动") }
-    func delete(_ files: [ShareFile]) async throws { throw CloudnError("该网盘暂不支持删除") }
+    func createFolder(_ name: String, in parentId: String) async throws { throw CloudnError("This drive doesn't support creating folders yet") }
+    func rename(_ file: ShareFile, to name: String) async throws { throw CloudnError("This drive doesn't support renaming yet") }
+    func move(_ files: [ShareFile], to folderId: String) async throws { throw CloudnError("This drive doesn't support moving yet") }
+    func delete(_ files: [ShareFile]) async throws { throw CloudnError("This drive doesn't support deleting yet") }
     var shareExpiryOptions: [ShareExpiry] { ShareExpiry.standard }
-    func createShare(_ files: [ShareFile], expiry: ShareExpiry) async throws -> DriveShareLink { throw CloudnError("该网盘暂不支持创建分享") }
-    /// 永久有效的分享
+    func createShare(_ files: [ShareFile], expiry: ShareExpiry) async throws -> DriveShareLink { throw CloudnError("This drive doesn't support creating shares yet") }
+    /// Share that never expires
     func createShare(_ files: [ShareFile]) async throws -> DriveShareLink { try await createShare(files, expiry: .forever) }
     func quota() async -> DriveQuota? { nil }
 
@@ -180,12 +180,12 @@ public extension DriveManager {
     }
     var supportsShareManagement: Bool { false }
     func existingShares(_ file: ShareFile) async throws -> [DriveShareInfo] { [] }
-    func revokeShare(_ file: ShareFile, id: String) async throws { throw CloudnError("该网盘暂不支持取消分享") }
+    func revokeShare(_ file: ShareFile, id: String) async throws { throw CloudnError("This drive doesn't support revoking shares yet") }
 }
 
-// MARK: - 离线下载（云端下载磁链 / 网址，存进自己的网盘）
+// MARK: - Offline download (the cloud downloads magnets / URLs into your own drive)
 
-/// 离线任务的状态
+/// Offline task state
 public enum OfflineTaskState: Sendable, Equatable {
     case waiting, running, done
     case failed(String)
@@ -198,15 +198,15 @@ public enum OfflineTaskState: Sendable, Equatable {
     }
 }
 
-/// 一个离线下载任务
+/// One offline download task
 public struct OfflineTask: Sendable, Equatable, Identifiable {
     public let id: String
     public let name: String
-    /// 0...1；平台不给进度时为 nil
+    /// 0...1; nil when the platform gives no progress
     public let progress: Double?
     public let size: Int64
     public let state: OfflineTaskState
-    /// 完成后文件 / 文件夹所在目录（能定位时），用于「打开所在文件夹」
+    /// Folder containing the file / folder when done (when it can be located), for "Open Containing Folder"
     public let folderId: String?
 
     public init(id: String, name: String, progress: Double?, size: Int64, state: OfflineTaskState, folderId: String? = nil) {
@@ -219,17 +219,17 @@ public struct OfflineTask: Sendable, Equatable, Identifiable {
     }
 }
 
-/// 支持离线下载的网盘（需要登录）
+/// Drives that support offline download (login required)
 public protocol DriveOfflineDownloader: Sendable {
-    /// 支持的链接前缀（小写），例如 ["magnet:", "http", "ed2k:"]
+    /// Supported link prefixes (lowercase), e.g. ["magnet:", "http", "ed2k:"]
     var offlineSchemes: [String] { get }
-    /// 平台限制的说明（会员、配额等），显示在添加页底部；没有为空
+    /// Note on platform limits (membership, quota, etc.), shown at the bottom of the add page; empty if none
     var offlineNote: String { get }
-    /// 提交离线任务，存到 folderId；返回任务名（拿不到返回 nil）
+    /// Submit an offline task saving to folderId; returns the task name (nil if unavailable)
     func addOfflineTask(_ url: String, to folderId: String) async throws -> String?
-    /// 最近的离线任务
+    /// Recent offline tasks
     func offlineTasks() async throws -> [OfflineTask]
-    /// 删除任务记录（不删已下载的文件）
+    /// Delete task records (doesn't delete downloaded files)
     func removeOfflineTasks(_ ids: [String]) async throws
 }
 
@@ -237,7 +237,7 @@ public extension DriveOfflineDownloader {
     var offlineSchemes: [String] { ["magnet:", "http"] }
     var offlineNote: String { "" }
 
-    /// 链接是否是这个平台能离线的类型
+    /// Whether the link is a type this platform can download offline
     func acceptsOffline(_ url: String) -> Bool {
         let lower = url.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return offlineSchemes.contains { lower.hasPrefix($0) }

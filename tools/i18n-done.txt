@@ -64,11 +64,15 @@ CloudnKit/Sources/CloudnKit/Download/RetryPolicy.swift
 CloudnKit/Sources/CloudnKit/Download/StreamingSession.swift
 CloudnKit/Sources/CloudnKit/GitHub/GitHub.swift
 CloudnKit/Sources/CloudnKit/Share/Aliyun.swift
+CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift
 CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift
 CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift
 CloudnKit/Sources/CloudnKit/Share/CtFile.swift
+CloudnKit/Sources/CloudnKit/Share/DriveManager.swift
 CloudnKit/Sources/CloudnKit/Share/GoogleDrive.swift
+CloudnKit/Sources/CloudnKit/Share/GoogleDriveAPI.swift
 CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift
+CloudnKit/Sources/CloudnKit/Share/ILanzou.swift
 CloudnKit/Sources/CloudnKit/Share/OneDrive.swift
 CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift
 CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
@@ -144,6 +148,7 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/PipigaoxiaoParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/PipixParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/PixivParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/ProfileCollections.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/RedditParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/SnapchatParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/SoundCloudParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/ThreadsParser.swift

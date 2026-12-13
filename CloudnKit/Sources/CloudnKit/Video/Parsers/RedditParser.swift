@@ -1,13 +1,13 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 reddit 解析。
+// Based on yt-dlp's (Unlicense) reddit parser.
 import Foundation
 
-/// Reddit：帖子 JSON（`/comments/<id>/.json`），未登录先到 old.reddit 领游客 Cookie（loid），同 yt-dlp。
-/// - v.redd.it 视频：HLS 主列表是音视频合流时直接下 HLS；新视频的 HLS 把音轨拆成独立 rendition
-///   （下载引擎只取视频变体会没声音），这时改用 DASHPlaylist.mpd 里的整段 mp4 视频 + 音频分轨合轨；
-///   都拿不到时退回 fallback_url（无音轨）。
-/// - 图集：gallery_data 定顺序、media_metadata 取 i.redd.it 原图；文字帖内嵌图按正文出现顺序。
-/// - 直链图片 / imgur gifv；imgur 相册、帖子交给 ImgurParser。
+/// Reddit: post JSON (`/comments/<id>/.json`); when not signed in, get a guest cookie (loid) from old.reddit first, same as yt-dlp.
+/// - v.redd.it videos: download HLS directly when the master list has muxed audio/video; newer videos' HLS splits audio into a separate rendition
+///   (the download engine only takes the video variant and would have no sound), so use the whole-file mp4 video + audio tracks from DASHPlaylist.mpd and mux them;
+///   if neither is available, fall back to fallback_url (no audio).
+/// - Galleries: gallery_data sets the order, media_metadata gives i.redd.it originals; images embedded in text posts in body order.
+/// - Direct image links / imgur gifv; imgur albums and posts go to ImgurParser.
 struct RedditParser: VideoParser {
     let platform = VideoPlatform.reddit
 
@@ -15,34 +15,34 @@ struct RedditParser: VideoParser {
     static let shortRx = Rx(#"(?<![A-Za-z0-9.\-])redd\.it/([A-Za-z0-9]+)"#, ignoreCase: true)
     static let vreddRx = Rx(#"v\.redd\.it/([A-Za-z0-9]+)"#, ignoreCase: true)
     static let referer = "https://www.reddit.com/"
-    /// 打开「受限社区」的开关（同 yt-dlp：_options={"pref_gated_sr_optin": true}）
+    /// Switch to open "gated communities" (same as yt-dlp: _options={"pref_gated_sr_optin": true})
     static let optionsCookie = "%7B%22pref_gated_sr_optin%22%3A%20true%7D"
 
-    /// 帖子里的一项媒体（纯数据，便于离线测试）
+    /// One media item in a post (plain data, for offline tests)
     struct Item: Equatable {
         enum Kind: Equatable { case image, video, redditVideo }
         let kind: Kind
-        /// 图片 / 普通视频直链；v.redd.it 视频为 fallback_url（只有画面）
+        /// Direct link of an image / regular video; fallback_url (video only) for v.redd.it videos
         let url: String
         var hls: String = ""
         var dash: String = ""
         var height: Int = 0
-        /// nil 表示接口没说
+        /// nil means the API didn't say
         var hasAudio: Bool?
     }
 
-    /// v.redd.it 视频最终选定的下载方式
+    /// The download method finally chosen for a v.redd.it video
     struct ResolvedVideo: Equatable {
         let url: String
         var isHLS = false
         var audioURL = ""
         var quality = ""
-        /// 只拿到无音轨的画面
+        /// Only video without an audio track was obtained
         var silent = false
-        /// 同一视频的其余清晰度（DASH 各分辨率，从高到低，不含 url 本身）
+        /// The same video's other qualities (DASH resolutions, high to low, excluding url itself)
         var alternatives: [OverseasVariants.Option] = []
 
-        /// 默认档 + 其余档
+        /// Default quality + others
         var options: [OverseasVariants.Option] {
             [OverseasVariants.Option(url: url, quality: quality, audioURL: audioURL, isHLS: isHLS)] + alternatives
         }
@@ -60,24 +60,24 @@ struct RedditParser: VideoParser {
             id = Self.postID(from: target) ?? ""
         }
         if id.isEmpty && !vredd.isEmpty {
-            // v.redd.it 没跳到帖子：直接按视频 ID 取流
+            // v.redd.it didn't redirect to a post: get the stream by video ID directly
             return try await buildBareVideo(vredd, link: link)
         }
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 Reddit 帖子 ID") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a Reddit post ID in the link") }
 
         let post = try await fetchPost(id: id, cookie: cookie)
         let items = Self.items(post)
         if items.isEmpty {
             if let delegated = try await delegateImgur(post) { return delegated }
             if !post["removed_by_category"].string.isEmpty {
-                throw VideoParseError(.notFound, "帖子已被删除或移除")
+                throw VideoParseError(.notFound, "The post was deleted or removed")
             }
-            throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频")
+            throw VideoParseError(.unsupported, "This content has no downloadable images or videos")
         }
         return try await build(post: post, id: id, items: items)
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
     private func fetchPost(id: String, cookie: String) async throws -> JSON {
         var jar = cookie
@@ -86,26 +86,26 @@ struct RedditParser: VideoParser {
         let api = "https://www.reddit.com/comments/\(id)/.json?raw_json=1"
         var r = try await OverseasHTTP.send(.get(api, headers: headers(jar: jar)), site: "Reddit")
         if r.json == nil && CookieUtil.value(of: "reddit_session", in: jar) == nil {
-            // 未登录被拦：先到 old.reddit 领 loid 游客 Cookie 再试一次
+            // Blocked when not signed in: get the loid guest cookie from old.reddit first and retry once
             let home = try? await OverseasHTTP.send(.get("https://old.reddit.com/", headers: headers(jar: jar)), site: "Reddit")
             if let home { jar = OverseasHTTP.merge(jar, home.cookies) }
             r = try await OverseasHTTP.send(.get(api, headers: headers(jar: jar)), site: "Reddit")
         }
         guard let json = r.json else {
             switch r.status {
-            case 404, 410: throw VideoParseError(.notFound, "帖子不存在（HTTP \(r.status)）")
+            case 404, 410: throw VideoParseError(.notFound, "The post doesn't exist (HTTP \(r.status))")
             case 403, 429:
                 if Self.hasLoginCookie(cookie) {
-                    throw VideoParseError(.blocked, "Reddit 拒绝了请求（HTTP \(r.status)），请稍后重试；若持续失败，请到「我的」页重新登录 Reddit")
+                    throw VideoParseError(.blocked, "Reddit refused the request (HTTP \(r.status)); try again later. If it keeps failing, sign in to Reddit again on the \"Me\" tab")
                 }
-                throw VideoParseError(.blocked, "Reddit 拒绝了匿名请求（HTTP \(r.status)），请稍后重试或切换网络；到「我的」页登录 Reddit 后可避开游客限制")
-            default: throw VideoParseError(.unknown, "Reddit 接口请求失败（HTTP \(r.status)）")
+                throw VideoParseError(.blocked, "Reddit refused the anonymous request (HTTP \(r.status)); try again later or switch networks. Sign in to Reddit on the \"Me\" tab to avoid guest limits")
+            default: throw VideoParseError(.unknown, "Reddit API request failed (HTTP \(r.status))")
             }
         }
         return try Self.postData(json)
     }
 
-    // MARK: 账号校验
+    // MARK: Account validation
 
     static let meURL = "https://www.reddit.com/api/me.json"
 
@@ -124,7 +124,7 @@ struct RedditParser: VideoParser {
         }
     }
 
-    /// 登录后 `{"kind":"t2","data":{"name":…}}`；未登录返回空对象 `{}`
+    /// When signed in, `{"kind":"t2","data":{"name":…}}`; when not, an empty object `{}`
     static func probeResult(status: Int, json: JSON?) -> OverseasAccount.Probe {
         if status == 401 { return .invalid }
         guard (200..<300).contains(status), let json, json.isObject else { return .unknown }
@@ -150,7 +150,7 @@ struct RedditParser: VideoParser {
         return text.isEmpty ? nil : text
     }
 
-    /// v.redd.it：合流 HLS → DASH 整段 mp4 + 音频 → fallback_url（无声）
+    /// v.redd.it: muxed HLS → DASH whole-file mp4 + audio → fallback_url (silent)
     private func resolve(_ item: Item) async -> ResolvedVideo? {
         let heightLabel = item.height > 0 ? "\(item.height)P" : ""
         if item.hasAudio == false && !item.url.isEmpty {
@@ -183,7 +183,7 @@ struct RedditParser: VideoParser {
         return nil
     }
 
-    /// 帖子链接是 imgur 相册 / 帖子页：交给 Imgur 解析，平台仍按 Imgur 展示
+    /// The post link is an imgur album / post page: handed to the Imgur parser, still shown as Imgur
     private func delegateImgur(_ post: JSON) async throws -> VideoParseResult? {
         let url = Self.unescape(post["url"].string)
         guard let target = ImgurParser.detect(url) else { return nil }
@@ -191,7 +191,7 @@ struct RedditParser: VideoParser {
         return try await ImgurParser().parse(link, cookie: "")
     }
 
-    // MARK: 组装
+    // MARK: Assembly
 
     private func build(post: JSON, id: String, items: [Item]) async throws -> VideoParseResult {
         let title = post["title"].string
@@ -213,8 +213,8 @@ struct RedditParser: VideoParser {
                 medias += OverseasVariants.medias(v.options, stem: stem, group: "video\(i + 1)", headers: mediaHeaders)
             }
         }
-        if medias.isEmpty { throw VideoParseError(.unknown, "视频还在处理中或无法获取播放地址，请稍后重试") }
-        let notice = silentCount > 0 ? "未能获取 Reddit 视频的音轨，下载的视频可能没有声音" : ""
+        if medias.isEmpty { throw VideoParseError(.unknown, "The video is still processing or its playback URL can't be obtained; try again later") }
+        let notice = silentCount > 0 ? "Couldn't get the Reddit video's audio track; the downloaded video may have no sound" : ""
         let permalink = post["permalink"].string
         let url = permalink.isEmpty ? "https://www.reddit.com/comments/\(id)/" : "https://www.reddit.com" + permalink
         let author = post["author"].string
@@ -229,37 +229,37 @@ struct RedditParser: VideoParser {
         item.hls = "https://v.redd.it/\(videoID)/HLSPlaylist.m3u8"
         item.dash = "https://v.redd.it/\(videoID)/DASHPlaylist.mpd"
         guard let v = await resolve(item) else {
-            throw VideoParseError(.notFound, "无法获取该 v.redd.it 视频，请复制帖子链接后重试")
+            throw VideoParseError(.notFound, "Couldn't get this v.redd.it video; copy the post link and retry")
         }
         let medias = OverseasVariants.medias(v.options, stem: "reddit_\(videoID)", group: "video", headers: mediaHeaders)
-        let notice = v.silent ? "未能获取 Reddit 视频的音轨，下载的视频可能没有声音" : ""
-        return VideoParseResult(platform: platform, title: "Reddit 视频 \(videoID)", url: link.url, medias: medias, notice: notice)
+        let notice = v.silent ? "Couldn't get the Reddit video's audio track; the downloaded video may have no sound" : ""
+        return VideoParseResult(platform: platform, title: "Reddit video \(videoID)", url: link.url, medias: medias, notice: notice)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func postID(from url: String) -> String? {
         if let id = postRx.first(in: url) { return id }
         return shortRx.first(in: url)
     }
 
-    /// `.json` 响应 → 帖子 data；403 的 reason 映射成可读提示
+    /// `.json` response → post data; 403 reasons mapped to readable messages
     static func postData(_ json: JSON) throws -> JSON {
         if json["error"].int == 403 || json["reason"].string.isEmpty == false {
             switch json["reason"].string {
-            case "quarantined": throw VideoParseError(.unknown, "该社区已被隔离，需要已确认进入该社区的 Reddit 账号才能查看，请到「我的」页登录 Reddit")
-            case "private": throw VideoParseError(.unknown, "该社区为私密社区，需要已获准加入的 Reddit 账号才能查看，请到「我的」页登录 Reddit")
-            case "banned": throw VideoParseError(.notFound, "该社区已被封禁")
-            default: throw VideoParseError(.blocked, "Reddit 拒绝访问（\(json["reason"].string)）")
+            case "quarantined": throw VideoParseError(.unknown, "This community is quarantined; a Reddit account that has opted in is required to view it. Sign in to Reddit on the \"Me\" tab")
+            case "private": throw VideoParseError(.unknown, "This community is private; a Reddit account approved to join is required to view it. Sign in to Reddit on the \"Me\" tab")
+            case "banned": throw VideoParseError(.notFound, "This community has been banned")
+            default: throw VideoParseError(.blocked, "Reddit denied access (\(json["reason"].string))")
             }
         }
-        if json["error"].int == 404 { throw VideoParseError(.notFound, "帖子不存在") }
+        if json["error"].int == 404 { throw VideoParseError(.notFound, "The post doesn't exist") }
         let post = json[0]["data"]["children"][0]["data"]
-        guard post.isObject else { throw VideoParseError(.notFound, "帖子不存在或不可见") }
+        guard post.isObject else { throw VideoParseError(.notFound, "The post doesn't exist or isn't visible") }
         return post
     }
 
-    /// 帖子 → 媒体；自己没有就看被转帖的原帖
+    /// Post → media; if it has none, look at the crossposted original
     static func items(_ post: JSON) -> [Item] {
         let own = ownItems(post)
         if !own.isEmpty { return own }
@@ -289,7 +289,7 @@ struct RedditParser: VideoParser {
         return []
     }
 
-    /// reddit_video / reddit_video_preview → v.redd.it 视频项（缺的播放列表按视频 ID 补全）
+    /// reddit_video / reddit_video_preview → v.redd.it video item (missing playlists filled in by video ID)
     static func videoItem(_ v: JSON) -> Item? {
         let fallback = unescape(v["fallback_url"].string)
         let hls = unescape(v["hls_url"].string)
@@ -310,7 +310,7 @@ struct RedditParser: VideoParser {
         return item
     }
 
-    /// 图集：gallery_data.items 定顺序
+    /// Galleries: gallery_data.items sets the order
     static func galleryItems(_ post: JSON) -> [Item] {
         let meta = post["media_metadata"]
         guard meta.isObject else { return [] }
@@ -323,7 +323,7 @@ struct RedditParser: VideoParser {
         return out
     }
 
-    /// 文字帖正文里内嵌的图片/视频：按在正文中出现的先后排序
+    /// Images/videos embedded in a text post body: sorted by order of appearance in the body
     static func inlineItems(_ post: JSON) -> [Item] {
         let meta = post["media_metadata"]
         guard meta.isObject else { return [] }
@@ -342,7 +342,7 @@ struct RedditParser: VideoParser {
         return out
     }
 
-    /// media_metadata 的一项：Image → i.redd.it 原图；AnimatedImage → mp4（没有就 gif）；RedditVideo → 播放列表
+    /// One media_metadata item: Image → i.redd.it original; AnimatedImage → mp4 (or gif); RedditVideo → playlists
     static func metadataItem(_ m: JSON) -> Item? {
         let status = m["status"].string
         if !status.isEmpty && status != "valid" { return nil }
@@ -376,7 +376,7 @@ struct RedditParser: VideoParser {
         }
     }
 
-    /// 帖子链接本身就是图片 / imgur gifv / mp4 直链
+    /// The post link itself is a direct image / imgur gifv / mp4 link
     static func directItem(_ raw: String) -> Item? {
         let url = unescape(raw)
         guard let host = URL(string: url)?.host?.lowercased() else { return nil }
@@ -401,7 +401,7 @@ struct RedditParser: VideoParser {
         }
     }
 
-    /// HLS 主列表里有带 URI 的音频 rendition：音轨是分开的
+    /// The HLS master list has an audio rendition with a URI: the audio track is separate
     static func hlsHasSeparateAudio(_ master: String) -> Bool {
         for raw in master.components(separatedBy: .newlines) {
             let line = raw.trimmed
@@ -410,7 +410,7 @@ struct RedditParser: VideoParser {
         return false
     }
 
-    /// DASH 清单 → 最高画质的视频 BaseURL（整段 mp4）与码率最高的音频 BaseURL
+    /// DASH manifest → the highest-quality video BaseURL (whole mp4) and the highest-bitrate audio BaseURL
     static func dashTracks(_ mpd: String, baseURL: String) -> (video: String, height: Int, audio: String) {
         var video = ""
         var videoHeight = -1
@@ -446,7 +446,7 @@ struct RedditParser: VideoParser {
         return (video, max(videoHeight, 0), audio)
     }
 
-    /// DASH 清单里的各路视频（整段 mp4），每个高度取码率最高的一路，按高度从高到低
+    /// Video streams in the DASH manifest (whole mp4), the highest bitrate per height, by height high to low
     static func dashVideos(_ mpd: String, baseURL: String) -> [(url: String, height: Int)] {
         var best: [Int: (url: String, rate: Int)] = [:]
         let repRx = Rx(#"<Representation\b([^>]*)>(.*?)</Representation>"#, dotAll: true)
@@ -473,15 +473,15 @@ struct RedditParser: VideoParser {
         return thumb.hasPrefix("http") ? thumb : ""
     }
 
-    /// 没带 raw_json 时接口里的 URL 是 HTML 转义过的（&amp;）
+    /// Without raw_json, URLs in the API are HTML-escaped (&amp;)
     static func unescape(_ s: String) -> String {
         s.contains("&") ? DomesticHTML.unescape(s) : s
     }
 }
 
 extension OverseasHTTP {
-    /// 逐跳展开分享短链（不下载最终页面），直到地址匹配 `target` 或不再跳转；返回最后到达的地址。
-    /// 中间常有不认识的跳板域名（如 api.pinterest.com），所以不走 VideoParseService 的统一短链流程。
+    /// Expand share short links hop by hop (without downloading the final page) until the URL matches `target` or stops redirecting; returns the last URL reached.
+    /// There are often unknown intermediate domains (like api.pinterest.com), so this doesn't use VideoParseService's shared short-link flow.
     static func expandShareLink(_ url: String, until target: Rx, site: String,
                                 userAgent: String = VideoHTTP.uaChrome) async throws -> String {
         var current = url
@@ -495,7 +495,7 @@ extension OverseasHTTP {
         return current
     }
 
-    /// HTML 里 `<meta property|name="key" content="...">` 的值（属性先后顺序不限）
+    /// The value of `<meta property|name="key" content="...">` in HTML (attribute order doesn't matter)
     static func metaContent(_ key: String, in html: String) -> [String] {
         var out: [String] = []
         for tag in DomesticHTML.openTags("meta", in: html) {

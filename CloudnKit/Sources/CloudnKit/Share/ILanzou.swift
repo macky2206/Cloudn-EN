@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 蓝奏云优享版（ilanzou.com）匿名分享解析：设备 uuid → /unproved/share/list 列目录 → /unproved/file/redirect 取直链。
-// 登录后：取链的 downloadId 带上 userId；转存走 /proved/file/transfer。
-// 协议细节参考 YunX（AGPL-3.0）的 ILanzouApi / ILanzouResolveRepository；我的网盘管理参考 YunX（AGPL-3.0）的 ILanzouCloudViewModel。
+// Lanzou Cloud Plus (ilanzou.com) anonymous share parsing: device uuid → /unproved/share/list for listing → /unproved/file/redirect for direct links.
+// When signed in: the downloadId for links includes userId; saving uses /proved/file/transfer.
+// Protocol details based on YunX's (AGPL-3.0) ILanzouApi / ILanzouResolveRepository; My Drive management based on YunX's (AGPL-3.0) ILanzouCloudViewModel.
 import Foundation
 
 public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
@@ -30,7 +30,7 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
         func set(_ v: String) { uuid = v }
     }
 
-    /// `apiBase` / `shareBase` 仅供测试替换为本地服务器
+    /// `apiBase` / `shareBase` are only replaced with a local server in tests
     public init(credentials: CredentialStore = NoCredentials(), client: HTTPClient = .shared,
                 apiBase: String = "https://apis.ilanzou.com", shareBase: String = "https://apix.ilanzou.com") {
         self.credentials = credentials
@@ -42,8 +42,8 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
     // MARK: ShareResolver
 
     public func openSession(_ share: ParsedShare, pwd: String?) async throws -> ShareSession {
-        // 优享版分享没有提取码环节：先列一次根目录，既校验分享有效，也能尽早暴露风控问题
-        let session = ShareSession(platform: .ilanzou, shareId: share.shareId, stoken: share.shareId, title: "蓝奏云优享版分享", rootId: "")
+        // Plus shares have no access code step: list the root once, which both validates the share and surfaces risk control problems early
+        let session = ShareSession(platform: .ilanzou, shareId: share.shareId, stoken: share.shareId, title: "Lanzou Cloud Plus share", rootId: "")
         let root = try await list(session, dirId: "")
         if root.count == 1, let only = root.first, !only.isDirectory {
             return ShareSession(platform: .ilanzou, shareId: share.shareId, stoken: share.shareId, title: only.name, rootId: "")
@@ -63,10 +63,10 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
             params += [("offset", String(page)), ("limit", String(Self.pageSize))]
             let url = shareBase + "/unproved/share/list?" + Self.query(Self.commonParams(uuid: uuid, devModel: "Chrome") + [("extra", "2"), ("shareId", session.shareId)] + params)
             let r = try await client.send(.get(url, headers: Self.headers))
-            guard let json = r.json, json.isObject else { throw CloudnError("蓝奏优享分享请求失败（HTTP \(r.status)）") }
+            guard let json = r.json, json.isObject else { throw CloudnError("Lanzou Plus share request failed (HTTP \(r.status))") }
             guard json["code"].int == 200 else {
                 let msg = json["msg"].string
-                throw CloudnError(msg.isEmpty ? "蓝奏优享分享请求失败（\(json["code"].int)）" : msg, code: json["code"].int)
+                throw CloudnError(msg.isEmpty ? "Lanzou Plus share request failed (\(json["code"].int))" : msg, code: json["code"].int)
             }
             let items = json["list"].array
             if items.isEmpty { break }
@@ -86,11 +86,11 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
     }
 
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹无法直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         let uuid = try await deviceId()
         let fileId = file.fid.hasPrefix(Self.filePrefix) ? String(file.fid.dropFirst(Self.filePrefix.count)) : file.fid
         let ts = String(Int64(Date().timeIntervalSince1970 * 1000))
-        // downloadId = AES('<fileId>|<userId>')（游客 userId 为空串）；auth = AES('<fileId>|<毫秒时间戳>')
+        // downloadId = AES('<fileId>|<userId>') (empty userId for guests); auth = AES('<fileId>|<millisecond timestamp>')
         let userId = await account()?.userId ?? ""
         let params: [(String, String)] = [
             ("downloadId", Self.aesHex("\(fileId)|\(userId)")), ("enable", "1"), ("devType", Self.devType), ("uuid", uuid),
@@ -103,15 +103,15 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
             let resolved = URL(string: location, relativeTo: URL(string: shareBase))?.absoluteString ?? location
             return DownloadLink(fileName: file.name, url: resolved, size: -1, headers: dlHeaders)
         }
-        guard let json = r.json, json.isObject else { throw CloudnError("蓝奏优享未返回下载地址") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Lanzou Plus returned no download URL") }
         let link = json["url"].string.nilIfBlank ?? json["data"]["url"].string
         guard !link.isEmpty else {
-            throw CloudnError(json["msg"].string.nilIfBlank ?? "蓝奏优享未返回下载地址，请检查文件权限")
+            throw CloudnError(json["msg"].string.nilIfBlank ?? "Lanzou Plus returned no download URL; check the file permissions")
         }
         return DownloadLink(fileName: file.name, url: link, size: -1, headers: dlHeaders)
     }
 
-    // MARK: 账号
+    // MARK: Account
 
     private func account() async -> ILanzouCredential? {
         guard let raw = await credentials.cookie(for: .ilanzou) else { return nil }
@@ -123,7 +123,7 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
         return cred
     }
 
-    /// 已登录接口：公共参数 + appToken + extra=2 + 业务参数；code -1 / -2 为登录失效
+    /// Logged-in API: common parameters + appToken + extra=2 + business parameters; code -1 / -2 means login expired
     private func proved(_ path: String, _ cred: ILanzouCredential, params: [(String, String)] = [], body: OrderedJSON? = nil) async throws -> JSON {
         let url = base + path + "?" + Self.query(Self.commonParams(uuid: cred.uuid, devModel: "chrome") + [("appToken", cred.appToken), ("extra", "2")] + params)
         let request: HTTPRequest
@@ -134,27 +134,27 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
             request = .get(url, headers: Self.headers)
         }
         let r = try await client.send(request)
-        if r.status == 401 || r.status == 403 { throw CloudnError("蓝奏优享登录已过期，请到「我的」页重新登录") }
+        if r.status == 401 || r.status == 403 { throw CloudnError("Lanzou Plus login expired; sign in again on the \"Me\" tab") }
         guard let json = r.json, json.isObject else {
-            throw CloudnError(r.status == 409 ? "蓝奏优享触发了访问验证，请稍后重试" : "蓝奏优享请求失败（HTTP \(r.status)）")
+            throw CloudnError(r.status == 409 ? "Lanzou Plus triggered access verification; try again later" : "Lanzou Plus request failed (HTTP \(r.status))")
         }
         let code = json["code"].int
-        if code == -1 || code == -2 { throw CloudnError("蓝奏优享登录已过期，请到「我的」页重新登录") }
-        guard code == 200 else { throw CloudnError(json["msg"].string.nilIfBlank ?? "蓝奏优享请求失败（\(code)）") }
+        if code == -1 || code == -2 { throw CloudnError("Lanzou Plus login expired; sign in again on the \"Me\" tab") }
+        guard code == 200 else { throw CloudnError(json["msg"].string.nilIfBlank ?? "Lanzou Plus request failed (\(code))") }
         return json
     }
 
-    /// 账号信息（userId / 昵称），登录与校验共用
+    /// Account info (userId / nickname), shared by login and validation
     static func accountInfo(appToken: String, uuid: String, client: HTTPClient, apiBase: String = "https://apis.ilanzou.com") async -> (userId: String, nickname: String)? {
         let url = apiBase + "/proved/user/account/map?" + query(commonParams(uuid: uuid, devModel: "chrome") + [("appToken", appToken), ("extra", "2")])
         guard let r = try? await client.send(.get(url, headers: headers)), let json = r.json, json["code"].int == 200 else { return nil }
         let map = json["map"]
         let userId = map["userId"].string
         guard !userId.isEmpty, userId != "0" else { return nil }
-        return (userId, map.string("nickName", "nickname", "account").nilIfBlank ?? "蓝奏优享用户")
+        return (userId, map.string("nickName", "nickname", "account").nilIfBlank ?? "Lanzou Plus user")
     }
 
-    /// 个人盘某目录下的条目（文件夹 id 带 d: 前缀）
+    /// Entries in a personal drive folder (folder ids have a d: prefix)
     func personalList(_ folderId: String, cred: ILanzouCredential) async throws -> [ShareFile] {
         let raw = folderId.hasPrefix(Self.folderPrefix) ? String(folderId.dropFirst(Self.folderPrefix.count)) : folderId
         var all: [ShareFile] = []
@@ -175,7 +175,7 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
         return all
     }
 
-    /// 转存请求体：文件、文件夹 id 分别逗号拼接（去掉 f: / d: 前缀）
+    /// Save request body: file and folder ids each comma-joined (f: / d: prefixes removed)
     static func transferBody(shareId: String, files: [ShareFile], to folderId: String) -> OrderedJSON {
         let fileIds = files.filter { !$0.isDirectory }.map { $0.fid.hasPrefix(filePrefix) ? String($0.fid.dropFirst(filePrefix.count)) : $0.fid }
         let folderIds = files.filter(\.isDirectory).map { $0.fid.hasPrefix(folderPrefix) ? String($0.fid.dropFirst(folderPrefix.count)) : $0.fid }
@@ -184,7 +184,7 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
                         ("folderId", .string(target.nilIfBlank ?? "0")), ("shareId", .string(shareId))])
     }
 
-    // MARK: 设备标识
+    // MARK: Device ID
 
     private func deviceId() async throws -> String {
         if let cached = await state.uuid { return cached }
@@ -192,8 +192,8 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
         let r = try await client.send(.get(url, headers: Self.headers))
         let uuid = r.json?["uuid"].string ?? ""
         guard Self.uuidRx.matches(uuid) else {
-            if r.status == 409 { throw CloudnError("蓝奏优享触发了访问验证，请稍后重试") }
-            throw CloudnError("蓝奏优享未返回有效设备标识")
+            if r.status == 409 { throw CloudnError("Lanzou Plus triggered access verification; try again later") }
+            throw CloudnError("Lanzou Plus returned no valid device ID")
         }
         await state.set(uuid)
         return uuid
@@ -201,9 +201,9 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
 
     static let uuidRx = Rx(#"^[A-Za-z0-9_-]{8,128}$"#)
 
-    // MARK: 请求构造
+    // MARK: Request construction
 
-    /// 该站 CDN / WAF 对「裸」HTTP 客户端返回空列表，需补全浏览器客户端提示头
+    /// The site's CDN / WAF returns empty lists to "bare" HTTP clients; browser client hint headers must be added
     static let headers: [(String, String)] = [
         ("User-Agent", ua), ("Origin", webSite), ("Referer", webSite + "/"),
         ("Accept", "application/json, text/plain, */*"), ("Accept-Language", "zh-CN,zh;q=0.9"),
@@ -217,7 +217,7 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
          ("appVersion", ""), ("timestamp", aesHex(String(Int64(Date().timeIntervalSince1970 * 1000))))]
     }
 
-    /// 查询串编码：表单编码后把 %3A 还原为冒号（与网页端一致）
+    /// Query string encoding: form-encode, then restore %3A to colons (same as the web)
     static func query(_ params: [(String, String)]) -> String {
         params.map { "\($0.0)=\($0.1.formEncoded.replacingOccurrences(of: "%3A", with: ":"))" }.joined(separator: "&")
     }
@@ -226,7 +226,7 @@ public final class ILanzouResolver: ShareResolver, @unchecked Sendable {
         Crypto.hex(AES(key: aesKey)!.encrypt(Array(plain.utf8)))
     }
 
-    /// 列表项：fileType == 2 为文件夹；文件大小单位是 KiB
+    /// List items: fileType == 2 is a folder; file size is in KiB
     static func parseItem(_ item: JSON, parent: String) -> ShareFile? {
         let modified = item.string("updTime", "addTime")
         if item["fileType"].int == 2 {
@@ -254,16 +254,16 @@ extension ILanzouResolver: ShareSaver {
         let key = json["data"]["transferKey"].string.nilIfBlank ?? json["map"]["transferKey"].string.nilIfBlank ?? json["transferKey"].string.nilIfBlank
             ?? (json["data"].raw as? String ?? "")
         guard !key.isEmpty else { return }
-        // 异步转存：map.num == 1 表示完成
+        // Asynchronous save: map.num == 1 means done
         for _ in 0..<30 {
             try await Task.sleep(nanoseconds: 500_000_000)
             if let r = try? await proved("/proved/file/transfer/num", cred, params: [("transferKey", key)]), r["map"]["num"].int == 1 { return }
         }
-        throw CloudnError("蓝奏优享仍在处理转存，请稍后在网盘里查看")
+        throw CloudnError("Lanzou Plus is still processing the save; check the drive later")
     }
 }
 
-// MARK: 我的网盘管理（优享版没有创建分享接口）
+// MARK: My Drive management (Plus has no create-share API)
 
 extension ILanzouResolver: DriveManager {
     public var driveRootId: String { "" }
@@ -273,9 +273,9 @@ extension ILanzouResolver: DriveManager {
         try await personalList(folderId, cred: requireAccount())
     }
 
-    /// 个人盘取链：apis 主机的 /unproved/file/redirect，带 appToken、不带 extra，timestamp 与 auth 共用同一毫秒时间戳
+    /// Personal drive links: /unproved/file/redirect on the apis host, with appToken and without extra; timestamp and auth share the same millisecond timestamp
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹无法直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         let cred = try await requireAccount()
         let ts = String(Int64(Date().timeIntervalSince1970 * 1000))
         let params = Self.personalRedirectParams(fileId: Self.rawId(file.fid), userId: cred.userId, uuid: cred.uuid, appToken: cred.appToken, ts: ts)
@@ -285,13 +285,13 @@ extension ILanzouResolver: DriveManager {
             let resolved = URL(string: location, relativeTo: URL(string: base))?.absoluteString ?? location
             return DownloadLink(fileName: file.name, url: resolved, size: file.size > 0 ? file.size : -1, headers: dlHeaders)
         }
-        if r.status == 401 || r.status == 403 { throw CloudnError("蓝奏优享登录已过期，请到「我的」页重新登录") }
-        guard let json = r.json, json.isObject else { throw CloudnError("蓝奏优享未返回下载地址") }
+        if r.status == 401 || r.status == 403 { throw CloudnError("Lanzou Plus login expired; sign in again on the \"Me\" tab") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Lanzou Plus returned no download URL") }
         let code = json["code"].int
-        if code == -1 || code == -2 { throw CloudnError("蓝奏优享登录已过期，请到「我的」页重新登录") }
+        if code == -1 || code == -2 { throw CloudnError("Lanzou Plus login expired; sign in again on the \"Me\" tab") }
         let link = json["url"].string.nilIfBlank ?? json["data"]["url"].string
         guard !link.isEmpty else {
-            throw CloudnError(json["msg"].string.nilIfBlank ?? "蓝奏优享未返回下载地址，请检查文件权限")
+            throw CloudnError(json["msg"].string.nilIfBlank ?? "Lanzou Plus returned no download URL; check the file permissions")
         }
         return DownloadLink(fileName: file.name, url: link, size: file.size > 0 ? file.size : -1, headers: dlHeaders)
     }
@@ -332,22 +332,22 @@ extension ILanzouResolver: DriveManager {
         return Self.parseQuota(json["map"])
     }
 
-    // MARK: 纯函数（便于单测）
+    // MARK: Pure functions (for unit tests)
 
-    /// 去掉 d: / f: 前缀
+    /// Remove the d: / f: prefix
     static func rawId(_ id: String) -> String {
         if id.hasPrefix(folderPrefix) { return String(id.dropFirst(folderPrefix.count)) }
         if id.hasPrefix(filePrefix) { return String(id.dropFirst(filePrefix.count)) }
         return id
     }
 
-    /// 文件夹 / 文件 id 分别逗号拼接
+    /// Folder / file ids each comma-joined
     static func splitIds(_ files: [ShareFile]) -> (folders: String, files: String) {
         (files.filter(\.isDirectory).map { rawId($0.fid) }.joined(separator: ","),
          files.filter { !$0.isDirectory }.map { rawId($0.fid) }.joined(separator: ","))
     }
 
-    /// 新建（root: 父目录为空时用 "0"）/ 重命名文件夹的请求体
+    /// Request body for creating (root: "0" when the parent is empty) / renaming a folder
     static func folderBody(id: String, name: String, root: Bool) -> OrderedJSON {
         let raw = rawId(id)
         return .object([("folderDesc", .string("")), ("folderId", .string(root ? (raw.nilIfBlank ?? "0") : raw)), ("folderName", .string(name))])
@@ -360,7 +360,7 @@ extension ILanzouResolver: DriveManager {
                 ("enable", "1"), ("downloadId", aesHex("\(fileId)|\(userId)")), ("auth", aesHex("\(fileId)|\(ts)")), ("timestamp", encTs)]
     }
 
-    /// account/map：大小单位 KiB；总量 = totalSize + vipSize + rewardSize
+    /// account/map: sizes in KiB; total = totalSize + vipSize + rewardSize
     static func parseQuota(_ map: JSON) -> DriveQuota? {
         guard map.isObject else { return nil }
         let total = (map["totalSize"].int64 + map["vipSize"].int64 + map["rewardSize"].int64) * 1024
@@ -369,14 +369,14 @@ extension ILanzouResolver: DriveManager {
     }
 }
 
-// MARK: - 上传到我的网盘（七牛云，参考 OpenList drivers/ilanzou，AGPL-3.0）
+// MARK: - Upload to My Drive (Qiniu, based on OpenList drivers/ilanzou, AGPL-3.0)
 
 extension ILanzouResolver: DriveUploader {
     static let qiniuHost = "https://upload.qiniup.com"
     static let qiniuBucket = "wpanstore-lanzou"
     static let qiniuPartSize: Int64 = 8 << 20
 
-    /// getUpToken（"-1" 即秒传）→ 七牛表单上传 / 分片上传 → 7n/results 等落库
+    /// getUpToken ("-1" means instant upload) → Qiniu form upload / multipart upload → wait for 7n/results to be stored
     public func upload(_ file: URL, name: String, to folderId: String, progress: UploadProgress) async throws {
         let cred = try await requireAccount()
         let size = FileChunks.size(of: file)
@@ -390,7 +390,7 @@ extension ILanzouResolver: DriveUploader {
         ]))
         let upToken = tokenJSON["upToken"].string
         if upToken == "-1" { progress(.finishing, 1); return }
-        guard !upToken.isEmpty else { throw CloudnError("蓝奏优享未返回上传凭证") }
+        guard !upToken.isEmpty else { throw CloudnError("Lanzou Plus returned no upload credentials") }
         let key = Self.objectKey(account: account, date: Date())
 
         let token: String
@@ -404,7 +404,7 @@ extension ILanzouResolver: DriveUploader {
             let qiniu = "\(Self.qiniuHost)/buckets/\(Self.qiniuBucket)/objects/\(Self.base64URL(key))/uploads"
             let auth = [("Authorization", "UpToken \(upToken)")]
             let start = try await client.send(HTTPRequest(url: qiniu, method: "POST", headers: auth))
-            guard let uploadId = start.json?["uploadId"].string.nilIfBlank else { throw CloudnError("七牛分片上传初始化失败（HTTP \(start.status)）") }
+            guard let uploadId = start.json?["uploadId"].string.nilIfBlank else { throw CloudnError("Qiniu multipart upload initialization failed (HTTP \(start.status))") }
             var etags: [OrderedJSON] = []
             var sent: Int64 = 0
             for (i, part) in UploadUtil.parts(size: size, partSize: Self.qiniuPartSize).enumerated() {
@@ -414,7 +414,7 @@ extension ILanzouResolver: DriveUploader {
                                                 body: .file(file, offset: part.offset, length: part.length)) { done in
                     progress(.uploading, Double(b + done) / Double(size))
                 }
-                guard r.isSuccess, let etag = r.json?["etag"].string.nilIfBlank else { throw CloudnError("七牛分片上传失败（HTTP \(r.status)）") }
+                guard r.isSuccess, let etag = r.json?["etag"].string.nilIfBlank else { throw CloudnError("Qiniu multipart upload failed (HTTP \(r.status))") }
                 etags.append(.object([("partNumber", .int(Int64(i + 1))), ("etag", .string(etag))]))
                 sent += part.length
             }
@@ -424,7 +424,7 @@ extension ILanzouResolver: DriveUploader {
             token = try Self.qiniuToken(done)
         }
 
-        // 七牛回调落库是异步的：轮询结果
+        // Qiniu's callback storage is asynchronous: poll for the result
         progress(.finishing, 0)
         for _ in 0..<10 {
             let url = base + "/unproved/7n/results?" + Self.query(Self.commonParams(uuid: cred.uuid, devModel: "chrome") +
@@ -435,10 +435,10 @@ extension ILanzouResolver: DriveUploader {
             }
             try await Task.sleep(nanoseconds: 1_000_000_000)
         }
-        throw CloudnError("文件已传到七牛，但蓝奏优享还没确认，请稍后刷新查看")
+        throw CloudnError("The file was uploaded to Qiniu, but Lanzou Plus hasn't confirmed it yet; refresh later to check")
     }
 
-    /// disk/年/月/日/账号/毫秒.rar（网页端就是这样生成的，与真实类型无关）
+    /// disk/year/month/day/account/milliseconds.rar (the web generates it this way, unrelated to the real type)
     static func objectKey(account: String, date: Date) -> String {
         let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: date)
         func pad(_ v: Int?) -> String { let n = v ?? 1; return n < 10 ? "0\(n)" : "\(n)" }
@@ -451,12 +451,12 @@ extension ILanzouResolver: DriveUploader {
 
     static func qiniuToken(_ r: HTTPResponse) throws -> String {
         guard r.isSuccess, let token = r.json?["token"].string.nilIfBlank else {
-            throw CloudnError(r.json?["error"].string.nilIfBlank.map { "七牛上传失败：\($0)" } ?? "七牛上传失败（HTTP \(r.status)）")
+            throw CloudnError(r.json?["error"].string.nilIfBlank.map { "Qiniu upload failed: \($0)" } ?? "Qiniu upload failed (HTTP \(r.status))")
         }
         return token
     }
 
-    /// JS Date.toString() 的样子：Mon Jan 02 2006 15:04:05 GMT+0800 (CST)
+    /// What JS Date.toString() looks like: Mon Jan 02 2006 15:04:05 GMT+0800 (CST)
     static func jsDate(_ d: Date) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")

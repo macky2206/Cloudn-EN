@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// Google 云端硬盘「我的网盘」：Google 账号 OAuth 登录后走 Drive API v3。
-// 浏览、下载（Google 文档导出为 Office）、新建、重命名、移动、删除（进回收站）、容量、断点续传式上传；
-// 分享可设「知道链接的任何人」查看 / 评论 / 编辑，并能列出 / 移除已有的访问权限；公开分享里的文件可以复制到自己的盘。
+// Google Drive "My Drive": after Google account OAuth login, uses Drive API v3.
+// Browse, download (Google Docs exported to Office), create folders, rename, move, delete (to trash), quota, resumable upload;
+// sharing can set "Anyone with the link" to view / comment / edit, and list / remove existing permissions; files in public shares can be copied to your own drive.
 import Foundation
 
 extension GoogleDriveResolver {
@@ -9,12 +9,12 @@ extension GoogleDriveResolver {
     static let uploadAPI = "https://www.googleapis.com/upload/drive/v3/files"
     static let folderMime = "application/vnd.google-apps.folder"
     static let fileFields = "id,name,mimeType,size,modifiedTime,parents,webViewLink"
-    /// 续传上传的分片：必须是 256 KiB 的整数倍
+    /// Resumable upload chunks: must be a multiple of 256 KiB
     static let uploadChunk: Int64 = 256 * 1024 * 40
 
-    // MARK: 登录态
+    // MARK: Login state
 
-    /// rejected：刚被服务端拒绝（401）的令牌，要求续期
+    /// rejected: a token just rejected by the server (401), requiring renewal
     func driveToken(rejecting rejected: String? = nil) async throws -> String? {
         try await OAuthCredential.accessToken(.gdrive, provider: .google, credentials: credentials, client: client, rejecting: rejected)
     }
@@ -23,7 +23,7 @@ extension GoogleDriveResolver {
         (try? await apiRequest("GET", "/about?fields=user(emailAddress)")) != nil
     }
 
-    /// 账号显示名（校验登录时用）
+    /// Account display name (for login validation)
     public static func accountName(_ cred: OAuthCredential, client: HTTPClient = .shared) async -> String? {
         var token = cred.accessToken
         if !cred.isFresh {
@@ -34,10 +34,10 @@ extension GoogleDriveResolver {
         guard let r = try? await client.send(.get(api + "/about?fields=user(displayName,emailAddress)",
                                                   headers: [("Authorization", "Bearer " + token)])),
               r.isSuccess, let json = r.json else { return nil }
-        return json["user"].string("displayName", "emailAddress").nilIfBlank ?? "Google 用户"
+        return json["user"].string("displayName", "emailAddress").nilIfBlank ?? "Google user"
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
     @discardableResult
     func apiRequest(_ method: String, _ path: String, body: Any? = nil, headers extra: [(String, String)] = []) async throws -> JSON {
@@ -65,29 +65,29 @@ extension GoogleDriveResolver {
         let reason = error["errors"][0]["reason"].string
         let message = error["message"].string
         switch (r.status, reason) {
-        case (401, _): return CloudnError("Google 云端硬盘登录已失效，请到「我的」页重新登录", code: 401)
-        case (_, "storageQuotaExceeded"), (_, "quotaExceeded"): return CloudnError("Google 云端硬盘空间不足")
-        case (404, _): return CloudnError("文件不存在或没有权限访问")
-        case (_, "exportSizeLimitExceeded"): return CloudnError("Google 文档超过 10MB，无法导出，请到网页版下载")
-        case (_, "downloadQuotaExceeded"): return CloudnError("这个文件下载次数过多，Google 暂时限制了下载，请稍后再试")
-        case (_, "cannotCopyFile"): return CloudnError("文件所有者禁止了复制")
-        case (_, "fileNotDownloadable"): return CloudnError("这种 Google 文件不能直接下载")
-        case (_, "rateLimitExceeded"), (_, "userRateLimitExceeded"), (429, _): return CloudnError("Google 请求太频繁，请稍后再试")
+        case (401, _): return CloudnError("Google Drive login expired; sign in again on the \"Me\" tab", code: 401)
+        case (_, "storageQuotaExceeded"), (_, "quotaExceeded"): return CloudnError("Not enough Google Drive space")
+        case (404, _): return CloudnError("The file doesn't exist or you don't have access")
+        case (_, "exportSizeLimitExceeded"): return CloudnError("The Google document exceeds 10MB and can't be exported; download it from the web")
+        case (_, "downloadQuotaExceeded"): return CloudnError("This file has been downloaded too many times and Google has temporarily limited downloads; try again later")
+        case (_, "cannotCopyFile"): return CloudnError("The file owner has disabled copying")
+        case (_, "fileNotDownloadable"): return CloudnError("This kind of Google file can't be downloaded directly")
+        case (_, "rateLimitExceeded"), (_, "userRateLimitExceeded"), (429, _): return CloudnError("Too many requests to Google; try again later")
         case (403, "insufficientFilePermissions"), (403, "insufficientPermissions"), (403, "forbidden"):
             if message.lowercased().contains("inherited") { return inheritedShareError }
-            return CloudnError("没有权限进行这个操作")
+            return CloudnError("You don't have permission for this operation")
         default:
             if message.lowercased().contains("inherited") { return inheritedShareError }
-            if r.status >= 500 { return CloudnError("Google 云端硬盘暂时不可用（HTTP \(r.status)），请稍后重试") }
-            return CloudnError("Google 云端硬盘：\(message.nilIfBlank ?? "请求失败（HTTP \(r.status)）")")
+            if r.status >= 500 { return CloudnError("Google Drive is temporarily unavailable (HTTP \(r.status)); try again later") }
+            return CloudnError("Google Drive: \(message.nilIfBlank ?? "Request failed (HTTP \(r.status))")")
         }
     }
 
-    static let inheritedShareError = CloudnError("这个分享继承自上级文件夹，请到上级文件夹里取消")
+    static let inheritedShareError = CloudnError("This share is inherited from a parent folder; revoke it in the parent folder")
 
     static func folderRef(_ id: String) -> String { id.isEmpty ? "root" : id }
 
-    /// 文件 → ShareFile：token 存 mimeType（文件夹 / Google 文档要区别处理）
+    /// File → ShareFile: token stores the mimeType (folders / Google Docs are handled differently)
     static func parseAPIFile(_ j: JSON, parent: String) -> ShareFile {
         let mime = j["mimeType"].string
         var name = j["name"].string
@@ -96,7 +96,7 @@ extension GoogleDriveResolver {
                          token: mime, modified: ISO8601DateFormatter.listText(j["modifiedTime"].string))
     }
 
-    /// Google 原生文档的 mimeType → 导出用的种类
+    /// Native Google document mimeType → export kind
     static func docKind(mime: String) -> String? {
         switch mime {
         case "application/vnd.google-apps.document": return "document"
@@ -107,7 +107,7 @@ extension GoogleDriveResolver {
         }
     }
 
-    /// 导出成的 Office / 图片格式
+    /// Office / image format to export to
     static func exportMime(_ kind: String) -> String? {
         switch kind {
         case "document": return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -123,7 +123,7 @@ extension GoogleDriveResolver {
     }
 }
 
-// MARK: - 我的网盘
+// MARK: - My Drive
 
 extension GoogleDriveResolver: DriveManager {
     public var driveRootId: String { "" }
@@ -133,7 +133,7 @@ extension GoogleDriveResolver: DriveManager {
         try await listFiles(folderId, query: Self.listQuery(folderId), orderBy: "folder,name")
     }
 
-    /// files.list 翻页取完（nextPageToken）；同一个 pageToken 再次出现时停下，不会死循环
+    /// files.list paged until done (nextPageToken); stops when the same pageToken appears again, so no infinite loop
     private func listFiles(_ folderId: String, query: String, orderBy: String) async throws -> [ShareFile] {
         var all: [ShareFile] = []
         var pageToken = ""
@@ -147,7 +147,7 @@ extension GoogleDriveResolver: DriveManager {
         return all
     }
 
-    /// q 里有引号、空格等，交给 URLComponents 编码（「+」另外编码，否则会被服务端当成空格）
+    /// q contains quotes, spaces etc., so URLComponents encodes it ("+" encoded separately, or the server treats it as a space)
     static func listURL(query: String, orderBy: String, pageToken: String) -> String {
         var components = URLComponents(string: api + "/files")!
         components.queryItems = [URLQueryItem(name: "q", value: query),
@@ -158,18 +158,18 @@ extension GoogleDriveResolver: DriveManager {
         return components.url?.absoluteString ?? api + "/files"
     }
 
-    /// 带 Authorization 头下载（访问令牌约 1 小时有效，超长下载中断后重试会重新取链）
+    /// Download with an Authorization header (access tokens last about 1 hour; very long downloads re-fetch the link when retried after interruption)
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹无法直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         guard let token = try await driveToken() else { throw SharePlatform.gdrive.loginRequired }
         let headers = ["Authorization": "Bearer " + token, "User-Agent": Self.ua]
         if let kind = Self.docKind(mime: file.token) {
             guard let mime = Self.exportMime(kind)?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else {
-                throw CloudnError("这种 Google 文档不能导出")
+                throw CloudnError("This kind of Google document can't be exported")
             }
             return DownloadLink(fileName: file.name, url: Self.api + "/files/\(file.fid)/export?mimeType=\(mime)", size: 0, headers: headers)
         }
-        if file.token.hasPrefix("application/vnd.google-apps.") { throw CloudnError("这种 Google 文件（表单、站点等）不能下载") }
+        if file.token.hasPrefix("application/vnd.google-apps.") { throw CloudnError("This kind of Google file (forms, sites, etc.) can't be downloaded") }
         return DownloadLink(fileName: file.name, url: Self.api + "/files/\(file.fid)?alt=media&acknowledgeAbuse=true", size: file.size, headers: headers)
     }
 
@@ -191,7 +191,7 @@ extension GoogleDriveResolver: DriveManager {
         }
     }
 
-    /// 移到 Google 云端硬盘回收站
+    /// Move to the Google Drive trash
     public func delete(_ files: [ShareFile]) async throws {
         for file in files { try await apiRequest("PATCH", "/files/\(file.fid)?fields=id", body: ["trashed": true]) }
     }
@@ -200,17 +200,17 @@ extension GoogleDriveResolver: DriveManager {
         guard let json = try? await apiRequest("GET", "/about?fields=storageQuota") else { return nil }
         let q = json["storageQuota"]
         let total = q["limit"].int64
-        guard total > 0 else { return nil }   // 没有上限（企业无限空间）时不显示
+        guard total > 0 else { return nil }   // Not shown when there's no limit (unlimited enterprise storage)
         return DriveQuota(used: q["usage"].int64, total: total)
     }
 
-    // MARK: 分享
+    // MARK: Sharing
 
     public var shareExpiryOptions: [ShareExpiry] { [.forever] }
     public var shareAudienceOptions: [ShareAudience] { [.anyone] }
     public var shareRoleOptions: [ShareRole] { ShareRole.allCases }
     public var shareOptionsNote: String {
-        "Google 的「知道链接的任何人」不能设密码和有效期。不想公开时，在下面的「已有的分享」里移除「知道链接的任何人」即可恢复为仅自己和被添加的人可见。"
+        "Google's \"Anyone with the link\" can't have a password or expiry. To make it private again, remove \"Anyone with the link\" under \"Existing Shares\" below, so only you and people you added can see it."
     }
     public var supportsShareManagement: Bool { true }
 
@@ -218,9 +218,9 @@ extension GoogleDriveResolver: DriveManager {
         try await createShare(files, options: ShareOptions(expiry: expiry))
     }
 
-    /// 给每个文件加「知道链接的任何人」权限，返回各自的网页链接（多个时一行一个）
+    /// Add the "Anyone with the link" permission to each file, returning each one's web link (one per line for multiple)
     public func createShare(_ files: [ShareFile], options: ShareOptions) async throws -> DriveShareLink {
-        guard !files.isEmpty else { throw CloudnError("请选择要分享的文件") }
+        guard !files.isEmpty else { throw CloudnError("Select files to share") }
         var urls: [String] = []
         for file in files {
             try await apiRequest("POST", "/files/\(file.fid)/permissions?fields=id",
@@ -241,7 +241,7 @@ extension GoogleDriveResolver: DriveManager {
             guard var share = Self.parseShareInfo(p, url: url) else { continue }
             if let folder = Self.inheritedSource(p) {
                 if folderNames[folder] == nil {
-                    folderNames[folder] = (try? await apiRequest("GET", "/files/\(folder)?fields=name"))?["name"].string.nilIfBlank ?? "上级文件夹"
+                    folderNames[folder] = (try? await apiRequest("GET", "/files/\(folder)?fields=name"))?["name"].string.nilIfBlank ?? "Parent folder"
                 }
                 share = DriveShareInfo(id: Self.inheritedPrefix + folder + "|" + share.id, url: share.url, audience: share.audience,
                                        role: share.role, expires: share.expires, hasPassword: false, inheritedFrom: folderNames[folder])
@@ -254,47 +254,47 @@ extension GoogleDriveResolver: DriveManager {
     static let permissionFields = "id,type,role,emailAddress,domain,displayName,expirationTime,permissionDetails(inherited,inheritedFrom)"
     static let inheritedPrefix = "inherited|"
 
-    /// 权限全部来自上级文件夹时，返回来源文件夹 id（文件本身也有同样的权限时返回 nil，可直接删）
+    /// When all permissions come from parent folders, returns the source folder id (nil if the file itself has the same permission, so it can be deleted directly)
     static func inheritedSource(_ p: JSON) -> String? {
         let details = p["permissionDetails"].array
         guard !details.isEmpty, details.allSatisfy({ $0["inherited"].bool }) else { return nil }
         return details.lazy.map { $0["inheritedFrom"].string }.first { !$0.isEmpty }
     }
 
-    /// 文件所有者那一条不列出（不能移除）
+    /// The file owner's entry isn't listed (can't be removed)
     static func parseShareInfo(_ p: JSON, url: String) -> DriveShareInfo? {
         let role = p["role"].string
         guard role != "owner", !p["id"].string.isEmpty else { return nil }
         let audience: String
         switch p["type"].string {
         case "anyone": audience = ShareAudience.anyone.label
-        case "domain": audience = "\(p["domain"].string) 内的人"
-        default: audience = p["emailAddress"].string.nilIfBlank ?? p["displayName"].string.nilIfBlank ?? "指定的人"
+        case "domain": audience = "People in \(p["domain"].string)"
+        default: audience = p["emailAddress"].string.nilIfBlank ?? p["displayName"].string.nilIfBlank ?? "Specific people"
         }
         let roleText: String
         switch role {
         case "writer", "fileOrganizer", "organizer": roleText = ShareRole.edit.label
-        case "commenter": roleText = "可评论"
+        case "commenter": roleText = "Can comment"
         default: roleText = ShareRole.view.label
         }
         let expires = p["expirationTime"].string.isEmpty ? "" : ISO8601DateFormatter.listText(p["expirationTime"].string)
         return DriveShareInfo(id: p["id"].string, url: url, audience: audience, role: roleText, expires: expires, hasPassword: false)
     }
 
-    /// 继承来的分享只能在来源文件夹上取消（Google 不允许单个文件去掉继承的权限）
+    /// Inherited shares can only be revoked on the source folder (Google doesn't allow removing inherited permissions from a single file)
     public func revokeShare(_ file: ShareFile, id: String) async throws {
         if id.hasPrefix(Self.inheritedPrefix) {
             let parts = id.dropFirst(Self.inheritedPrefix.count).split(separator: "|", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { throw CloudnError("分享信息有误，请刷新后再试") }
+            guard parts.count == 2 else { throw CloudnError("Share info is invalid; refresh and try again") }
             try await apiRequest("DELETE", "/files/\(parts[0])/permissions/\(parts[1])")
             return
         }
-        // 不能单独取消的继承权限由 apiError 换成「请到上级文件夹里取消」
+        // Inherited permissions that can't be revoked individually are turned by apiError into "revoke it in the parent folder"
         try await apiRequest("DELETE", "/files/\(file.fid)/permissions/\(id)")
     }
 }
 
-// MARK: - 转存公开分享里的文件
+// MARK: - Save files from public shares
 
 extension GoogleDriveResolver: ShareSaver {
     public var rootFolderId: String { "" }
@@ -303,10 +303,10 @@ extension GoogleDriveResolver: ShareSaver {
         try await listFiles(parentId, query: Self.listQuery(parentId) + " and mimeType = '\(Self.folderMime)'", orderBy: "name")
     }
 
-    /// Drive API 不能复制文件夹：只复制选中的文件（文件夹请进去后选择文件）
+    /// The Drive API can't copy folders: only the selected files are copied (open a folder to select its files)
     public func save(_ session: ShareSession, files: [ShareFile], to folderId: String) async throws {
         let targets = files.filter { !$0.isDirectory }
-        guard !targets.isEmpty else { throw CloudnError("Google 云端硬盘不能复制文件夹，请进入文件夹后选择文件转存") }
+        guard !targets.isEmpty else { throw CloudnError("Google Drive can't copy folders; open the folder and select files to save") }
         var headers: [(String, String)] = []
         for file in targets {
             if !session.stoken.isEmpty { headers = [("X-Goog-Drive-Resource-Keys", "\(file.fid)/\(session.stoken)")] }
@@ -316,10 +316,10 @@ extension GoogleDriveResolver: ShareSaver {
     }
 }
 
-// MARK: - 上传
+// MARK: - Upload
 
 extension GoogleDriveResolver: DriveUploader {
-    /// 续传上传：先建会话拿上传地址，再按 10MB 分片 PUT（中间片返回 308）
+    /// Resumable upload: create a session for the upload URL, then PUT in 10MB chunks (intermediate chunks return 308)
     public func upload(_ file: URL, name: String, to folderId: String, progress: UploadProgress) async throws {
         let size = FileChunks.size(of: file)
         guard let token = try await driveToken() else { throw SharePlatform.gdrive.loginRequired }
@@ -338,16 +338,16 @@ extension GoogleDriveResolver: DriveUploader {
             }
             if r.isSuccess { break }
             guard r.status == 308 else { throw Self.apiError(r) }
-            // 308 的 Range 是服务端实际收到的部分：没收全时从那里接着传，而不是假定整片都到了
+            // The 308 Range is what the server actually received: if incomplete, continue from there instead of assuming the whole chunk arrived
             let next = Self.resumeOffset(r.header("Range"))
             stalls = next > offset ? 0 : stalls + 1
-            guard stalls < 3, next < size || size == 0 else { throw CloudnError("Google 云端硬盘上传中断，请重试") }
+            guard stalls < 3, next < size || size == 0 else { throw CloudnError("Google Drive upload was interrupted; retry") }
             offset = next
         }
         progress(.finishing, 1)
     }
 
-    /// 续传上传 308 响应的 Range（bytes=0-N）→ 下一个要传的偏移；没有 Range 表示一个字节也没收到
+    /// Range of a resumable upload 308 response (bytes=0-N) → the next offset to upload; no Range means not a single byte was received
     static func resumeOffset(_ range: String?) -> Int64 {
         guard let range, let last = range.split(separator: "-").last, let end = Int64(last.trimmingCharacters(in: .whitespaces)) else { return 0 }
         return end + 1

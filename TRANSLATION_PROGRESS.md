@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**197 / 302 files done · 3863 / 8744 source lines (44.2%)**
+**202 / 302 files done · 4134 / 8744 source lines (47.3%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -93,20 +93,20 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Download/TSRemuxer.swift` | 96 | 96 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/GitHub/GitHub.swift` | 25 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Aliyun.swift` | 51 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift` | 54 | 54 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift` | 54 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Baidu.swift` | 108 | 108 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift` | 32 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/C139.swift` | 83 | 83 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/Cloud189.swift` | 139 | 139 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift` | 46 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/CtFile.swift` | 27 | 2 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/DriveManager.swift` | 54 | 54 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/DriveManager.swift` | 54 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Dropbox.swift` | 89 | 89 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/GoogleDrive.swift` | 37 | 1 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/GoogleDriveAPI.swift` | 54 | 54 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/GoogleDriveAPI.swift` | 54 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/GuangYa.swift` | 90 | 90 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift` | 16 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/ILanzou.swift` | 53 | 53 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/ILanzou.swift` | 53 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Lanzou.swift` | 92 | 92 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/OneDrive.swift` | 42 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift` | 41 | 0 | ✅ done |
@@ -190,7 +190,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/PipixParser.swift` | 8 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/PixivParser.swift` | 26 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/ProfileCollections.swift` | 17 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Video/Parsers/RedditParser.swift` | 56 | 56 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Video/Parsers/RedditParser.swift` | 56 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/SnapchatParser.swift` | 12 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/SoundCloudParser.swift` | 42 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/ThreadsParser.swift` | 20 | 0 | ✅ done |

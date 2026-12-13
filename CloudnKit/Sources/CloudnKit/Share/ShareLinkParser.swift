@@ -28,7 +28,7 @@ public enum ShareLinkParser {
     private static let pwdInURL = Rx(#"[?&]pwd=([A-Za-z0-9]+)"#)
     private static let pwdIn115URL = Rx(#"[?&]password=([A-Za-z0-9]+)"#)
     private static let pwdInLanzouURL = Rx(#"[?&](?:pwd|pass|passcode|password)=([A-Za-z0-9]+)"#, ignoreCase: true)
-    private static let pwdInText = Rx(#"(?:提取码|访问码|密码|pwd)\s*[：:]\s*([A-Za-z0-9]{3,8})"#, ignoreCase: true)
+    private static let pwdInText = Rx(#"(?:提取码|访问码|密码|pwd|access code|password)\s*[：:]\s*([A-Za-z0-9]{3,8})"#, ignoreCase: true)
 
     /// Take the first http(s) link from text (trailing punctuation stripped)
     public static func firstURL(in text: String) -> String? {

@@ -39,7 +39,7 @@ final class LanzouTests: XCTestCase {
     func testValidateAjax() {
         XCTAssertNoThrow(try LanzouResolver.validateAjax(JSON(text: #"{"zt":1}"#)!))
         XCTAssertThrowsError(try LanzouResolver.validateAjax(JSON(text: #"{"zt":0,"inf":"密码不正确"}"#)!)) {
-            XCTAssertEqual(($0 as? CloudnError)?.message, "蓝奏提取码错误，请检查后重新解析")
+            XCTAssertEqual(($0 as? CloudnError)?.message, "Wrong Lanzou access code; check it and resolve again")
         }
     }
 }

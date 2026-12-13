@@ -9,6 +9,12 @@ final class LinkParserTests: XCTestCase {
         XCTAssertEqual(p?.pwd, "k9Fz")
     }
 
+    func testEnglishAccessCodeLabel() {
+        // The app appends " Access code: …" when saving links with a hand-entered code
+        let p = ShareLinkParser.parse("https://pan.quark.cn/s/abc123XYZ Access code: k9Fz")
+        XCTAssertEqual(p?.pwd, "k9Fz")
+    }
+
     func testUCWithPwdInURL() {
         let p = ShareLinkParser.parse("https://drive.uc.cn/s/0a1b2c3d?pwd=1234。")
         XCTAssertEqual(p?.platform, .uc)

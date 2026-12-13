@@ -2,7 +2,7 @@ import XCTest
 @testable import CloudnKit
 
 final class MSESegmentsTests: XCTestCase {
-    /// 一个 MP4 盒子：4 字节大小 + 4 字节类型 + 内容
+    /// One MP4 box: 4-byte size + 4-byte type + content
     func box(_ type: String, _ payload: [UInt8] = []) -> [UInt8] {
         let size = UInt32(8 + payload.count)
         let sizeBytes: [UInt8] = [UInt8(size >> 24 & 0xFF), UInt8(size >> 16 & 0xFF), UInt8(size >> 8 & 0xFF), UInt8(size & 0xFF)]
@@ -37,7 +37,7 @@ final class MSESegmentsTests: XCTestCase {
     }
 
     func testWebMInitBeforeCluster() {
-        // EBML 头（大小 3）+ Segment（未知大小）+ Info（大小 2）+ Tracks（大小 3）+ Cluster
+        // EBML header (size 3) + Segment (unknown size) + Info (size 2) + Tracks (size 3) + Cluster
         let ebml: [UInt8] = [0x1A, 0x45, 0xDF, 0xA3, 0x83, 0x42, 0x86, 0x81]
         let segment: [UInt8] = [0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
         let info: [UInt8] = [0x15, 0x49, 0xA9, 0x66, 0x82, 0x00, 0x00]
@@ -46,7 +46,7 @@ final class MSESegmentsTests: XCTestCase {
         let head = ebml + segment + info + tracks
         XCTAssertTrue(MSESegments.startsWithInit(Data(head)))
         XCTAssertEqual(MSESegments.initLength(Data(head + cluster)), head.count)
-        // 没有 Cluster：整段都是初始化段
+        // No Cluster: the whole thing is the init segment
         XCTAssertEqual(MSESegments.initLength(Data(head)), head.count)
     }
 }

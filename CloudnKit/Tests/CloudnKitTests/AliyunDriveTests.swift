@@ -1,12 +1,12 @@
 import XCTest
 @testable import CloudnKit
 
-/// 阿里云盘「我的网盘」：secp256k1 设备签名与个人盘请求体（不联网）。签名向量用独立的整数实现算出
+/// Aliyun Drive "My Drive": secp256k1 device signatures and personal drive request bodies (offline). Signature vectors computed with an independent integer implementation
 final class AliyunDriveTests: XCTestCase {
     static let userId = "0fd192bc802944bf9efcc429dee83c10"
 
     func testSecp256k1Generator() throws {
-        // 私钥 1 的公钥就是生成元 G
+        // The public key of private key 1 is the generator G
         let pub = try XCTUnwrap(Secp256k1.publicKey([UInt8](repeating: 0, count: 31) + [1]))
         XCTAssertEqual(Crypto.hex(pub), "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
                                       + "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")
@@ -37,7 +37,7 @@ final class AliyunDriveTests: XCTestCase {
         let bytes = try XCTUnwrap(Crypto.bytes(hex: sig.signature))
         XCTAssertEqual(bytes.count, 65)
         XCTAssertLessThanOrEqual(bytes[64], 1)
-        // s 取低位
+        // s takes the low half
         XCTAssertLessThan(bytes[32], 0x80)
         let hash = Crypto.sha256(Data("5dde4e1bdf9e4966b387ba58f4b3fdc3:\(sig.deviceId):\(Self.userId):0".utf8))
         XCTAssertTrue(Secp256k1.verify(hash: hash, signature: bytes, publicKey: try XCTUnwrap(Crypto.bytes(hex: sig.publicKey))))
@@ -53,7 +53,7 @@ final class AliyunDriveTests: XCTestCase {
         XCTAssertNil(AliyunResolver.split(""))
         XCTAssertNil(AliyunResolver.split("root"))
         let account = AliyunResolver.DriveAccount(userId: "u", backupDrive: "1", resourceDrive: "2", deviceId: "", signature: "", publicKey: "")
-        XCTAssertEqual(account.systemFolders.map(\.name), ["备份文件"])
+        XCTAssertEqual(account.systemFolders.map(\.name), ["Backups"])
         var withAlbum = account
         withAlbum.albumDrive = "3"
         XCTAssertEqual(withAlbum.systemFolders.map(\.id), ["1", "3"])
@@ -81,7 +81,7 @@ final class AliyunDriveTests: XCTestCase {
         let part = AliyunResolver.uploadPartSize(huge)
         XCTAssertLessThanOrEqual(AliyunResolver.partNumbers(size: huge, partSize: part).count, 10000)
 
-        // md5("token") = 94a08da1fecbb6e8b46990538c7b50b2 → 前 16 位 0x94a08da1fecbb6e8
+        // md5("token") = 94a08da1fecbb6e8b46990538c7b50b2 → first 16 hex digits 0x94a08da1fecbb6e8
         XCTAssertEqual(AliyunResolver.proofOffset(accessToken: "token", size: 1000), 56)
         XCTAssertEqual(AliyunResolver.proofOffset(accessToken: "token", size: 0), 0)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("aliyun-proof-\(UUID().uuidString)")
@@ -90,17 +90,17 @@ final class AliyunDriveTests: XCTestCase {
         let offset = 56
         let expected = Data((offset..<min(offset + 8, 1000)).map { UInt8($0 % 256) }).base64EncodedString()
         XCTAssertEqual(try AliyunResolver.proofCode(dir, size: 1000, accessToken: "token"), expected)
-        XCTAssertEqual(AliyunResolver.ossError("<Error><Code>SignatureDoesNotMatch</Code></Error>"), "：SignatureDoesNotMatch")
+        XCTAssertEqual(AliyunResolver.ossError("<Error><Code>SignatureDoesNotMatch</Code></Error>"), ": SignatureDoesNotMatch")
     }
 
     func testShareExpirationAndBatch() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(AliyunResolver.expiration(.forever, now: now), "")
         XCTAssertEqual(AliyunResolver.expiration(ShareExpiry(days: 7), now: now), "2027-01-22T08:00:00.000Z")
-        XCTAssertNoThrow(try AliyunResolver.checkBatch(JSON(text: #"{"responses":[{"id":"0","status":200},{"id":"1","status":202}]}"#)!, action: "移动"))
+        XCTAssertNoThrow(try AliyunResolver.checkBatch(JSON(text: #"{"responses":[{"id":"0","status":200},{"id":"1","status":202}]}"#)!, action: "Move"))
         XCTAssertThrowsError(try AliyunResolver.checkBatch(
             JSON(text: #"{"responses":[{"id":"0","status":200},{"id":"1","status":404,"body":{"code":"NotFound.File","message":"文件不存在"}}]}"#)!,
-            action: "移动")) { error in
+            action: "Move")) { error in
             XCTAssertTrue(error.localizedDescription.contains("文件不存在"), error.localizedDescription)
         }
     }

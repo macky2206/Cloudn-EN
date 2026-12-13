@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 多清晰度 m3u8 主列表拆成清晰度组（离线）
+/// Splitting a multi-quality m3u8 master playlist into quality groups (offline)
 final class HLSVariantsTests: XCTestCase {
     private let media = VideoMedia(url: "https://cdn.example.com/v/master.m3u8", kind: .video, fileName: "作品.mp4", isHLS: true,
                                    headers: ["Referer": "https://example.com/"])
@@ -20,7 +20,7 @@ final class HLSVariantsTests: XCTestCase {
         """
         let list = try XCTUnwrap(HLSVariants.options(for: media, playlist: M3U8.parse(text, baseURL: media.url), group: "hls0"))
         XCTAssertEqual(list.map(\.quality), ["1080P", "720P", "360P"])
-        // 默认项仍是原主列表：下载时自动取最高码率
+        // The default is still the original master playlist: the highest bitrate is picked automatically when downloading
         XCTAssertEqual(list[0].url, media.url)
         XCTAssertEqual(list[0].fileName, "作品.mp4")
         XCTAssertEqual(list[1].url, "https://cdn.example.com/v/720/index.m3u8")

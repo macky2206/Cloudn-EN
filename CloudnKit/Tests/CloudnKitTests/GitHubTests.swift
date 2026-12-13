@@ -55,7 +55,7 @@ final class GitHubTests: XCTestCase {
         XCTAssertEqual(asset.privateDownloadHeaders(token: "t")["Authorization"], "Bearer t")
     }
 
-    /// 跳到别的主机（签名的存储地址）时去掉 Authorization，同主机跳转保留
+    /// Authorization is dropped when redirecting to another host (signed storage URLs), kept for same-host redirects
     func testRedirectDropsAuthorizationAcrossHosts() {
         var original = URLRequest(url: URL(string: "https://api.github.com/repos/a/b/releases/assets/42")!)
         original.setValue("Bearer t", forHTTPHeaderField: "Authorization")
@@ -71,7 +71,7 @@ final class GitHubTests: XCTestCase {
         XCTAssertEqual(StreamingSession.strippingAuthorizationAcrossHosts(sameHost, from: original).value(forHTTPHeaderField: "Authorization"), "Bearer t")
     }
 
-    /// 旧任务表没有 refresh 字段也能读；新字段能来回编码
+    /// Old task tables without the refresh field still load; the new field round-trips
     func testRefreshSourceCoding() throws {
         let old = #"{"url":"u","headers":{},"fileName":"a","folder":"","kind":{"file":{}},"expectedSize":-1,"source":"s"}"#
         let decoded = try JSONDecoder().decode(DownloadRequest.self, from: Data(old.utf8))

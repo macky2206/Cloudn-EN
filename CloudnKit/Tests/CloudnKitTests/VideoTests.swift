@@ -30,7 +30,7 @@ final class VideoTests: XCTestCase {
     }
 
     func testWeiboRank() {
-        XCTAssertGreaterThan(WeiboParser.resolutionRank("高清 1080P"), WeiboParser.resolutionRank("标清 480P"))
+        XCTAssertGreaterThan(WeiboParser.resolutionRank("HD 1080P"), WeiboParser.resolutionRank("SD 480P"))
     }
 
     func testBilibiliDashChoices() {

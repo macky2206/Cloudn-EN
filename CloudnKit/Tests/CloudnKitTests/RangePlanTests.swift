@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 下载前探测（Range: bytes=0-0）的响应如何定总长度
+/// How the response to the pre-download probe (Range: bytes=0-0) determines the total length
 final class RangePlanTests: XCTestCase {
     func testPartialContentUsesContentRangeTotal() throws {
         let r = try XCTUnwrap(RangeTransfer.planTotal(status: 206, headers: ["content-range": "bytes 0-0/50855936", "content-length": "1"]))
@@ -9,7 +9,7 @@ final class RangePlanTests: XCTestCase {
         XCTAssertTrue(r.ranged)
     }
 
-    /// 光鸭云盘这类不规范的分段回应都不可信，要不带 Range 再问
+    /// Non-standard range responses like GuangYa Drive's aren't trustworthy; ask again without Range
     func testUntrustedRangeResponses() {
         XCTAssertNil(RangeTransfer.planTotal(status: 206, headers: ["content-length": "1"]))
         XCTAssertNil(RangeTransfer.planTotal(status: 206, headers: ["content-range": "bytes 0-0/*"]))

@@ -2,7 +2,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 抖音两条路线同时跑（隐藏浏览器 / 分享页）的取舍：离线，用延时模拟快慢
+/// Choosing between Douyin's two routes run concurrently (hidden browser / share page): offline, with delays simulating fast and slow
 final class DouyinRaceTests: XCTestCase {
     private static func result(_ title: String, media: Bool = true) -> VideoParseResult {
         VideoParseResult(platform: .douyin, title: title,
@@ -19,7 +19,7 @@ final class DouyinRaceTests: XCTestCase {
         let r = try await DouyinParser.race(web: { await Self.sleep(5); return Task.isCancelled ? nil : web },
                                             share: { share })
         XCTAssertEqual(r.title, "share")
-        // 浏览器那条被取消，不会等满 5 秒
+        // The browser route is cancelled rather than waiting the full 5 seconds
         XCTAssertLessThan(Date().timeIntervalSince(start), 2)
     }
 
@@ -33,7 +33,7 @@ final class DouyinRaceTests: XCTestCase {
     func testShareFailureWaitsForWeb() async throws {
         let web = Self.result("web")
         let r = try await DouyinParser.race(web: { await Self.sleep(0.2); return web },
-                                            share: { throw VideoParseError(.blocked, "挑战页") })
+                                            share: { throw VideoParseError(.blocked, "challenge page") })
         XCTAssertEqual(r.title, "web")
     }
 
@@ -51,12 +51,12 @@ final class DouyinRaceTests: XCTestCase {
 
     func testBothFailThrowsShareError() async {
         do {
-            _ = try await DouyinParser.race(web: { nil }, share: { throw VideoParseError(.notFound, "已删除") })
-            XCTFail("应该报错")
+            _ = try await DouyinParser.race(web: { nil }, share: { throw VideoParseError(.notFound, "deleted") })
+            XCTFail("should throw")
         } catch let error as VideoParseError {
             XCTAssertEqual(error.kind, .notFound)
         } catch {
-            XCTFail("错误类型不对：\(error)")
+            XCTFail("wrong error type: \(error)")
         }
     }
 }

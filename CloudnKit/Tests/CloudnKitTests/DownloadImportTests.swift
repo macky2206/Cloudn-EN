@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 本地文件登记为已完成下载（网页录制保存用），不需要网络
+/// Registering a local file as a completed download (used for saving web recordings), no network needed
 final class DownloadImportTests: XCTestCase {
     var base: URL!
 
@@ -33,7 +33,7 @@ final class DownloadImportTests: XCTestCase {
         let saved = try XCTUnwrap(engine.fileURL(for: item))
         XCTAssertEqual(try Data(contentsOf: saved), payload)
 
-        // 重名自动编号
+        // Auto-numbered on name conflicts
         try payload.write(to: source)
         let second = try await engine.importFinishedFile(source, request: DownloadRequest(url: "", fileName: "录制.mp4"))
         XCTAssertEqual(second.outputPath, "录制 (1).mp4")
@@ -46,7 +46,7 @@ final class DownloadImportTests: XCTestCase {
         let missing = base.appendingPathComponent("nope.mp4")
         do {
             _ = try await engine.importFinishedFile(missing, request: DownloadRequest(url: "", fileName: "x.mp4"))
-            XCTFail("应当抛错")
+            XCTFail("should throw")
         } catch {}
         let all = await engine.snapshot()
         XCTAssertTrue(all.isEmpty)

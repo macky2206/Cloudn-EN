@@ -6,7 +6,7 @@ final class XunleiKoulingTests: XCTestCase {
         XCTAssertTrue(XunleiKouling.looksLikeKouling("张三丰资源"))
         XCTAssertTrue(XunleiKouling.looksLikeKouling("「张三丰资源2024」"))
         XCTAssertTrue(XunleiKouling.looksLikeKouling("  【口令】 "))
-        // 纯英文 / 数字、带空格的整段文案、过长文本都不是口令
+        // Pure English / digits, whole passages with spaces, and overly long text aren't passcodes
         XCTAssertFalse(XunleiKouling.looksLikeKouling("abc123"))
         XCTAssertFalse(XunleiKouling.looksLikeKouling("我用迅雷分享了 一个文件"))
         XCTAssertFalse(XunleiKouling.looksLikeKouling(String(repeating: "资", count: 65)))
@@ -25,7 +25,7 @@ final class XunleiKoulingTests: XCTestCase {
         XCTAssertEqual(XunleiKouling.shareURL(fromLocation: loc), "https://pan.xunlei.com/s/VNabc_12-x?pwd=k9zq")
         XCTAssertEqual(XunleiKouling.shareURL(fromLocation: "https://pan.xunlei.com/s/VNabc"), "https://pan.xunlei.com/s/VNabc")
         XCTAssertNil(XunleiKouling.shareURL(fromLocation: "https://www.baidu.com/s?wd=x"))
-        // 换出来的链接能被分享识别，且带上提取码
+        // The exchanged link is recognized as a share and carries the access code
         let parsed = ShareLinkParser.parse(XunleiKouling.shareURL(fromLocation: loc)!)
         XCTAssertEqual(parsed?.platform, .xunlei)
         XCTAssertEqual(parsed?.pwd, "k9zq")

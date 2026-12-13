@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 上传的公共部分：分段摘要、HMAC、OSS / S3 签名、multipart 表单、各平台请求体
+/// Shared upload parts: incremental digests, HMAC, OSS / S3 signing, multipart forms, per-platform request bodies
 final class UploadSupportTests: XCTestCase {
     private let when = ISO8601DateFormatter().date(from: "2026-10-20T04:00:00Z")!
 
@@ -9,7 +9,7 @@ final class UploadSupportTests: XCTestCase {
         XCTAssertEqual(MD5Hasher.hex(Data()), "d41d8cd98f00b204e9800998ecf8427e")
         XCTAssertEqual(SHA1Hasher.hex(Data("abc".utf8)), "a9993e364706816aba3e25717850c26c9cd0d89d")
         XCTAssertEqual(SHA256Hasher.hex(Data("abc".utf8)), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
-        // 分段喂入与一次算完一致（跨 64 字节分组边界）
+        // Feeding in pieces matches computing at once (across 64-byte block boundaries)
         let data = Data((0..<1000).map { UInt8(truncatingIfNeeded: $0 * 7) })
         var md5 = MD5Hasher(), sha1 = SHA1Hasher(), sha256 = SHA256Hasher()
         for start in stride(from: 0, to: data.count, by: 37) {
@@ -36,13 +36,13 @@ final class UploadSupportTests: XCTestCase {
         XCTAssertEqual(dict["x-oss-date"], "Tue, 20 Oct 2026 04:00:00 GMT")
         XCTAssertEqual(dict["x-oss-security-token"], "TOK")
         XCTAssertEqual(dict["Authorization"], "OSS AK:" + Self.ossExpected)
-        // 不参与签名的查询参数不进资源串
+        // Query params not part of signing stay out of the resource string
         let other = signer.headers(method: "PUT", bucket: "bkt", key: "dir/a b.bin", query: [("uploadId", "UP"), ("partNumber", "2"), ("foo", "1")],
                                    contentType: "application/octet-stream", date: when)
         XCTAssertEqual(Dictionary(other, uniquingKeysWith: { $1 })["Authorization"], dict["Authorization"])
     }
 
-    /// 用 Python hmac 按同样的串独立算出来的值（日期为 2026-10-20 04:00:00 GMT，星期二）
+    /// Value computed independently with Python hmac over the same string (date 2026-10-20 04:00:00 GMT, a Tuesday)
     static let ossExpected = "V+eqg+ceNZo3M2AXAcK4GCdQvKA="
 
     func testS3SigV4() {

@@ -1,9 +1,9 @@
 import XCTest
 @testable import CloudnKit
 
-/// 迅雷 / 115「我的网盘」请求体构造与响应解析（纯逻辑，不联网）
+/// Request body construction and response parsing for Xunlei / 115 "My Drive" (pure logic, offline)
 final class DriveManagerXunlei115Tests: XCTestCase {
-    // MARK: 迅雷
+    // MARK: Xunlei
 
     func testXunleiFilesURL() {
         let url = XunleiResolver.driveFilesURL("https://api-pan.xunlei.com", parent: "", pageToken: "")
@@ -21,7 +21,7 @@ final class DriveManagerXunlei115Tests: XCTestCase {
         XCTAssertEqual(XunleiResolver.trashBody(ids: ["a"]).text, #"{"ids":["a"],"space":""}"#)
         XCTAssertEqual(XunleiResolver.shareBody(ids: ["a"], title: "").text,
                        #"{"file_ids":["a"],"share_to":"copy","params":{"subscribe_push":"false","WithPassCodeInLink":"true","# +
-                       #""with_pass_code_in_link":"true"},"title":"分享文件","restore_limit":"-1","expiration_days":"-1"}"#)
+                       #""with_pass_code_in_link":"true"},"title":"Shared files","restore_limit":"-1","expiration_days":"-1"}"#)
     }
 
     func testXunleiParsers() {

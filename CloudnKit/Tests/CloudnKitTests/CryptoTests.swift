@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 期望值由 Python 标准实现（hashlib / zlib / cryptography / 内置 pow）独立计算
+/// Expected values computed independently with Python's standard implementations (hashlib / zlib / cryptography / built-in pow)
 final class CryptoTests: XCTestCase {
     let fox = String(repeating: "The quick brown fox jumps over the lazy dog", count: 3)
 
@@ -12,7 +12,7 @@ final class CryptoTests: XCTestCase {
         XCTAssertEqual(Crypto.sha1Hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d")
         XCTAssertEqual(Crypto.sha1Hex(fox), "d42f858ad812fd986fd8dc7216af5f88bcaa1463")
         XCTAssertEqual(Crypto.crc32Hex("123456789"), "cbf43926")
-        // 不补前导 0（与 Java Long.toHexString 一致）
+        // No leading zero padding (same as Java Long.toHexString)
         XCTAssertEqual(Crypto.crc32Hex("hello world"), "d4a1185")
     }
 

@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// Reddit / Pinterest / Tumblr / Imgur / Bluesky / Snapchat 解析的纯逻辑（离线小样本）
+/// Pure logic of Reddit / Pinterest / Tumblr / Imgur / Bluesky / Snapchat parsing (small offline samples)
 final class OverseasBatch2aTests: XCTestCase {
     private func pairTumblr(_ t: (blog: String, id: String)?) -> [String] { t.map { [$0.blog, $0.id] } ?? [] }
     private func pairImgur(_ t: (kind: String, id: String)?) -> [String] { t.map { [$0.kind, $0.id] } ?? [] }
@@ -20,7 +20,7 @@ final class OverseasBatch2aTests: XCTestCase {
     func testRedditPostDataErrors() throws {
         let quarantined = JSON(text: #"{"reason":"quarantined","message":"Forbidden","error":403}"#)!
         XCTAssertThrowsError(try RedditParser.postData(quarantined)) { error in
-            XCTAssertTrue((error as? VideoParseError)?.detail.contains("隔离") ?? false)
+            XCTAssertTrue((error as? VideoParseError)?.detail.contains("quarantined") ?? false)
         }
         let listing = JSON(text: #"[{"kind":"Listing","data":{"children":[{"kind":"t3","data":{"id":"abc","title":"T"}}]}},{}]"#)!
         XCTAssertEqual(try RedditParser.postData(listing)["title"].string, "T")
@@ -42,7 +42,7 @@ final class OverseasBatch2aTests: XCTestCase {
         XCTAssertEqual(items[0].height, 720)
         XCTAssertEqual(items[0].hasAudio, true)
 
-        // 转帖：自己没有媒体，取原帖；is_gif 视为无声
+        // Crosspost: no media of its own, take the original post; is_gif counts as silent
         let cross = JSON(text: #"""
         {"url":"/r/x/comments/1/","crosspost_parent_list":[{"media":{"reddit_video":{"fallback_url":"https://v.redd.it/aaa/DASH_480.mp4","is_gif":true}}}]}
         """#)!
@@ -107,7 +107,7 @@ final class OverseasBatch2aTests: XCTestCase {
         XCTAssertEqual(tracks.height, 1080)
         XCTAssertEqual(tracks.audio, "https://v.redd.it/abc/DASH_AUDIO_128.mp4")
 
-        // 老格式：音频只在 Representation 上标 mimeType
+        // Old format: audio only marks mimeType on the Representation
         let old = """
         <MPD><Period><AdaptationSet><Representation bandwidth="900" height="360" mimeType="video/mp4"><BaseURL>DASH_360</BaseURL></Representation>
         <Representation bandwidth="100" mimeType="audio/mp4"><BaseURL>audio</BaseURL></Representation></AdaptationSet></Period></MPD>
@@ -289,7 +289,7 @@ final class OverseasBatch2aTests: XCTestCase {
         XCTAssertEqual(BlueskyParser.items(video), [BlueskyParser.Item(kind: .video, url: "https://video.bsky.app/watch/did%3Aplc%3Av/bafyvid/playlist.m3u8",
                                                                        did: "did:plc:v", cid: "bafyvid", mimeType: "video/mp4")])
 
-        // 引用帖里的图片
+        // Images in a quoted post
         let quote = JSON(text: #"""
         {"author":{"did":"did:plc:me"},"record":{"text":"look"},"embed":{"$type":"app.bsky.embed.record#view","record":{"$type":"app.bsky.embed.record#viewRecord",
           "author":{"did":"did:plc:q"},"value":{},"embeds":[{"$type":"app.bsky.embed.images#view","images":[{"fullsize":"https://cdn.bsky.app/img/feed_fullsize/plain/did:plc:q/c9@jpeg"}]}]}}}

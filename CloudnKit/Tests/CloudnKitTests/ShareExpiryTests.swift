@@ -1,15 +1,15 @@
 import XCTest
 @testable import CloudnKit
 
-/// 分享有效期在各平台字段上的换算（参考 YunX §3.20：各家语义完全不同）
+/// Converting share expiry to each platform's fields (see YunX §3.20: the semantics differ completely)
 final class ShareExpiryTests: XCTestCase {
     private func days(_ d: Int) -> ShareExpiry { ShareExpiry(days: d) }
 
     func testOptionsAndLabels() {
         XCTAssertEqual(ShareExpiry.standard.map(\.days), [0, 1, 7, 30])
         XCTAssertEqual(ShareExpiry.pan115.map(\.days), [0, 1, 3, 7, 15])
-        XCTAssertEqual(ShareExpiry.forever.label, "永久有效")
-        XCTAssertEqual(days(7).label, "7 天")
+        XCTAssertEqual(ShareExpiry.forever.label, "Never expires")
+        XCTAssertEqual(days(7).label, "7 days")
         XCTAssertNoThrow(try days(3).require(in: ShareExpiry.pan115))
         XCTAssertThrowsError(try days(3).require(in: ShareExpiry.standard))
     }
@@ -19,7 +19,7 @@ final class ShareExpiryTests: XCTestCase {
         XCTAssertEqual(try QuarkFamilyResolver.expiredType(days(1)), 2)
         XCTAssertEqual(try QuarkFamilyResolver.expiredType(days(7)), 3)
         XCTAssertEqual(try QuarkFamilyResolver.expiredType(days(30)), 4)
-        // 不认识的档位报错，不悄悄变成永久
+        // Unknown tiers throw instead of quietly becoming permanent
         XCTAssertThrowsError(try QuarkFamilyResolver.expiredType(days(3)))
     }
 

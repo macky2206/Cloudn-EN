@@ -27,7 +27,7 @@ final class PasswordLoginTests: XCTestCase {
         let cred = GuangYaCredential(accessToken: "acc-0123456789abcdef", refreshToken: "ref", deviceId: String(repeating: "a", count: 32),
                                      deviceSign: "wdi10." + String(repeating: "a", count: 32) + String(repeating: "b", count: 32), expiresAt: 1_900_000_000)
         XCTAssertEqual(GuangYaCredential.parse(cred.serialized), cred)
-        // 裸 access_token 也能识别，并补出设备
+        // A bare access_token is recognized too, with a device filled in
         let bare = try XCTUnwrap(GuangYaCredential.parse("eyJhbGciOiJSUzI1NiJ9.payload"))
         XCTAssertEqual(bare.deviceId.count, 32)
         XCTAssertTrue(bare.deviceSign.hasPrefix("wdi10." + bare.deviceId))
@@ -47,7 +47,7 @@ final class PasswordLoginTests: XCTestCase {
         XCTAssertEqual(headers["X-Client-Id"], GuangYaLogin.clientId)
         XCTAssertTrue(GuangYaLogin.isSuccess(JSON(["access_token": "x"])))
         XCTAssertFalse(GuangYaLogin.isSuccess(JSON(["error": "invalid_grant"])))
-        XCTAssertEqual(GuangYaLogin.signinError(JSON(["error": "invalid_password"])), "光鸭账号或密码不正确，请检查后重试")
+        XCTAssertEqual(GuangYaLogin.signinError(JSON(["error": "invalid_password"])), "Wrong GuangYa account or password; check and try again")
     }
 
     func testXunleiAppCredential() throws {

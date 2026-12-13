@@ -1,9 +1,9 @@
 import XCTest
 @testable import CloudnKit
 
-/// 城通网盘：链接识别、请求构造与响应解析（不联网）
+/// CTFile: link detection, request construction and response parsing (offline)
 final class ShareOnlyDrivesTests: XCTestCase {
-    // MARK: 城通网盘
+    // MARK: CTFile
 
     func testCtFileLinks() throws {
         let file = try XCTUnwrap(CtFileResolver.shareTarget("https://url94.ctfile.com/f/64115194-17569800420720-06c697?p=7609"))
@@ -67,8 +67,8 @@ final class ShareOnlyDrivesTests: XCTestCase {
         XCTAssertTrue(params.contains("bSortable_3=true"))
         XCTAssertTrue(params.hasSuffix("iSortingCols=1"))
 
-        XCTAssertEqual(CtFileResolver.fileError(JSON(["code": 423])).message, "城通网盘提取码错误或缺失，请填写后重新解析")
-        XCTAssertEqual(CtFileResolver.fileError(JSON(["code": 404])).message, "城通网盘分享不存在或已被删除")
+        XCTAssertEqual(CtFileResolver.fileError(JSON(["code": 423])).message, "CTFile access code is wrong or missing; enter it and resolve again")
+        XCTAssertEqual(CtFileResolver.fileError(JSON(["code": 404])).message, "The CTFile share doesn't exist or was deleted")
         let headers = Dictionary(uniqueKeysWithValues: CtFileResolver.ajaxHeaders("https://url94.ctfile.com/f/1-2?p=1"))
         XCTAssertEqual(headers["Origin"], "https://url94.ctfile.com")
         XCTAssertEqual(headers["X-Requested-With"], "XMLHttpRequest")

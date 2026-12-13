@@ -1,14 +1,14 @@
 import XCTest
 @testable import CloudnKit
 
-/// 需要本地测试服务器：python3 Tests/Server/test_server.py 8765，并设置 CLOUDN_TEST_SERVER=http://127.0.0.1:8765
+/// Needs the local test server: python3 Tests/Server/test_server.py 8765, with CLOUDN_TEST_SERVER=http://127.0.0.1:8765 set
 final class DownloadEngineTests: XCTestCase {
     var server: String!
     var base: URL!
 
     override func setUpWithError() throws {
         guard let s = ProcessInfo.processInfo.environment["CLOUDN_TEST_SERVER"] else {
-            throw XCTSkip("未设置 CLOUDN_TEST_SERVER")
+            throw XCTSkip("CLOUDN_TEST_SERVER not set")
         }
         server = s
         base = FileManager.default.temporaryDirectory.appendingPathComponent("cloudn-test-\(UUID().uuidString)")
@@ -34,11 +34,11 @@ final class DownloadEngineTests: XCTestCase {
         while Date() < deadline {
             if let item = await engine.snapshot().first(where: { $0.id == id }) {
                 if item.status == status { return item }
-                if item.status == .failed && status != .failed { XCTFail("下载失败：\(item.errorMessage ?? "")"); return item }
+                if item.status == .failed && status != .failed { XCTFail("download failed: \(item.errorMessage ?? "")"); return item }
             }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        XCTFail("等待 \(status) 超时")
+        XCTFail("timed out waiting for \(status)")
         throw CancellationError()
     }
 
@@ -52,7 +52,7 @@ final class DownloadEngineTests: XCTestCase {
         XCTAssertEqual(data, expected(size))
     }
 
-    /// 多源分片：一条正常链接 + 一条被拒绝的链接，分片应自动换用可用的链接并完整下载
+    /// Multi-source segments: one working link + one refused link; segments should switch to the working link automatically and download completely
     func testMultiSourceFallsBackFromRejectedMirror() async throws {
         let engine = makeEngine()
         let size = 12 * 1024 * 1024 + 7
@@ -84,7 +84,7 @@ final class DownloadEngineTests: XCTestCase {
         XCTAssertEqual(paused.status, .paused)
         XCTAssertGreaterThan(paused.receivedBytes, 0)
         XCTAssertLessThan(paused.receivedBytes, Int64(size))
-        // 模拟重启：新引擎从磁盘恢复任务表与分片进度
+        // Simulate a restart: a new engine restores the task table and segment progress from disk
         engine = nil
         let engine2 = makeEngine(connections: 4)
         let restored = await engine2.snapshot().first { $0.id == id }!

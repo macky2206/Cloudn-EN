@@ -33,7 +33,7 @@ final class XiaohongshuTests: XCTestCase {
         let state = try XiaohongshuParser.initialState(html)
         let note = state["note"]["noteDetailMap"]["abc"]["note"]
         XCTAssertEqual(note["title"].string, "标题")
-        // 字符串里的 undefined 不能被替换
+        // undefined inside strings must not be replaced
         XCTAssertEqual(note["desc"].string, "undefined 是正文")
         XCTAssertTrue(note["video"].isNull)
         XCTAssertNil(XiaohongshuParser.pickVideo(note))
@@ -47,7 +47,7 @@ final class XiaohongshuTests: XCTestCase {
                        "https://sns-img-bd.xhscdn.com/1040g2sg31abc")
         XCTAssertEqual(XiaohongshuParser.watermarkFree("https://sns-webpic.xhscdn.com/202501/abcd/spectrum/1040g0k0xyz!nd_dft"),
                        "https://sns-img-bd.xhscdn.com/spectrum/1040g0k0xyz")
-        // 没有足够的路径段：原样返回
+        // Not enough path segments: returned unchanged
         XCTAssertEqual(XiaohongshuParser.watermarkFree("https://a.com/x"), "https://a.com/x")
         XCTAssertEqual(XiaohongshuParser.watermarkFree(""), "")
     }

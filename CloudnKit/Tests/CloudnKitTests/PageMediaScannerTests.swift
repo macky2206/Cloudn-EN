@@ -2,7 +2,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 网页源码里直接写着的音视频地址（离线，内联小样本）
+/// Audio/video URLs written directly in page source (offline, small inline samples)
 final class PageMediaScannerTests: XCTestCase {
     private let base = "https://example.com/watch/1"
 

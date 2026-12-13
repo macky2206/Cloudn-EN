@@ -1,53 +1,53 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// Matroska / WebM（.mkv）→ MP4 无损转封装（不重新编码，纯 Swift，Linux / iOS / macOS 通用）。
+/// Lossless Matroska / WebM (.mkv) → MP4 remux (no re-encoding, pure Swift, works on Linux / iOS / macOS).
 ///
-/// 系统播放器不认 MKV，这里把其中一路视频和一路音频原样搬进标准 MP4，文字字幕转成 SRT 交给调用方：
-/// - 流式解析 EBML（FileHandle + 1MB 缓冲，不整体读入），支持未知大小的 Segment / Cluster（直播录制的 mkv）、
-///   Void / CRC-32 元素；SeekHead 只在 Tracks 出现在第一个 Cluster 之后时用来找 Tracks；Cues / Tags 等跳过；
-///   数据损坏时往后找下一个 Cluster 继续，文件被截断时保留已读到的部分。
-/// - 视频：V_MPEG4/ISO/AVC（CodecPrivate 即 avcC）→ avc1，V_MPEGH/ISO/HEVC（CodecPrivate 即 hvcC）→ hvc1；
-///   MKV 里的帧本来就是长度前缀格式，原样写入。MKV 只记显示时间（PTS），解码顺序就是块顺序：
-///   把全部 PTS 排序得到 DTS 序列，再整体前移到 DTS ≤ PTS，差值写 ctts；首帧 PTS ≠ DTS 时用 elst 跳过。
-/// - 音频：A_AAC（CodecPrivate 即 AudioSpecificConfig，老式无 CodecPrivate 的按采样率 / 声道合成）、A_AC3（ac-3 + dac3）、
-///   A_EAC3（ec-3 + dec3）、A_MPEG/L3（mp4a，objectTypeIndication 0x6B）、A_OPUS（Opus + dOps）。
-///   每帧时长按编码规则算（AAC 1024、AC-3 1536、E-AC-3 / MP3 / Opus 解析帧头），样本连续排列。
-/// - 支持 SimpleBlock 与 BlockGroup（BlockDuration、ReferenceBlock 判断关键帧），Xiph / 固定大小 / EBML 三种 lacing，
-///   ContentEncoding 的头部剥离（ContentCompAlgo 3）会把剥掉的前缀补回每一帧；zlib 等压缩 / 加密的轨道跳过。
-/// - 时间轴：所有时间换算到 90kHz，以视频、音频里最早的显示时间为 0 点，晚开始的轨道前面加空白编辑（同 TSRemuxer）。
-/// - 字幕：S_TEXT/UTF8（及 WEBVTT）直接用文字，S_TEXT/ASS|SSA 去掉前 8 个字段和 {\...} 覆盖标签，转成 SRT；
-///   图片字幕（PGS / VobSub）跳过。
-/// - 内存里只保留样本表和每帧的 PTS（每帧十几字节），样本数据边读边写进 mdat。
+/// The system player doesn't support MKV, so one video and one audio track are moved unchanged into a standard MP4, and text subtitles are converted to SRT for the caller:
+/// - Streams EBML (FileHandle + 1MB buffer, never read whole), supports unknown-size Segment / Cluster (live-recorded mkv),
+///   Void / CRC-32 elements; SeekHead is only used to find Tracks when they come after the first Cluster; Cues / Tags etc. are skipped;
+///   on corrupt data it searches forward for the next Cluster, and keeps what was read when the file is truncated.
+/// - Video: V_MPEG4/ISO/AVC (CodecPrivate is avcC) → avc1, V_MPEGH/ISO/HEVC (CodecPrivate is hvcC) → hvc1;
+///   frames in MKV are already length-prefixed and written as-is. MKV only records presentation time (PTS); decode order is block order:
+///   sorting all PTS gives the DTS sequence, shifted as a whole so DTS ≤ PTS, with differences written to ctts; when the first PTS ≠ DTS, elst skips it.
+/// - Audio: A_AAC (CodecPrivate is AudioSpecificConfig; old style without CodecPrivate is synthesized from sample rate / channels), A_AC3 (ac-3 + dac3),
+///   A_EAC3 (ec-3 + dec3), A_MPEG/L3 (mp4a, objectTypeIndication 0x6B), A_OPUS (Opus + dOps).
+///   Frame durations follow codec rules (AAC 1024, AC-3 1536, E-AC-3 / MP3 / Opus parse the frame header), samples laid out contiguously.
+/// - Supports SimpleBlock and BlockGroup (BlockDuration, ReferenceBlock for keyframes), Xiph / fixed-size / EBML lacing;
+///   ContentEncoding header stripping (ContentCompAlgo 3) restores the stripped prefix to each frame; zlib-compressed / encrypted tracks are skipped.
+/// - Timeline: all times converted to 90kHz, the earliest presentation time of video and audio is time 0, later-starting tracks get an empty edit in front (same as TSRemuxer).
+/// - Subtitles: S_TEXT/UTF8 (and WEBVTT) use the text directly, S_TEXT/ASS|SSA drop the first 8 fields and {\...} override tags, converted to SRT;
+///   image subtitles (PGS / VobSub) are skipped.
+/// - Only sample tables and each frame's PTS (a dozen-odd bytes per frame) stay in memory; sample data is written to mdat while reading.
 ///
-/// 局限：一个视频 + 一个音频；MKV 里有视频但编码不支持（VP9 / AV1 等）时直接报错，而不是输出只有声音的 MP4；
-/// E-AC-3 的从属子流（7.1）不写进 dec3；Opus 的 pre-skip 不写 elst。
+/// Limitations: one video + one audio; when the MKV has video in an unsupported codec (VP9 / AV1 etc.) it errors out instead of producing an audio-only MP4;
+/// E-AC-3 dependent substreams (7.1) aren't written into dec3; Opus pre-skip isn't written to elst.
 public enum MKVRemuxer {
-    /// 一条转成 SRT 的文字字幕轨
+    /// A text subtitle track converted to SRT
     public struct Subtitle: Sendable {
-        /// MKV 里的语言代码（Language，没写时按规范默认为 eng；有 LanguageBCP47 时用它），可能为空
+        /// Language code in the MKV (Language, defaulting to eng per spec when missing; LanguageBCP47 when present), may be empty
         public var language: String
-        /// 轨道名（Name），可能为空
+        /// Track name (Name), may be empty
         public var name: String
-        /// SRT 全文
+        /// Full SRT text
         public var srt: String
     }
 
     public struct Result: Sendable {
-        /// 文字字幕轨（S_TEXT/UTF8、S_TEXT/ASS|SSA 转成 SRT 文本）
+        /// Text subtitle tracks (S_TEXT/UTF8, S_TEXT/ASS|SSA converted to SRT text)
         public var subtitles: [Subtitle]
-        /// 被跳过的轨道说明（如「音频 DTS 不支持，已跳过」），给用户看
+        /// Descriptions of skipped tracks (like "Audio DTS isn't supported, skipped"), shown to the user
         public var skipped: [String]
     }
 
-    /// 把 mkv 转封装到 output（MP4）。progress 回调 0...1（按已读字节比例，最多每 1% 一次），可为 nil。
-    /// 抛出的错误用 TransferError（同 TSRemuxer）。
+    /// Remux mkv into output (MP4). The progress callback gets 0...1 (by fraction of bytes read, at most once per 1%), may be nil.
+    /// Errors thrown are TransferError (same as TSRemuxer).
     public static func remux(_ input: URL, to output: URL, progress: (@Sendable (Double) -> Void)? = nil) throws -> Result {
         let reader: MKVReader
         do {
             reader = try MKVReader(url: input)
         } catch {
-            throw TransferError("无法打开 MKV 文件")
+            throw TransferError("Can't open the MKV file")
         }
         defer { reader.close() }
         do {
@@ -59,7 +59,7 @@ public enum MKVRemuxer {
 
         let fm = FileManager.default
         try? fm.removeItem(at: output)
-        guard fm.createFile(atPath: output.path, contents: nil) else { throw TransferError("无法创建 MP4 文件") }
+        guard fm.createFile(atPath: output.path, contents: nil) else { throw TransferError("Can't create the MP4 file") }
         let handle = try FileHandle(forWritingTo: output)
         var succeeded = false
         defer {
@@ -78,7 +78,7 @@ public enum MKVRemuxer {
         return result
     }
 
-    /// 只读头部判断这个文件能否转（有可用的视频或音频轨），不能时返回原因；用于界面上决定是否显示「转换」按钮
+    /// Read only the header to decide whether this file can be converted (has a usable video or audio track), returning the reason if not; used by the UI to decide whether to show the "Convert" button
     public static func check(_ input: URL) -> String? {
         do {
             let reader = try MKVReader(url: input)
@@ -93,12 +93,12 @@ public enum MKVRemuxer {
         } catch let error as TransferError {
             return error.message
         } catch {
-            return "无法打开 MKV 文件"
+            return "Can't open the MKV file"
         }
     }
 }
 
-// MARK: - EBML 流式读取
+// MARK: - EBML streaming
 
 enum EBMLError: Error {
     case endOfFile
@@ -107,10 +107,10 @@ enum EBMLError: Error {
     case noTracks
 }
 
-/// EBML 元素头
+/// EBML element header
 struct EBMLElement {
     let id: UInt32
-    /// nil 表示未知大小
+    /// nil means unknown size
     let size: UInt64?
     let headerStart: UInt64
     let dataStart: UInt64
@@ -118,12 +118,12 @@ struct EBMLElement {
     var end: UInt64? { size.map { dataStart + $0 } }
 }
 
-/// 带缓冲的顺序读取；支持跳过和回退（缓冲区内回退不重新读盘）
+/// Buffered sequential reader; supports skipping and rewinding (rewinding within the buffer doesn't reread the disk)
 final class EBMLStream {
     private let file: FileHandle
     let length: UInt64
     private var buffer: [UInt8] = []
-    /// buffer[0] 的文件偏移；文件指针始终位于 start + buffer.count
+    /// File offset of buffer[0]; the file pointer is always at start + buffer.count
     private var start: UInt64 = 0
     private var index = 0
     private static let chunk = 1 << 20
@@ -140,7 +140,7 @@ final class EBMLStream {
 
     private var available: Int { buffer.count - index }
 
-    /// 确保缓冲区里至少还有 n 个字节，文件不够时抛 endOfFile
+    /// Ensure at least n more bytes are in the buffer; throws endOfFile if the file is too short
     private func fill(_ n: Int) throws {
         if available >= n { return }
         if index > 0 {
@@ -189,12 +189,12 @@ final class EBMLStream {
         try file.seek(toOffset: min(target, length))
     }
 
-    /// VINT 第一个字节里去掉长度标记后的掩码
+    /// Mask for the first VINT byte with the length marker removed
     static func vintMask(_ length: Int) -> UInt8 {
         length >= 8 ? 0 : UInt8(0xFF) >> UInt8(length)
     }
 
-    /// 元素 ID（保留长度标记位），1~4 字节
+    /// Element ID (length marker bits kept), 1~4 bytes
     func readID() throws -> UInt32 {
         let first = try byte()
         let length = first.leadingZeroBitCount + 1
@@ -207,7 +207,7 @@ final class EBMLStream {
         return v
     }
 
-    /// 元素大小，1~8 字节；值位全为 1 表示未知大小，返回 nil
+    /// Element size, 1~8 bytes; all value bits set means unknown size, returns nil
     func readSize() throws -> UInt64? {
         let first = try byte()
         guard first != 0 else { throw EBMLError.invalid }
@@ -265,7 +265,7 @@ final class EBMLStream {
         return String(decoding: b, as: UTF8.self)
     }
 
-    /// 数据损坏时往后找下一个 Cluster 的 ID，找到时停在 ID 开头；到文件尾返回 false
+    /// On corrupt data search forward for the next Cluster ID, stopping at its start; false at end of file
     func resyncToCluster() throws -> Bool {
         var window: UInt32 = 0
         while true {
@@ -284,7 +284,7 @@ final class EBMLStream {
     }
 }
 
-/// 用到的 Matroska 元素 ID
+/// Matroska element IDs used
 enum MKVID {
     static let ebml: UInt32 = 0x1A45_DFA3
     static let docType: UInt32 = 0x4282
@@ -335,7 +335,7 @@ enum MKVID {
     static let blockDuration: UInt32 = 0x9B
     static let referenceBlock: UInt32 = 0xFB
 
-    /// Segment 的直接子元素（以及 EBML 头 / Segment 本身）：未知大小的 Cluster 遇到它们就结束
+    /// Direct children of Segment (plus the EBML header / Segment itself): an unknown-size Cluster ends when it meets one
     static func isTopLevel(_ id: UInt32) -> Bool {
         switch id {
         case cluster, cues, tags, chapters, attachments, seekHead, info, tracks, ebml, segment: return true
@@ -344,10 +344,10 @@ enum MKVID {
     }
 }
 
-/// 一条 TrackEntry
+/// One TrackEntry
 struct MKVTrack {
     var number: UInt64 = 0
-    /// 1 视频、2 音频、17 字幕
+    /// 1 video, 2 audio, 17 subtitles
     var type: UInt64 = 0
     var codecID = ""
     var codecPrivate: [UInt8] = []
@@ -356,47 +356,47 @@ struct MKVTrack {
     var languageBCP47 = ""
     var isEnabled = true
     var isDefault = true
-    /// 纳秒，0 表示没写
+    /// Nanoseconds, 0 means not set
     var defaultDuration: UInt64 = 0
     var pixelWidth = 0
     var pixelHeight = 0
     var sampleRate: Double = 8000
     var outputSampleRate: Double = 0
     var channels = 1
-    /// 头部剥离压缩剥掉的前缀，每帧前面补回
+    /// Prefix removed by header stripping compression, restored in front of each frame
     var framePrefix: [UInt8] = []
-    /// 不支持的内容编码（zlib 压缩、加密等）说明
+    /// Description of an unsupported content encoding (zlib compression, encryption etc.)
     var unsupportedEncoding: String?
 
     var displayLanguage: String { languageBCP47.isEmpty ? language : languageBCP47 }
 
-    /// DefaultDuration 上限（纳秒）：1 分钟
+    /// DefaultDuration upper limit (nanoseconds): 1 minute
     static let maxDefaultDuration: UInt64 = 60_000_000_000
 
     static func isPlausibleSampleRate(_ v: Double) -> Bool { v.isFinite && v >= 1000 && v <= 768_000 }
 }
 
-/// 一个 SimpleBlock / Block（只读选中轨道的数据）
+/// One SimpleBlock / Block (data of selected tracks only)
 struct MKVBlock {
     var track: UInt64
-    /// 绝对时间，TimecodeScale 单位
+    /// Absolute time, in TimecodeScale units
     var timecode: Int64
     var keyframe: Bool
-    /// BlockDuration，TimecodeScale 单位
+    /// BlockDuration, in TimecodeScale units
     var duration: UInt64?
-    /// 块头之后的数据（含 lacing 头）
+    /// Data after the block header (including the lacing header)
     var data: [UInt8]
-    /// 0 无、1 Xiph、2 固定大小、3 EBML
+    /// 0 none, 1 Xiph, 2 fixed size, 3 EBML
     var lacing: UInt8
 }
 
-/// Matroska 解析：先读头部（EBML 头、Info、Tracks），再顺序读 Cluster
+/// Matroska parsing: read the header first (EBML header, Info, Tracks), then Clusters in order
 final class MKVReader {
     let stream: EBMLStream
     private(set) var tracks: [MKVTrack] = []
-    /// 每个时间单位的纳秒数
+    /// Nanoseconds per time unit
     private(set) var timecodeScale: Int64 = 1_000_000
-    /// 读 Cluster 时按字节比例回调，最多每 1% 一次
+    /// Callback by fraction of bytes while reading Clusters, at most once per 1%
     var onProgress: ((Double) -> Void)?
     private var lastPercent = -1
     private var segmentStart: UInt64 = 0
@@ -413,15 +413,15 @@ final class MKVReader {
     static func describe(_ error: Error) -> TransferError {
         if let e = error as? TransferError { return e }
         switch error as? EBMLError {
-        case .notMatroska?: return TransferError("不是有效的 MKV 文件")
-        case .endOfFile?: return TransferError("MKV 文件不完整，读不到轨道信息")
-        case .noTracks?: return TransferError("MKV 里没有轨道信息")
-        case .invalid?: return TransferError("MKV 文件已损坏")
-        case nil: return TransferError("读取 MKV 失败：\(error.localizedDescription)")
+        case .notMatroska?: return TransferError("Not a valid MKV file")
+        case .endOfFile?: return TransferError("The MKV file is incomplete; can't read track info")
+        case .noTracks?: return TransferError("The MKV has no track info")
+        case .invalid?: return TransferError("The MKV file is corrupt")
+        case nil: return TransferError("Failed to read the MKV: \(error.localizedDescription)")
         }
     }
 
-    /// 读 EBML 头和 Segment 开头的元数据，停在第一个 Cluster 之前（或 Segment 结束）
+    /// Read the EBML header and the metadata at the start of Segment, stopping before the first Cluster (or the end of Segment)
     func readHeaders() throws {
         guard let header = try? stream.readElement(), header.id == MKVID.ebml, let headerSize = header.size else {
             throw EBMLError.notMatroska
@@ -467,7 +467,7 @@ final class MKVReader {
                 try stream.seek(to: e.headerStart)
                 break
             }
-            // 未知大小的其他元素当作透明容器，继续往里读
+            // Other unknown-size elements are treated as transparent containers; keep reading inside
             guard let size = e.size else { continue }
             let end = e.dataStart + size
             switch e.id {
@@ -547,7 +547,7 @@ final class MKVReader {
             case MKVID.flagEnabled: t.isEnabled = try stream.readUInt(size) != 0
             case MKVID.flagDefault: t.isDefault = try stream.readUInt(size) != 0
             case MKVID.defaultDuration:
-                // 每帧时长超过 1 分钟的不可能是真值，留着会让后面的时间计算溢出：当没写
+                // A per-frame duration over 1 minute can't be real and would overflow later time calculations: treat as unset
                 let v = try stream.readUInt(size)
                 t.defaultDuration = v <= MKVTrack.maxDefaultDuration ? v : 0
             case MKVID.name: t.name = try stream.readString(size)
@@ -570,7 +570,7 @@ final class MKVReader {
                     let c = try stream.readElement()
                     guard let s = c.size else { throw EBMLError.invalid }
                     switch c.id {
-                    // nan / inf / 离谱的采样率转整数会崩溃：不在合理范围就忽略
+                    // nan / inf / absurd sample rates crash when converted to integers: ignore if out of a sane range
                     case MKVID.samplingFrequency:
                         let v = try stream.readFloat(s)
                         if MKVTrack.isPlausibleSampleRate(v) { t.sampleRate = v }
@@ -626,18 +626,18 @@ final class MKVReader {
                 }
             }
             if type != 0 {
-                t.unsupportedEncoding = "已加密"
+                t.unsupportedEncoding = "is encrypted"
             } else if algo == 3 {
                 if scope & 1 != 0 { t.framePrefix = settings + t.framePrefix }
                 if scope & 2 != 0 { t.codecPrivate = settings + t.codecPrivate }
             } else {
                 let names: [UInt64: String] = [0: "zlib", 1: "bzlib", 2: "LZO"]
-                t.unsupportedEncoding = "使用了 \(names[algo] ?? "未知") 压缩"
+                t.unsupportedEncoding = "uses \(names[algo] ?? "unknown") compression"
             }
         }
     }
 
-    /// 从当前位置读到 Segment 结束，把 `wanted` 轨道的块交给 `deliver`；文件截断时保留已读部分
+    /// Read from the current position to the end of Segment, handing blocks of `wanted` tracks to `deliver`; keeps what was read if the file is truncated
     func readClusters(wanted: Set<UInt64>, deliver: (MKVBlock) throws -> Void) throws {
         while stream.position < segmentEnd {
             do {
@@ -647,7 +647,7 @@ final class MKVReader {
                 } else if let size = e.size {
                     try stream.skip(size)
                 }
-                // 未知大小的其他元素：当作透明容器继续往里读
+                // Other unknown-size elements: treat as transparent containers and keep reading inside
                 reportProgress()
             } catch EBMLError.endOfFile {
                 break
@@ -672,7 +672,7 @@ final class MKVReader {
         while stream.position < end {
             let e = try stream.readElement()
             if cluster.size == nil && MKVID.isTopLevel(e.id) {
-                // 未知大小的 Cluster 到此结束，把这个元素留给外层
+                // An unknown-size Cluster ends here; leave this element to the outer level
                 try stream.seek(to: e.headerStart)
                 return
             }
@@ -680,7 +680,7 @@ final class MKVReader {
             switch e.id {
             case MKVID.timecode:
                 let v = try stream.readUInt(size)
-                // 之后还要加上块的相对时间（Int16）：留出余量，损坏的超大值不至于相加溢出崩溃
+                // The block's relative time (Int16) is added later: leave headroom so a corrupt huge value doesn't overflow and crash when added
                 clusterTime = Int64(clamping: min(v, UInt64(Int64.max / 2)))
             case MKVID.simpleBlock:
                 if let block = try readBlock(size: size, clusterTime: clusterTime, wanted: wanted, simple: true) {
@@ -721,7 +721,7 @@ final class MKVReader {
         try deliver(b)
     }
 
-    /// 读块头；不需要的轨道直接跳过数据返回 nil
+    /// Read the block header; tracks not needed skip their data and return nil
     private func readBlock(size: UInt64, clusterTime: Int64, wanted: Set<UInt64>, simple: Bool) throws -> MKVBlock? {
         let first = try stream.byte()
         let n = first.leadingZeroBitCount + 1
@@ -746,7 +746,7 @@ final class MKVReader {
                         duration: nil, data: data, lacing: (flags >> 1) & 0x03)
     }
 
-    /// 按 lacing 切出各帧在 `data` 里的范围；数据不对返回 nil
+    /// Split each frame's range within `data` by lacing; nil if the data is wrong
     static func frames(_ data: [UInt8], lacing: UInt8) -> [Range<Int>]? {
         if lacing == 0 { return [0..<data.count] }
         guard !data.isEmpty else { return nil }
@@ -754,7 +754,7 @@ final class MKVReader {
         var i = 1
         var sizes: [Int] = []
         switch lacing {
-        case 1:  // Xiph：每个大小是若干个 255 加一个小于 255 的字节
+        case 1:  // Xiph: each size is some 255s plus one byte below 255
             for _ in 0..<(count - 1) {
                 var size = 0
                 while true {
@@ -766,7 +766,7 @@ final class MKVReader {
                 }
                 sizes.append(size)
             }
-        case 3:  // EBML：第一个是无符号 VINT，之后是与前一个的有符号差值
+        case 3:  // EBML: the first is an unsigned VINT, then signed differences from the previous
             guard let (firstSize, length) = readVINT(data, at: i) else { return nil }
             i += length
             var last = Int(firstSize)
@@ -781,7 +781,7 @@ final class MKVReader {
                     sizes.append(last)
                 }
             }
-        default:  // 固定大小
+        default:  // fixed size
             let total = data.count - i
             guard total >= 0, total % count == 0 else { return nil }
             sizes = [Int](repeating: total / count, count: count - 1)
@@ -797,7 +797,7 @@ final class MKVReader {
         return ranges
     }
 
-    /// 数组里的 VINT（去掉长度标记），返回值和长度
+    /// VINT in an array (length marker removed), returning the value and length
     static func readVINT(_ d: [UInt8], at i: Int) -> (UInt64, Int)? {
         guard i < d.count, d[i] != 0 else { return nil }
         let length = d[i].leadingZeroBitCount + 1
@@ -808,7 +808,7 @@ final class MKVReader {
     }
 }
 
-// MARK: - 轨道选择
+// MARK: - Track selection
 
 enum MKVAudioCodec {
     case aac(config: [UInt8])
@@ -818,7 +818,7 @@ enum MKVAudioCodec {
     case opus(head: [UInt8])
 }
 
-/// 选出要转的一路视频、一路音频和文字字幕，其余写进 skipped
+/// Pick one video, one audio and the text subtitles to convert; the rest go into skipped
 struct MKVSelection {
     var video: (track: MKVTrack, codec: VideoTrackBuilder.Codec)?
     var audio: (track: MKVTrack, codec: MKVAudioCodec)?
@@ -828,7 +828,7 @@ struct MKVSelection {
     init(tracks: [MKVTrack]) throws {
         let enabled = tracks.filter(\.isEnabled)
 
-        // 视频
+        // Video
         var videos: [(MKVTrack, VideoTrackBuilder.Codec)] = []
         var badVideo: [(MKVTrack, String)] = []
         for t in enabled where t.type == 1 {
@@ -839,14 +839,14 @@ struct MKVSelection {
         }
         if let chosen = videos.first(where: { $0.0.isDefault }) ?? videos.first {
             video = (chosen.0, chosen.1)
-            for (_, reason) in badVideo { skipped.append("\(reason)，已跳过") }
+            for (_, reason) in badVideo { skipped.append("\(reason), skipped") }
             let extra = videos.count - 1
-            if extra > 0 { skipped.append("另有 \(extra) 条视频轨已跳过（MP4 只保留一条）") }
+            if extra > 0 { skipped.append("\(extra) more video track(s) skipped (MP4 keeps only one)") }
         } else if let reason = badVideo.first?.1 {
-            throw TransferError("\(reason)，无法转为 MP4，请用 VLC 等应用打开")
+            throw TransferError("\(reason); can't convert to MP4; open it with an app like VLC")
         }
 
-        // 音频
+        // Audio
         var audios: [(MKVTrack, MKVAudioCodec)] = []
         var badAudio: [(MKVTrack, String)] = []
         for t in enabled where t.type == 2 {
@@ -858,32 +858,32 @@ struct MKVSelection {
         if let chosen = audios.first(where: { $0.0.isDefault }) ?? audios.first {
             audio = (chosen.0, chosen.1)
             for (t, _) in audios where t.number != chosen.0.number {
-                skipped.append("音轨 \(Self.codecName(t.codecID))\(Self.label(t)) 已跳过（MP4 只保留一条音轨）")
+                skipped.append("Audio track \(Self.codecName(t.codecID))\(Self.label(t)) skipped (MP4 keeps only one audio track)")
             }
         }
-        for (_, reason) in badAudio { skipped.append("\(reason)，已跳过") }
+        for (_, reason) in badAudio { skipped.append("\(reason), skipped") }
 
         if video == nil && audio == nil {
             if let reason = badAudio.first?.1 {
-                throw TransferError("\(reason)，无法转为 MP4，请用 VLC 等应用打开")
+                throw TransferError("\(reason); can't convert to MP4; open it with an app like VLC")
             }
-            throw TransferError("MKV 里没有音视频轨")
+            throw TransferError("The MKV has no audio or video tracks")
         }
 
-        // 字幕
+        // Subtitles
         for t in enabled where t.type == 17 {
             let id = t.codecID
             let name = Self.codecName(id)
             if let encoding = t.unsupportedEncoding {
-                skipped.append("字幕 \(name)\(Self.label(t)) \(encoding)，已跳过")
+                skipped.append("Subtitles \(name)\(Self.label(t)) \(encoding), skipped")
             } else if ["S_TEXT/UTF8", "S_TEXT/ASCII", "S_TEXT/WEBVTT"].contains(id) {
                 subtitles.append((t, false))
             } else if ["S_TEXT/ASS", "S_TEXT/SSA", "S_ASS", "S_SSA"].contains(id) {
                 subtitles.append((t, true))
             } else if ["S_HDMV/PGS", "S_VOBSUB", "S_DVBSUB", "S_IMAGE/BMP"].contains(id) {
-                skipped.append("字幕 \(name)\(Self.label(t)) 是图片字幕，无法转换，已跳过")
+                skipped.append("Subtitles \(name)\(Self.label(t)) are image subtitles and can't be converted, skipped")
             } else {
-                skipped.append("字幕格式 \(name)\(Self.label(t)) 不支持，已跳过")
+                skipped.append("Subtitle format \(name)\(Self.label(t)) isn't supported, skipped")
             }
         }
     }
@@ -891,18 +891,18 @@ struct MKVSelection {
     static func videoCodec(_ t: MKVTrack) -> Swift.Result<VideoTrackBuilder.Codec, TransferError> {
         let name = codecName(t.codecID)
         if let encoding = t.unsupportedEncoding {
-            return .failure(TransferError("视频 \(name)\(label(t)) \(encoding)"))
+            return .failure(TransferError("Video \(name)\(label(t)) \(encoding)"))
         }
         let p = t.codecPrivate
         switch t.codecID {
         case "V_MPEG4/ISO/AVC":
-            guard p.count >= 7, p[0] == 1 else { return .failure(TransferError("视频 H.264 缺少 avcC 配置")) }
+            guard p.count >= 7, p[0] == 1 else { return .failure(TransferError("Video H.264 is missing the avcC config")) }
             return .success(.h264)
         case "V_MPEGH/ISO/HEVC":
-            guard p.count >= 23, p[0] == 1 else { return .failure(TransferError("视频 HEVC 缺少 hvcC 配置")) }
+            guard p.count >= 23, p[0] == 1 else { return .failure(TransferError("Video HEVC is missing the hvcC config")) }
             return .success(.hevc)
         default:
-            return .failure(TransferError("视频编码 \(name)"))
+            return .failure(TransferError("Video codec \(name)"))
         }
     }
 
@@ -910,12 +910,12 @@ struct MKVSelection {
         let id = t.codecID
         let name = codecName(id)
         if let encoding = t.unsupportedEncoding {
-            return .failure(TransferError("音频 \(name)\(label(t)) \(encoding)"))
+            return .failure(TransferError("Audio \(name)\(label(t)) \(encoding)"))
         }
         if id.hasPrefix("A_AAC") {
             if !t.codecPrivate.isEmpty {
                 guard t.codecPrivate.count <= 64, AACConfig.parse(t.codecPrivate) != nil else {
-                    return .failure(TransferError("音频 AAC\(label(t)) 配置无法识别"))
+                    return .failure(TransferError("Audio AAC\(label(t)) config can't be recognized"))
                 }
                 return .success(.aac(config: t.codecPrivate))
             }
@@ -927,27 +927,27 @@ struct MKVSelection {
         case "A_MPEG/L3": return .success(.mp3)
         case "A_OPUS":
             guard OpusConfig.dOps(t.codecPrivate) != nil else {
-                return .failure(TransferError("音频 Opus\(label(t)) 缺少 OpusHead 配置"))
+                return .failure(TransferError("Audio Opus\(label(t)) is missing the OpusHead config"))
             }
             return .success(.opus(head: t.codecPrivate))
         default:
-            return .failure(TransferError("音频 \(name)\(label(t)) 不支持"))
+            return .failure(TransferError("Audio \(name)\(label(t)) isn't supported"))
         }
     }
 
-    /// 轨道的语言 / 名称说明，如「（jpn · 评论音轨）」
+    /// Language / name note for a track, like " (jpn · Commentary)"
     static func label(_ t: MKVTrack) -> String {
         let parts = [t.displayLanguage, t.name].filter { !$0.isEmpty && $0 != "und" }
-        return parts.isEmpty ? "" : "（\(parts.joined(separator: " · "))）"
+        return parts.isEmpty ? "" : " (\(parts.joined(separator: " · ")))"
     }
 
-    /// CodecID 的可读名称
+    /// Readable name of a CodecID
     static func codecName(_ id: String) -> String {
         let names: [String: String] = [
             "V_MPEG4/ISO/AVC": "H.264", "V_MPEGH/ISO/HEVC": "HEVC", "V_VP9": "VP9", "V_VP8": "VP8", "V_AV1": "AV1",
             "V_MPEG1": "MPEG-1", "V_MPEG2": "MPEG-2", "V_MPEG4/ISO/ASP": "MPEG-4 Part 2", "V_MPEG4/ISO/SP": "MPEG-4 Part 2",
             "V_MPEG4/ISO/AP": "MPEG-4 Part 2", "V_MPEG4/MS/V3": "MS-MPEG4 v3", "V_MS/VFW/FOURCC": "VFW", "V_THEORA": "Theora",
-            "V_PRORES": "ProRes", "V_FFV1": "FFV1", "V_UNCOMPRESSED": "未压缩视频",
+            "V_PRORES": "ProRes", "V_FFV1": "FFV1", "V_UNCOMPRESSED": "Uncompressed video",
             "A_AC3": "AC-3", "A_EAC3": "E-AC-3", "A_TRUEHD": "TrueHD", "A_MLP": "MLP", "A_FLAC": "FLAC",
             "A_VORBIS": "Vorbis", "A_OPUS": "Opus", "A_ALAC": "ALAC", "A_MPEG/L3": "MP3", "A_MPEG/L2": "MP2",
             "A_MPEG/L1": "MP1", "A_WAVPACK4": "WavPack", "A_TTA1": "TTA", "A_MS/ACM": "ACM",
@@ -957,18 +957,18 @@ struct MKVSelection {
         ]
         if let n = names[id] { return n }
         for (prefix, n) in [("A_AAC", "AAC"), ("A_DTS", "DTS"), ("A_PCM", "PCM"), ("A_REAL", "RealAudio"),
-                            ("A_QUICKTIME", "QuickTime 音频"), ("V_REAL", "RealVideo"), ("V_QUICKTIME", "QuickTime 视频")]
+                            ("A_QUICKTIME", "QuickTime audio"), ("V_REAL", "RealVideo"), ("V_QUICKTIME", "QuickTime video")]
         where id.hasPrefix(prefix) {
             return n
         }
         for prefix in ["V_", "A_", "S_"] where id.hasPrefix(prefix) { return String(id.dropFirst(2)) }
-        return id.isEmpty ? "未知" : id
+        return id.isEmpty ? "Unknown" : id
     }
 }
 
-// MARK: - 转封装
+// MARK: - Remuxing
 
-/// 把选中轨道的帧写进 mdat、收集样本表和字幕，最后写 moov
+/// Write frames of the selected tracks into mdat, collect sample tables and subtitles, and finally write moov
 final class MKVRemuxJob {
     private enum Role {
         case video
@@ -1010,15 +1010,15 @@ final class MKVRemuxJob {
         subtitles = subs
     }
 
-    /// TimecodeScale 单位 → 纳秒（溢出时截断）
+    /// TimecodeScale units → nanoseconds (clamped on overflow)
     private func nanoseconds(_ t: Int64) -> Int64 {
         let (p, overflow) = t.multipliedReportingOverflow(by: scale)
-        // 夹到 ±Int64.max / 4：后面还要加上帧序号 × 每帧时长，留出余量不溢出
+        // Clamp to ±Int64.max / 4: frame index × frame duration is added later, so leave headroom against overflow
         if overflow || p > Int64.max / 4 || p < Int64.min / 4 { return (overflow ? t < 0 : p < 0) ? Int64.min / 4 : Int64.max / 4 }
         return p
     }
 
-    /// 纳秒 → 90kHz
+    /// Nanoseconds → 90kHz
     static func ticks90k(_ ns: Int64) -> Int64 {
         ns / 100_000 * 9 + (ns % 100_000) * 9 / 100_000
     }
@@ -1055,9 +1055,9 @@ final class MKVRemuxJob {
         let hasVideo = (video?.sampleCount ?? 0) > 0
         let hasAudio = (audio?.sampleCount ?? 0) > 0
         if let audio, !hasAudio {
-            skipped.append("音频 \(MKVSelection.codecName(audio.track.codecID)) 数据无法识别，已跳过")
+            skipped.append("Audio \(MKVSelection.codecName(audio.track.codecID)) data can't be recognized, skipped")
         }
-        guard hasVideo || hasAudio else { throw TransferError("MKV 里没有可转封装的音视频数据") }
+        guard hasVideo || hasAudio else { throw TransferError("The MKV has no audio/video data to remux") }
 
         var starts: [Int64] = []
         if hasVideo, let v = video?.minPTS { starts.append(v) }
@@ -1067,12 +1067,12 @@ final class MKVRemuxJob {
         var plans: [MP4Builder.TrackPlan] = []
         if hasVideo, let video, let plan = video.plan(id: UInt32(plans.count + 1), origin: origin) { plans.append(plan) }
         if hasAudio, let audio, let plan = audio.plan(id: UInt32(plans.count + 1), origin: origin) { plans.append(plan) }
-        guard !plans.isEmpty else { throw TransferError("MKV 里没有可转封装的音视频数据") }
+        guard !plans.isEmpty else { throw TransferError("The MKV has no audio/video data to remux") }
 
         try sink.finishMdat()
         try sink.handle.write(contentsOf: Data(MP4Builder.moov(plans: plans)))
 
-        // 90kHz → 纳秒
+        // 90kHz → nanoseconds
         let originNs = origin / 9 * 100_000 + (origin % 9) * 100_000 / 9
         var subs: [MKVRemuxer.Subtitle] = []
         for s in subtitles {
@@ -1084,7 +1084,7 @@ final class MKVRemuxJob {
     }
 }
 
-/// 视频轨：长度前缀的帧原样写入，记 PTS（90kHz），最后推算 DTS
+/// Video track: length-prefixed frames written as-is, recording PTS (90kHz), DTS derived at the end
 final class MKVVideoTrack {
     let track: MKVTrack
     let codec: VideoTrackBuilder.Codec
@@ -1092,7 +1092,7 @@ final class MKVVideoTrack {
     private(set) var pts: [Int64] = []
     private(set) var syncSamples: [UInt32] = []
     private(set) var minPTS: Int64?
-    /// 最后一个带 BlockDuration 的块的时长（90kHz）
+    /// Duration of the last block with BlockDuration (90kHz)
     var lastDuration: Int64?
     private var started = false
 
@@ -1107,7 +1107,7 @@ final class MKVVideoTrack {
         let prefix = track.framePrefix
         guard prefix.count + frame.count > 0 else { return }
         if !started {
-            // 第一个关键帧之前的帧无法解码，丢掉
+            // Frames before the first keyframe can't be decoded; drop them
             guard keyframe else { return }
             started = true
         }
@@ -1124,7 +1124,7 @@ final class MKVVideoTrack {
         }
     }
 
-    /// 由显示时间推算解码时间：排序后的 PTS 序列（严格递增）整体前移到每帧 DTS ≤ PTS
+    /// Derive decode times from presentation times: the sorted PTS sequence (strictly increasing) shifted as a whole so each frame's DTS ≤ PTS
     static func decodeTimes(_ pts: [Int64]) -> [Int64] {
         guard !pts.isEmpty else { return [] }
         var dts = pts.sorted()
@@ -1190,7 +1190,7 @@ final class MKVVideoTrack {
                                     syncSamples: syncSamples, table: table, language: track.language)
     }
 
-    /// avcC 里的第一个 SPS
+    /// The first SPS in avcC
     static func parameterSet(avcC c: [UInt8]) -> [UInt8]? {
         guard c.count > 8, c[5] & 0x1F > 0 else { return nil }
         let length = (Int(c[6]) << 8) | Int(c[7])
@@ -1198,7 +1198,7 @@ final class MKVVideoTrack {
         return Array(c[8..<(8 + length)])
     }
 
-    /// hvcC 里的第一个 SPS（NAL 类型 33）
+    /// The first SPS in hvcC (NAL type 33)
     static func parameterSet(hvcC c: [UInt8]) -> [UInt8]? {
         guard c.count > 23 else { return nil }
         var i = 23
@@ -1220,17 +1220,17 @@ final class MKVVideoTrack {
     }
 }
 
-/// 音频轨：帧原样写入，每帧时长（采样数）按编码规则算
+/// Audio track: frames written as-is, each frame's duration (samples) computed by codec rules
 final class MKVAudioTrack {
     let track: MKVTrack
     let codec: MKVAudioCodec
     private(set) var table = MP4SampleTable()
     private(set) var durations: [UInt32] = []
     private(set) var firstPTS: Int64?
-    /// 媒体时间刻度（采样率）；AC-3 / E-AC-3 / MP3 由第一帧决定
+    /// Media timescale (sample rate); AC-3 / E-AC-3 / MP3 decided by the first frame
     private(set) var sampleRate: Int
     private(set) var channels: Int
-    /// AC-3 / E-AC-3 的 dac3 / dec3 内容，由第一帧生成
+    /// dac3 / dec3 content for AC-3 / E-AC-3, generated from the first frame
     private var specific: [UInt8]?
 
     var sampleCount: Int { table.count }
@@ -1254,14 +1254,14 @@ final class MKVAudioTrack {
         }
     }
 
-    /// 写一帧，返回它的采样数
+    /// Write one frame, returning its sample count
     @discardableResult
     func add(_ frame: ArraySlice<UInt8>, pts: Int64, sink: MP4SampleSink) throws -> Int {
         var data = track.framePrefix
         data.append(contentsOf: frame)
         guard !data.isEmpty else { return 0 }
         if table.count == 0 {
-            // 第一帧：AC-3 / E-AC-3 / MP3 从帧头取采样率、声道和配置，取不到就丢掉这帧
+            // First frame: AC-3 / E-AC-3 / MP3 take the sample rate, channels and config from the frame header; drop the frame if unavailable
             switch codec {
             case .ac3:
                 guard let info = AC3Frame.ac3(data) else { return 0 }
@@ -1342,11 +1342,11 @@ final class MKVAudioTrack {
     }
 }
 
-/// 文字字幕轨 → SRT
+/// Text subtitle track → SRT
 final class MKVSubtitleTrack {
     let track: MKVTrack
     let ass: Bool
-    /// 纳秒
+    /// Nanoseconds
     private var cues: [(start: Int64, end: Int64?, text: String)] = []
 
     init(track: MKVTrack, ass: Bool) {
@@ -1366,7 +1366,7 @@ final class MKVSubtitleTrack {
         cues.append((start, end, text))
     }
 
-    /// 去掉空行、首尾空白和 \0
+    /// Remove empty lines, surrounding whitespace and \0
     static func plainText(_ s: String) -> String {
         let normalized = s.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         let lines = normalized.split(separator: "\n", omittingEmptySubsequences: true)
@@ -1375,8 +1375,8 @@ final class MKVSubtitleTrack {
         return lines.joined(separator: "\n")
     }
 
-    /// MKV 里的 ASS 事件：ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text；
-    /// 取 Text，去掉 {...} 覆盖标签，\N / \n 换行，\h 空格
+    /// ASS events in MKV: ReadOrder,Layer,Style,Name,MarginL,MarginR,MarginV,Effect,Text;
+    /// take Text, remove {...} override tags, \N / \n become line breaks, \h a space
     static func assText(_ s: String) -> String {
         var commas = 0
         var textStart = s.endIndex
@@ -1405,7 +1405,7 @@ final class MKVSubtitleTrack {
         return plainText(out)
     }
 
-    /// 时间以 `origin`（纳秒）为 0 点；没有时长的条目显示到下一条开始（最多 5 秒），最后一条 3 秒
+    /// Times use `origin` (nanoseconds) as 0; entries without duration show until the next starts (at most 5 seconds), the last one 3 seconds
     func srt(origin: Int64) -> String {
         let sorted = cues.enumerated().sorted { a, b in
             a.element.start != b.element.start ? a.element.start < b.element.start : a.offset < b.offset
@@ -1428,7 +1428,7 @@ final class MKVSubtitleTrack {
         return out.joined(separator: "\n")
     }
 
-    /// 纳秒 → HH:MM:SS,mmm
+    /// Nanoseconds → HH:MM:SS,mmm
     static func timestamp(_ ns: Int64) -> String {
         let ms = ns / 1_000_000
         func pad(_ v: Int64, _ width: Int) -> String {
@@ -1439,11 +1439,11 @@ final class MKVSubtitleTrack {
     }
 }
 
-// MARK: - 编码配置
+// MARK: - Codec configs
 
 /// AAC AudioSpecificConfig
 enum AACConfig {
-    /// 取核心采样率（SBR 显式信令时也是核心采样率，每帧 1024 个采样对应它）和声道配置
+    /// Take the core sample rate (also the core rate with explicit SBR signaling, matching 1024 samples per frame) and channel config
     static func parse(_ asc: [UInt8]) -> (sampleRate: Int, channels: Int)? {
         var r = BitReader(asc)
         do {
@@ -1465,7 +1465,7 @@ enum AACConfig {
         }
     }
 
-    /// 老式 A_AAC/MPEG4/LC 等没有 CodecPrivate：按 CodecID、采样率、声道合成（同 FFmpeg）
+    /// Old A_AAC/MPEG4/LC etc. have no CodecPrivate: synthesize from CodecID, sample rate and channels (same as FFmpeg)
     static func synthesize(codecID: String, track: MKVTrack) -> [UInt8] {
         var objectType = 2
         if codecID.contains("MAIN") {
@@ -1487,7 +1487,7 @@ enum AACConfig {
         return asc
     }
 
-    /// 最接近的采样率序号
+    /// Index of the closest sample rate
     static func frequencyIndex(_ rate: Int) -> Int {
         let rates = ADTSHeader.sampleRates
         var best = 0
@@ -1496,12 +1496,12 @@ enum AACConfig {
     }
 }
 
-/// AC-3 / E-AC-3 帧头
+/// AC-3 / E-AC-3 frame header
 enum AC3Frame {
     struct Info {
         var sampleRate: Int
         var channels: Int
-        /// dac3 / dec3 盒子的内容
+        /// Content of the dac3 / dec3 box
         var specific: [UInt8]
     }
 
@@ -1575,7 +1575,7 @@ enum AC3Frame {
         }
     }
 
-    /// 一个块里所有独立子流（substream 0）同步帧的采样数之和
+    /// Sum of samples of all independent-substream (substream 0) sync frames in one block
     static func eac3Samples(_ s: [UInt8]) -> Int? {
         var i = 0
         var total = 0
@@ -1592,7 +1592,7 @@ enum AC3Frame {
     }
 }
 
-/// MPEG 音频（MP3）帧头
+/// MPEG audio (MP3) frame header
 struct MPEGAudioFrame {
     let sampleRate: Int
     let channels: Int
@@ -1600,8 +1600,8 @@ struct MPEGAudioFrame {
 
     init?(_ s: [UInt8]) {
         guard s.count >= 4, s[0] == 0xFF, s[1] & 0xE0 == 0xE0 else { return nil }
-        let version = (s[1] >> 3) & 0x03  // 3 = MPEG-1，2 = MPEG-2，0 = MPEG-2.5
-        let layer = (s[1] >> 1) & 0x03    // 1 = Layer III，2 = Layer II，3 = Layer I
+        let version = (s[1] >> 3) & 0x03  // 3 = MPEG-1, 2 = MPEG-2, 0 = MPEG-2.5
+        let layer = (s[1] >> 1) & 0x03    // 1 = Layer III, 2 = Layer II, 3 = Layer I
         let index = Int((s[2] >> 2) & 0x03)
         guard version != 1, layer != 0, index != 3 else { return nil }
         let base = [44100, 48000, 32000][index]
@@ -1617,7 +1617,7 @@ struct MPEGAudioFrame {
     }
 }
 
-/// Opus：OpusHead → dOps，按 TOC 算每包采样数（48kHz）
+/// Opus: OpusHead → dOps, samples per packet computed from the TOC (48kHz)
 enum OpusConfig {
     static func dOps(_ h: [UInt8]) -> (box: [UInt8], channels: Int)? {
         guard h.count >= 19, Array(h[0..<8]) == Array("OpusHead".utf8) else { return nil }
@@ -1627,13 +1627,13 @@ enum OpusConfig {
         var w = ByteWriter()
         w.u8(0)  // Version
         w.u8(h[9])
-        w.u16(UInt16(h[10]) | (UInt16(h[11]) << 8))  // PreSkip（OpusHead 是小端）
+        w.u16(UInt16(h[10]) | (UInt16(h[11]) << 8))  // PreSkip (OpusHead is little-endian)
         w.u32(UInt32(h[12]) | (UInt32(h[13]) << 8) | (UInt32(h[14]) << 16) | (UInt32(h[15]) << 24))
         w.u16(UInt16(h[16]) | (UInt16(h[17]) << 8))  // OutputGain
         w.u8(family)
         if family != 0 {
             guard h.count >= 21 + channels else { return nil }
-            w.append(Array(h[19..<(21 + channels)]))  // StreamCount、CoupledCount、ChannelMapping
+            w.append(Array(h[19..<(21 + channels)]))  // StreamCount, CoupledCount, ChannelMapping
         }
         return (w.bytes, channels)
     }

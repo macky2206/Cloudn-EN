@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**234 / 302 files done · 7048 / 8744 source lines (80.6%)**
+**236 / 302 files done · 7354 / 8744 source lines (84.1%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -69,7 +69,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Resolve/BatchView.swift` | 18 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/BookmarksView.swift` | 13 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/Clipboard.swift` | 4 | 0 | ✅ done |
-| `Cloudn/Views/Resolve/ResolveView.swift` | 159 | 159 | ⬜ todo |
+| `Cloudn/Views/Resolve/ResolveView.swift` | 159 | 1 | ✅ done |
 | `Cloudn/Views/Resolve/SaveToDriveView.swift` | 25 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/ShareBrowserModel.swift` | 45 | 2 | ✅ done |
 | `Cloudn/Views/Resolve/ShareBrowserView.swift` | 92 | 0 | ✅ done |
@@ -83,7 +83,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Download/DownloadEngine.swift` | 137 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/DownloadModels.swift` | 40 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/HLSTransfer.swift` | 46 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Download/MKVRemuxer.swift` | 147 | 147 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Download/MKVRemuxer.swift` | 147 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/MSESegments.swift` | 10 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/MediaProbe.swift` | 12 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/RangeTransfer.swift` | 84 | 0 | ✅ done |

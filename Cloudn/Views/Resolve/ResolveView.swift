@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 解析页：输入框停在底部（单手够得着，随键盘上移），上面是收藏与最近记录
+/// Resolve page: the input box sits at the bottom (reachable one-handed, moves up with the keyboard), with bookmarks and recents above
 struct ResolveView: View {
     @Environment(AppModel.self) private var app
     @State private var input = ""
@@ -14,9 +14,9 @@ struct ResolveView: View {
     @State private var confirmClearHistory = false
     @State private var working = false
     @State private var workTask: Task<Void, Never>?
-    /// 当前这次解析的编号：被新的解析顶掉的旧任务结束时不再收起进度环
+    /// Number of the current resolve: an old task superseded by a new resolve doesn't hide the progress ring when it ends
     @State private var workID: UUID?
-    /// 主页 / 播放列表这类翻页解析的实时进度（已获取多少个）；用户可提前停止、用已拿到的部分
+    /// Live progress of paged parsing like profiles / playlists (how many fetched); the user can stop early and use what's been fetched
     @State private var collectProgress: CollectionProgress?
     @State private var collectSnapshot: CollectionProgress.Snapshot?
     @State private var collectStopping = false
@@ -26,44 +26,44 @@ struct ResolveView: View {
     @State private var torrentTarget: TorrentTarget?
     @State private var importingTorrent = false
     @State private var showBookmarks = false
-    /// 在收藏面板里点的那一条：面板收起后再打开，免得结果页 / 批量进度页在面板退场途中弹出而被系统丢掉
+    /// The item tapped in the bookmarks panel: opened after the panel closes, so the result / batch progress page isn't presented mid-dismissal and dropped by the system
     @State private var bookmarkToOpen: String?
-    /// 网页嗅探打开的地址
+    /// URL opened by the web sniffer
     @State private var sniffTarget: SniffTarget?
-    /// 平台解析失败后，询问是否改用网页嗅探
+    /// After a platform parse fails, ask whether to use the web sniffer instead
     @State private var sniffOffer: SniffOffer?
     @State private var batchJob: BatchJob?
-    /// 解析失败后就地登录的平台；登录成功回来后重新解析 loginRetry 里的链接
+    /// Platform to sign in to in place after a failed parse; after signing in successfully, re-resolve the link in loginRetry
     @State private var loginKind: AccountKind?
     @State private var loginRetry: LoginRetry?
-    /// 剪贴板里有链接、且这一条还没处理过
+    /// The clipboard has a link that hasn't been handled yet
     @State private var clipboardOffer = false
-    /// 已处理（粘贴或关掉）过的剪贴板版本，同一条内容只提示一次；应用自己复制的内容也记在这里（见 Clipboard.copy）
+    /// Clipboard versions already handled (pasted or dismissed), so the same content prompts only once; content the app copied itself is recorded here too (see Clipboard.copy)
     @AppStorage(Clipboard.handledChangeKey) private var handledChange = -1
     @FocusState private var focused: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
-    /// 收藏卡片宽度随字号放大（最宽 260），大字号下标题不会只剩一个字
+    /// Bookmark card width grows with text size (max 260), so titles aren't down to one character at large sizes
     @ScaledMetric(relativeTo: .subheadline) private var bookmarkWidth: CGFloat = 124
 
     init() {}
 
     #if DEBUG
-    /// 截图模式：输入框里预先填好内容，停在识别结果上
+    /// Screenshot mode: the input box is prefilled, resting on the detection result
     init(demoInput: String) { _input = State(initialValue: demoInput) }
     #endif
 
     private var trimmed: String { input.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// 输入识别（几十条正则）：body 里十几处要用，同一段输入只算一次
+    /// Input detection (dozens of regexes): used in a dozen places in body, computed once per input
     private var detection: InputDetection { Self.detection(for: input) }
     private var detected: DetectedInput? { detection.detected }
     private var isXunleiKouling: Bool { detection.xunlei }
     private var isQuarkKouling: Bool { detection.quark }
-    /// 识别不出链接、但像中文口令（迅雷，或要经第三方解析的夸克 / UC）
+    /// No link detected but looks like a Chinese passcode (Xunlei, or Quark / UC needing third-party parsing)
     private var isKouling: Bool { isXunleiKouling || isQuarkKouling }
-    /// 夸克 / UC 口令要发给第三方服务解析：没开总是允许时先问
+    /// Quark / UC passcodes must be sent to a third-party service: ask first unless always allowed
     @State private var askingKoulingConsent = false
     private var canSubmit: Bool { detected != nil || isKouling }
-    /// 一次粘贴了多个视频链接：批量解析下载（只有识别成视频时才找）
+    /// Several video links pasted at once: batch parse and download (only checked when detected as video)
     private var batchLinks: [String] { detection.batchLinks }
 
     @MainActor private static var detectionMemo: (text: String, value: InputDetection)?
@@ -75,7 +75,7 @@ struct ResolveView: View {
         return value
     }
 
-    /// 文本里所有能识别的视频 / 图集链接（按作品去重：同一作品的不同写法只留第一个，保持顺序）
+    /// All recognizable video / gallery links in the text (deduplicated by post: only the first form of the same post is kept, order preserved)
     static func videoLinks(in text: String) -> [String] {
         guard text.count < 200_000, let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
         let urls = detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match -> String? in
@@ -102,7 +102,7 @@ struct ResolveView: View {
                 .readableWidth()
             }
             .scrollDismissesKeyboard(.immediately)
-            // 点空白处收起键盘
+            // Tap empty space to dismiss the keyboard
             .simultaneousGesture(TapGesture().onEnded { focused = false })
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 8) {
@@ -120,11 +120,11 @@ struct ResolveView: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.86), value: detectionKey)
             }
             .background(Color.paper)
-            // 输入框浮在底部：提示出现在它上方
+            // The input box floats at the bottom: hints appear above it
             .liftsToast()
-            .navigationTitle("解析")
+            .navigationTitle("Resolve")
             .navigationDestination(item: $shareModel) { ShareBrowserView(model: $0) }
-            // 离开分享页（返回或换了一个分享）：清掉预览 / 复制直链留下的临时转存
+            // Leaving the share page (back, or switching shares): clean up temporary saves left by preview / copying direct links
             .onChange(of: shareModel) { old, new in
                 if let old, old != new { old.releaseAllTemporary() }
             }
@@ -145,36 +145,36 @@ struct ResolveView: View {
             }
             .fullScreenCover(item: $sniffTarget) { SnifferView(url: $0.url) }
             .sheet(item: $batchJob) { BatchView(job: $0) }
-            .alert("使用第三方服务解析口令？", isPresented: $askingKoulingConsent) {
-                Button("取消", role: .cancel) {}
-                Button("仅这一次") { resolveKouling(consented: true) }
-                Button("总是允许") {
+            .alert("Use a third-party service to parse the passcode?", isPresented: $askingKoulingConsent) {
+                Button("Cancel", role: .cancel) {}
+                Button("Just Once") { resolveKouling(consented: true) }
+                Button("Always Allow") {
                     app.settings.allowCommandService = true
                     resolveKouling(consented: true)
                 }
             } message: {
-                Text("夸克 / UC 口令需发给第三方「\(QuarkKouling.serviceName)」服务换取分享 ID，只发送口令文字，不含账号信息。可在「设置 › 解析」中更改。")
+                Text("Quark / UC passcodes must be sent to the third-party \"\(QuarkKouling.serviceName)\" service to get a share ID. Only the passcode text is sent, no account info. You can change this in Settings › Resolve.")
             }
             .alert(sniffOffer?.message ?? "", isPresented: Binding(get: { sniffOffer != nil }, set: { if !$0 { sniffOffer = nil } })) {
-                // 需要登录时「去登录」排第一，嗅探是备选；其他失败首选嗅探，另给「重试」
+                // When sign-in is needed, "Sign In" comes first with sniffing as backup; for other failures sniffing is first, plus "Retry"
                 if let kind = sniffOffer?.loginKind {
-                    Button("去登录") {
+                    Button("Sign In") {
                         loginRetry = LoginRetry(text: sniffOffer?.text ?? "", kind: kind,
                                                 stamp: app.accounts.list(kind).first?.updatedAt)
                         loginKind = kind
                     }
-                    Button("网页嗅探") { if let offer = sniffOffer { sniffTarget = SniffTarget(url: offer.url) } }
+                    Button("Web Sniffer") { if let offer = sniffOffer { sniffTarget = SniffTarget(url: offer.url) } }
                 } else {
-                    Button("网页嗅探") { if let offer = sniffOffer { sniffTarget = SniffTarget(url: offer.url) } }
-                    Button("重试") { if let text = sniffOffer?.text, !text.isEmpty { open(text: text) } }
+                    Button("Web Sniffer") { if let offer = sniffOffer { sniffTarget = SniffTarget(url: offer.url) } }
+                    Button("Retry") { if let text = sniffOffer?.text, !text.isEmpty { open(text: text) } }
                 }
-                Button("取消", role: .cancel) {}
+                Button("Cancel", role: .cancel) {}
             } message: {
-                Text(sniffOffer?.loginKind.map { "登录\($0.displayName)后可重新解析，也可以用网页嗅探：在网页里播放后抓取视频。" }
-                     ?? "可以重试，或用网页嗅探：在网页里播放后抓取视频。")
+                Text(sniffOffer?.loginKind.map { "Sign in to \($0.displayName) to resolve again, or use the web sniffer: play it in the page and catch the video." }
+                     ?? "You can retry, or use the web sniffer: play it in the page and catch the video.")
             }
             .sheet(item: $loginKind, onDismiss: {
-                // 真的登录了（主账号是新保存的）才重新解析刚才失败的链接；取消登录不重试
+                // Only re-resolve the failed link if the user actually signed in (the main account was newly saved); cancelling sign-in doesn't retry
                 defer { loginRetry = nil }
                 guard let retry = loginRetry, !retry.text.isEmpty,
                       let account = app.accounts.list(retry.kind).first, account.updatedAt != retry.stamp else { return }
@@ -193,7 +193,7 @@ struct ResolveView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: detectionKey) { _, new in !new.isEmpty }
-        // 作品解析成功、进入结果页时
+        // When a post parses successfully and the result page opens
         .sensoryFeedback(.success, trigger: videoResult?.id) { _, new in new != nil }
         .onAppear(perform: consumePending)
         .onChange(of: app.pendingInput) { _, _ in consumePending() }
@@ -204,7 +204,7 @@ struct ResolveView: View {
         }
     }
 
-    /// 识别结果变化时触发一次轻触感
+    /// A light haptic when the detection result changes
     private var detectionKey: String {
         switch detected {
         case .share(let s): return "s." + s.platform.rawValue
@@ -216,7 +216,7 @@ struct ResolveView: View {
         }
     }
 
-    // MARK: 输入框
+    // MARK: Input box
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -227,7 +227,7 @@ struct ResolveView: View {
                 IconView(.link, size: 18)
                     .foregroundStyle(Color.ink3)
                     .frame(height: 34)
-                TextField("粘贴链接或口令", text: $input, axis: .vertical)
+                TextField("Paste a link or passcode", text: $input, axis: .vertical)
                     .lineLimit(1...4)
                     .font(.body)
                     .padding(.vertical, 6)
@@ -237,9 +237,9 @@ struct ResolveView: View {
                     .submitLabel(.go)
                     .onChange(of: input) { old, new in
                         if handleReturnKey(old: old, new: new) { return }
-                        // 认出要用隐藏浏览器的链接：趁用户点「解析」前先把网页进程拉起来（已在解析时不用）
+                        // A link that needs the hidden browser was recognized: start the web process before the user taps "Resolve" (not while already resolving)
                         if !working, case .video(let link) = detected, HeadlessWebExtractor.needsWebPage(link) { HeadlessWebExtractor.prewarm() }
-                        // 只有链接本身变了才清掉手改的提取码
+                        // Only clear a hand-edited access code when the link itself changed
                         if old.filter({ $0 != "\n" }) != new.filter({ $0 != "\n" }) { pwd = "" }
                     }
                 trailingControl
@@ -259,7 +259,7 @@ struct ResolveView: View {
     @ViewBuilder
     private var trailingControl: some View {
         if working {
-            // 转圈中间画 ×：点按是取消，不是暂停
+            // An × drawn inside the spinner: tapping cancels, it doesn't pause
             Button { cancelWork() } label: {
                 ZStack {
                     ProgressRing(value: nil, size: 30, glyph: false)
@@ -269,11 +269,11 @@ struct ResolveView: View {
                 .contentShape(Rectangle())
             }
                 .buttonStyle(.plain)
-                .accessibilityLabel("正在解析，点按取消")
+                .accessibilityLabel("Resolving; tap to cancel")
         } else if trimmed.isEmpty {
-            // 输入框为空：一键粘贴（系统粘贴控件，不弹授权提示）。上方已有剪贴板卡片时不重复
+            // Empty input box: one-tap paste (the system paste control, no permission prompt). Not repeated when a clipboard card is already above
             if !showsClipboardCard {
-                // 辅助字号下只显示图标，免得把输入框挤得只剩一个字
+                // At accessibility sizes only the icon shows, so the input box isn't squeezed to one character
                 if typeSize.isAccessibilitySize {
                     composerPasteButton.labelStyle(.iconOnly)
                 } else {
@@ -281,15 +281,15 @@ struct ResolveView: View {
                 }
             }
             Menu {
-                Button { showBookmarks = true } label: { Label { Text("从收藏打开") } icon: { Image(icon: .star) } }
-                Button { importingTorrent = true } label: { Label { Text("打开种子文件") } icon: { Image(icon: .magnet) } }
-                Button { focused = true } label: { Label { Text("手动输入") } icon: { Image(icon: .pencil) } }
+                Button { showBookmarks = true } label: { Label { Text("Open from Bookmarks") } icon: { Image(icon: .star) } }
+                Button { importingTorrent = true } label: { Label { Text("Open Torrent File") } icon: { Image(icon: .magnet) } }
+                Button { focused = true } label: { Label { Text("Type Manually") } icon: { Image(icon: .pencil) } }
             } label: {
                 IconView(.plus, size: 18)
                     .frame(width: 34, height: 34)
                     .foregroundStyle(Color.ink2)
             }
-            .accessibilityLabel("更多来源")
+            .accessibilityLabel("More Sources")
         } else {
             HStack(spacing: 2) {
                 Button {
@@ -298,7 +298,7 @@ struct ResolveView: View {
                 } label: {
                     IconView(.close, size: 14).frame(width: 34, height: 34).contentShape(Rectangle().inset(by: -5)).foregroundStyle(Color.ink3)
                 }
-                .accessibilityLabel("清空")
+                .accessibilityLabel("Clear")
                 Button(action: submit) { IconView(.arrowUp, size: 17) }
                     .buttonStyle(CircleIconButtonStyle(size: 34, filled: canSubmit))
                     .disabled(!canSubmit)
@@ -320,7 +320,7 @@ struct ResolveView: View {
         .controlSize(.small)
     }
 
-    /// 多行输入框里回车会插入换行：只敲了一个回车时当作「前往」——能解析就解析，否则收起键盘。粘贴进来的多行文案不受影响
+    /// Return in a multi-line input inserts a newline: a single typed return acts as "Go" (resolve if possible, otherwise dismiss the keyboard). Pasted multi-line text isn't affected
     private func handleReturnKey(old: String, new: String) -> Bool {
         guard new.count == old.count + 1, new.filter({ $0 == "\n" }).count == old.filter({ $0 == "\n" }).count + 1 else { return false }
         input = old
@@ -329,12 +329,12 @@ struct ResolveView: View {
     }
 
     private var submitLabel: String {
-        if case .direct = detected { return "加入下载" }
-        if case .github(.file) = detected { return "加入下载" }
-        return "开始解析"
+        if case .direct = detected { return "Add to Downloads" }
+        if case .github(.file) = detected { return "Add to Downloads" }
+        return "Resolve"
     }
 
-    /// 识别结果：平台 + 说明；网盘分享可就地改提取码
+    /// Detection result: platform + description; drive shares can edit the access code in place
     @ViewBuilder
     private var detectionRow: some View {
         if working, let snapshot = collectSnapshot, snapshot.fetched > 0 {
@@ -344,7 +344,7 @@ struct ResolveView: View {
         }
     }
 
-    /// 翻页解析中：已获取数（接口给了总数时带上），右侧「停止」用已拿到的部分出结果
+    /// Paged parsing in progress: fetched count (with the total when the API gives one); "Stop" on the right produces a result from what's fetched
     private func collectProgressRow(_ snapshot: CollectionProgress.Snapshot) -> some View {
         HStack(spacing: 8) {
             if let mark = detectedMark {
@@ -352,9 +352,9 @@ struct ResolveView: View {
             }
             Group {
                 if let total = snapshot.total {
-                    Text("正在获取 \(snapshot.fetched) / \(total)")
+                    Text("Fetching \(snapshot.fetched) / \(total)")
                 } else {
-                    Text("正在获取，已获取 \(snapshot.fetched) 个")
+                    Text("Fetching, \(snapshot.fetched) so far")
                 }
             }
             .font(.footnote)
@@ -364,15 +364,15 @@ struct ResolveView: View {
             .lineLimit(1)
             Spacer(minLength: 0)
             if collectStopping {
-                Text("正在停止…").font(.footnote).foregroundStyle(Color.ink3)
+                Text("Stopping…").font(.footnote).foregroundStyle(Color.ink3)
             } else {
-                Button("停止") {
+                Button("Stop") {
                     collectProgress?.requestStop()
                     collectStopping = true
                 }
                     .font(.footnote.weight(.semibold))
                     .buttonStyle(TextLinkButtonStyle())
-                    .accessibilityLabel("停止加载，使用已获取的 \(snapshot.fetched) 个")
+                    .accessibilityLabel("Stop loading and use the \(snapshot.fetched) fetched")
             }
         }
         .padding(.trailing, 8)
@@ -386,7 +386,7 @@ struct ResolveView: View {
             } else {
                 IconView(canSubmit ? .download : .warning, size: 15).foregroundStyle(Color.ink3)
             }
-            Text(working ? detectionText + " · 正在解析…" : detectionText).font(.footnote).foregroundStyle(Color.ink2).lineLimit(1)
+            Text(working ? detectionText + " · Resolving…" : detectionText).font(.footnote).foregroundStyle(Color.ink2).lineLimit(1)
             Spacer(minLength: 0)
             if case .share(let share) = detected {
                 pwdToken(recognized: share.pwd)
@@ -399,7 +399,7 @@ struct ResolveView: View {
         let value = pwd.isEmpty ? (recognized ?? "") : pwd
         return Group {
             if editingPwd {
-                TextField("提取码", text: $pwd)
+                TextField("Access code", text: $pwd)
                     .font(.mono)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -407,22 +407,22 @@ struct ResolveView: View {
                     .focused($pwdFocused)
                     .submitLabel(.done)
                     .onSubmit { editingPwd = false }
-                    // 点了「加提取码」就直接进入输入，不用再点一次
+                    // Tapping "Add access code" goes straight into input, no second tap needed
                     .onAppear { pwdFocused = true }
             } else {
                 Button { pwd = value; editingPwd = true } label: {
                     if value.isEmpty {
-                        Text("加提取码").font(.caption).foregroundStyle(Color.ink2)
+                        Text("Add access code").font(.caption).foregroundStyle(Color.ink2)
                     } else {
-                        // 带上「提取码」三个字，不然像一个随手贴的标签
+                        // Include the words "Access code", or it looks like a random pasted tag
                         HStack(spacing: 4) {
-                            Text("提取码").font(.caption).foregroundStyle(Color.ink2)
+                            Text("Access code").font(.caption).foregroundStyle(Color.ink2)
                             Text(value).font(.mono).foregroundStyle(Color.clayInk)
                         }
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(value.isEmpty ? "添加提取码" : "提取码 \(value)，点按修改")
+                .accessibilityLabel(value.isEmpty ? "Add access code" : "Access code \(value), tap to change")
             }
         }
         .padding(.horizontal, 8)
@@ -446,38 +446,38 @@ struct ResolveView: View {
         case .share(let s): return s.platform.displayName
         case .video(let v):
             let count = batchLinks.count
-            if count > 1 { return "识别到 \(count) 个视频链接 · 批量下载" }
-            return v.platform.displayName + (input.count > v.url.count + 8 ? " · 已从文案里取出链接" : "")
-        case .github(.file): return "GitHub 文件 · 直接下载"
-        case .github(.account(let owner)): return "GitHub · \(owner) 的仓库"
-        case .github: return "GitHub 仓库"
-        case .direct: return "链接 · 直接下载或网页嗅探"
-        case .magnet(let m): return m.displayName.isEmpty ? "磁力链接" : "磁力链接 · " + m.displayName
+            if count > 1 { return "\(count) video links found · Batch download" }
+            return v.platform.displayName + (input.count > v.url.count + 8 ? " · Link extracted from text" : "")
+        case .github(.file): return "GitHub file · Direct download"
+        case .github(.account(let owner)): return "GitHub · \(owner)'s repositories"
+        case .github: return "GitHub repository"
+        case .direct: return "Link · Direct download or web sniffer"
+        case .magnet(let m): return m.displayName.isEmpty ? "Magnet link" : "Magnet link · " + m.displayName
         case nil:
-            guard isKouling else { return "没有识别到链接" }
-            if QuarkKouling.mentionsQuarkOrUC(input) || !isXunleiKouling { return "夸克 / UC 口令" }
-            return isQuarkKouling ? "迅雷 / 夸克口令" : "迅雷口令"
+            guard isKouling else { return "No link detected" }
+            if QuarkKouling.mentionsQuarkOrUC(input) || !isXunleiKouling { return "Quark / UC passcode" }
+            return isQuarkKouling ? "Xunlei / Quark passcode" : "Xunlei passcode"
         }
     }
 
-    // MARK: 首次使用
+    // MARK: First use
 
-    /// 还没有任何收藏、最近记录与批量任务
+    /// No bookmarks, recents or batch jobs yet
     private var isFirstRun: Bool {
         app.batchJobs.isEmpty && app.bookmarks.bookmarks.isEmpty && app.bookmarks.history.isEmpty
     }
 
-    /// 首次打开：告诉用户第一步做什么（下方输入框旁就是「粘贴」）
+    /// First launch: tell the user the first step ("Paste" is next to the input box below)
     private var firstRunCard: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("粘贴一个链接").font(.cardTitle).foregroundStyle(Color.ink)
-            Text("网盘分享、短视频、网页视频、GitHub 或磁力链接都可以。复制后点下方的「粘贴」，Cloudn 会自动识别并解析。")
+            Text("Paste a link").font(.cardTitle).foregroundStyle(Color.ink)
+            Text("Drive shares, short videos, web videos, GitHub or magnet links all work. After copying, tap \"Paste\" below and Cloudn detects and resolves it automatically.")
                 .font(.subheadline)
                 .foregroundStyle(Color.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 IconView(.share, size: 14).foregroundStyle(Color.ink3)
-                Text("在其他 App 里点「分享」→ Cloudn 也能直接打开")
+                Text("You can also tap \"Share\" → Cloudn in other apps to open directly")
                     .font(.footnote)
                     .foregroundStyle(Color.ink3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -489,7 +489,7 @@ struct ResolveView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: 剪贴板
+    // MARK: Clipboard
 
     private var showsClipboardCard: Bool { clipboardOffer && trimmed.isEmpty && app.settings.clipboardHint }
 
@@ -500,11 +500,11 @@ struct ResolveView: View {
                 .frame(width: 38, height: 38)
                 .overlay { IconView(.paste, size: 20).foregroundStyle(Color.ink) }
             VStack(alignment: .leading, spacing: 2) {
-                Text("剪贴板里有一个链接").font(.subheadline)
-                Text("粘贴后自动识别并打开").font(.caption).foregroundStyle(Color.ink2)
+                Text("There's a link on the clipboard").font(.subheadline)
+                Text("Paste to detect and open it automatically").font(.caption).foregroundStyle(Color.ink2)
             }
             Spacer(minLength: 0)
-            // 系统粘贴控件：读取剪贴板不弹授权提示
+            // System paste control: reading the clipboard shows no permission prompt
             PasteButton(payloadType: String.self) { strings in
                 guard let text = strings.first else { return }
                 Task { @MainActor in
@@ -514,13 +514,13 @@ struct ResolveView: View {
             }
             .labelStyle(.titleOnly)
             .buttonBorderShape(.capsule)
-            // 系统粘贴按钮的文字固定是白色：深色模式下墨色是浅色，换成深暖灰，否则看不清（对比度不足时系统也会拒绝粘贴）
+            // The system paste button's text is always white: in dark mode the ink color is light, so use a dark warm gray, otherwise it's unreadable (the system also refuses to paste with insufficient contrast)
             .tint(Self.pasteTint)
             .controlSize(.small)
             Button { markClipboardHandled() } label: {
                 IconView(.close, size: 12).frame(width: 36, height: 44).contentShape(Rectangle()).foregroundStyle(Color.ink3)
             }
-            .accessibilityLabel("忽略")
+            .accessibilityLabel("Dismiss")
         }
         .padding(.leading, 14)
         .padding(.trailing, 8)
@@ -536,7 +536,7 @@ struct ResolveView: View {
     }
 
     private func checkClipboard() async {
-        // 只探测「有没有链接」，不读取内容，不会触发系统的粘贴提示；处理过的同一份内容不再提示
+        // Only detect whether there's a link without reading content, so the system paste prompt doesn't trigger; the same handled content doesn't prompt again
         let board = UIPasteboard.general
         guard app.settings.clipboardHint, board.hasStrings, board.changeCount != handledChange else {
             clipboardOffer = false
@@ -546,15 +546,15 @@ struct ResolveView: View {
         clipboardOffer = (try? await board.detectedPatterns(for: [pattern]))?.contains(pattern) ?? false
     }
 
-    // MARK: 批量任务
+    // MARK: Batch jobs
 
-    /// 批量下载任务：关掉进度页后从这里回去查看进度、继续或重试失败的
+    /// Batch download jobs: after closing the progress page, go back from here to view progress, continue or retry failures
     private var batchSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionLabel(title: "批量任务")
+                SectionLabel(title: "Batch Jobs")
                 if app.batchJobs.contains(where: { $0.finished && $0.failedCount == 0 }) {
-                    Button("清除已完成") { withAnimation { app.batchJobs.removeAll { $0.finished && $0.failedCount == 0 } } }
+                    Button("Clear Completed") { withAnimation { app.batchJobs.removeAll { $0.finished && $0.failedCount == 0 } } }
                         .font(.subheadline)
                         .buttonStyle(TextLinkButtonStyle())
                 }
@@ -565,15 +565,15 @@ struct ResolveView: View {
                     BatchJobRow(job: job) { batchJob = job }
                         .contextMenu {
                             if job.running {
-                                Button { job.cancel() } label: { Label { Text("停止") } icon: { Image(icon: .close) } }
+                                Button { job.cancel() } label: { Label { Text("Stop") } icon: { Image(icon: .close) } }
                             } else if job.failedCount > 0 {
-                                Button { job.retryFailed(app: app) } label: { Label { Text("重试失败的") } icon: { Image(icon: .refresh) } }
+                                Button { job.retryFailed(app: app) } label: { Label { Text("Retry Failed") } icon: { Image(icon: .refresh) } }
                             } else if !job.finished {
-                                Button { job.start(app: app) } label: { Label { Text("继续") } icon: { Image(icon: .play) } }
+                                Button { job.start(app: app) } label: { Label { Text("Continue") } icon: { Image(icon: .play) } }
                             }
                             if !job.running {
                                 Button(role: .destructive) { withAnimation { app.batchJobs.removeAll { $0.id == job.id } } } label: {
-                                    Label { Text("移除") } icon: { Image(icon: .trash) }
+                                    Label { Text("Remove") } icon: { Image(icon: .trash) }
                                 }
                             }
                         }
@@ -584,13 +584,13 @@ struct ResolveView: View {
         }
     }
 
-    // MARK: 收藏与最近
+    // MARK: Bookmarks and recents
 
     private var bookmarkSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                SectionLabel(title: "收藏")
-                Button("全部") { showBookmarks = true }.font(.subheadline).buttonStyle(TextLinkButtonStyle())
+                SectionLabel(title: "Bookmarks")
+                Button("All") { showBookmarks = true }.font(.subheadline).buttonStyle(TextLinkButtonStyle())
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
@@ -611,7 +611,7 @@ struct ResolveView: View {
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button(role: .destructive) { app.bookmarks.remove([b.id]) } label: {
-                                Label { Text("取消收藏") } icon: { Image(icon: .trash) }
+                                Label { Text("Remove Bookmark") } icon: { Image(icon: .trash) }
                             }
                         }
                     }
@@ -625,12 +625,12 @@ struct ResolveView: View {
     private var historySection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionLabel(title: "最近")
-                Button("清空") { confirmClearHistory = true }
+                SectionLabel(title: "Recent")
+                Button("Clear") { confirmClearHistory = true }
                     .font(.subheadline)
                     .buttonStyle(TextLinkButtonStyle())
-                    .rowDialog("清空最近记录？", isPresented: $confirmClearHistory, message: "收藏不受影响") {
-                        Button("清空", role: .destructive) { withAnimation { app.bookmarks.clearHistory() } }
+                    .rowDialog("Clear recent history?", isPresented: $confirmClearHistory, message: "Bookmarks aren't affected") {
+                        Button("Clear", role: .destructive) { withAnimation { app.bookmarks.clearHistory() } }
                     }
             }
             VStack(spacing: 0) {
@@ -638,15 +638,15 @@ struct ResolveView: View {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, h in
                     HistoryRow(item: h, progress: downloadProgress(for: h.text)) { open(text: h.text) }
                         .contextMenu {
-                            Button { Clipboard.copy(h.text) } label: { Label { Text("复制链接") } icon: { Image(icon: .link) } }
+                            Button { Clipboard.copy(h.text) } label: { Label { Text("Copy Link") } icon: { Image(icon: .link) } }
                             Button {
                                 app.bookmarks.add(title: h.title, text: h.text, source: h.source)
-                                app.show("已收藏")
+                                app.show("Bookmarked")
                             } label: {
-                                Label { Text("收藏") } icon: { Image(icon: .star) }
+                                Label { Text("Bookmark") } icon: { Image(icon: .star) }
                             }
                             Button(role: .destructive) { withAnimation { app.bookmarks.removeHistory(h.id) } } label: {
-                                Label { Text("删除这条记录") } icon: { Image(icon: .trash) }
+                                Label { Text("Delete This Entry") } icon: { Image(icon: .trash) }
                             }
                         }
                     if index < items.count - 1 { RowDivider() }
@@ -665,7 +665,7 @@ struct ResolveView: View {
         }
     }
 
-    /// 链接识别要跑几十条正则：按文本缓存，最近记录与收藏重绘时不再重复识别
+    /// Link detection runs dozens of regexes: cached per text, so redrawing recents and bookmarks doesn't redetect
     @MainActor private static var markCache: [String: PlatformMark?] = [:]
 
     @MainActor static func mark(for text: String) -> PlatformMark? {
@@ -681,7 +681,7 @@ struct ResolveView: View {
         return mark
     }
 
-    /// 某条记录对应分享的下载情况：(已完成, 总数)。读的是只在数量变化时更新的汇总，不随进度重绘
+    /// Download status of the share for an entry: (completed, total). Reads a summary updated only when counts change, so it doesn't redraw with progress
     private func downloadProgress(for text: String) -> (done: Int, total: Int)? {
         guard let share = Self.share(for: text),
               let key = app.downloads.shareKey(platform: share.platform, shareURL: share.url),
@@ -689,7 +689,7 @@ struct ResolveView: View {
         return (p.done, p.total)
     }
 
-    /// 最近记录对应的分享链接：同样按文本缓存，输入框每敲一个字整页重绘时不再逐条跑正则
+    /// Share links for recent entries: also cached per text, so each keystroke redrawing the page doesn't rerun regexes per entry
     @MainActor private static var shareCache: [String: ParsedShare?] = [:]
 
     @MainActor private static func share(for text: String) -> ParsedShare? {
@@ -709,22 +709,22 @@ struct ResolveView: View {
         }
     }
 
-    /// 支持的平台：一排图标，不写长段文字
+    /// Supported platforms: a row of icons, no long text
     private var supportFooter: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 网盘一组、视频平台一组，都按每行 10 个排：各行列对齐，窄屏也不溢出
+            // Drives in one group and video platforms in another, 10 per row each: columns align and narrow screens don't overflow
             glyphRows(SharePlatform.allCases.map(PlatformMark.share), prefix: "s")
             glyphRows(VideoPlatform.allCases.map(PlatformMark.video) + [.github], prefix: "v")
-            Text("以及任意 http(s) 下载直链与 m3u8").font(.caption)
+            Text("plus any http(s) direct download link and m3u8").font(.caption)
         }
         .foregroundStyle(Color.ink3)
         .padding(.horizontal, 4)
         .padding(.top, 6)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("支持 \(SharePlatform.allCases.count) 个网盘、\(VideoPlatform.allCases.count) 个视频平台、GitHub 与下载直链")
+        .accessibilityLabel("Supports \(SharePlatform.allCases.count) drives, \(VideoPlatform.allCases.count) video platforms, GitHub and direct download links")
     }
 
-    // MARK: 动作
+    // MARK: Actions
 
     private func consumePending() {
         if let t = app.pendingTorrent {
@@ -734,7 +734,7 @@ struct ResolveView: View {
         }
         guard let text = app.pendingInput else { return }
         app.pendingInput = nil
-        // 分享扩展会顺手把链接放进剪贴板：已经打开了，就别再提示「剪贴板里有一个链接」
+        // The share extension also puts the link on the clipboard: since it's already open, don't prompt "There's a link on the clipboard"
         markClipboardHandled()
         open(text: text)
     }
@@ -755,10 +755,10 @@ struct ResolveView: View {
         collectStopping = false
     }
 
-    /// 解析失败时要不要给「去登录」：平台支持登录，且报错提到登录、还没登录或登录已失效
+    /// Whether to offer "Sign In" after a failed parse: the platform supports sign-in, and the error mentions login, not signed in, or login expired
     private func loginSuggestion(for platform: VideoPlatform, message: String) -> AccountKind? {
         guard let kind = platform.accountKind else { return nil }
-        let mentionsLogin = message.contains("登录") || message.localizedCaseInsensitiveContains("login")
+        let mentionsLogin = message.contains("登录") || message.localizedCaseInsensitiveContains("login") || message.localizedCaseInsensitiveContains("sign in")
         return mentionsLogin || !app.accounts.isLoggedIn(kind) || app.accounts.isExpired(kind) ? kind : nil
     }
 
@@ -769,24 +769,24 @@ struct ResolveView: View {
             if isKouling { resolveKouling() }
             return
         }
-        // 新的一次解析顶掉还没完成的上一次：免得旧结果晚到，又推出一页
+        // A new resolve supersedes an unfinished previous one: so a late old result doesn't push another page
         cancelWork()
         let links = batchLinks
         if case .video = detected, links.count > 1 {
-            batchJob = app.startBatch(title: "批量下载 \(links.count) 个", entries: links.map { (title: "", url: $0) })
+            batchJob = app.startBatch(title: "Batch download of \(links.count)", entries: links.map { (title: "", url: $0) })
             input = ""
             return
         }
         switch detected {
         case .share(let share):
             guard share.platform.isResolvable else {
-                app.show("暂不支持解析\(share.platform.displayName)", error: true)
+                app.show("Resolving \(share.platform.displayName) isn't supported yet", error: true)
                 return
             }
             let effectivePwd = pwd.isEmpty ? share.pwd : pwd
-            // 收藏/历史里保存的文本要带上手填的提取码，下次点开能直接解析
+            // Text saved in bookmarks/history carries the hand-entered access code, so tapping it next time resolves directly
             var source = trimmed
-            if let p = effectivePwd, !p.isEmpty, ShareLinkParser.parse(source)?.pwd != p { source += " 提取码：\(p)" }
+            if let p = effectivePwd, !p.isEmpty, ShareLinkParser.parse(source)?.pwd != p { source += " Access code: \(p)" }
             shareModel = ShareBrowserModel(app: app, share: share, pwd: effectivePwd, sourceText: source)
         case .video(let link):
             let text = input
@@ -795,7 +795,7 @@ struct ResolveView: View {
             collectSnapshot = nil
             collectStopping = false
             run {
-                // 翻页解析每拿到一页报一次进度：只留最新一条，显示在识别行
+                // Paged parsing reports progress per page: keep only the latest, shown in the detection row
                 let watcher = Task { @MainActor in
                     for await snapshot in progress.updates where collectProgress === progress {
                         withAnimation(.snappy) { collectSnapshot = snapshot }
@@ -813,15 +813,15 @@ struct ResolveView: View {
                 do {
                     let result = try await CollectionProgress.$current.withValue(progress) { try await parseVideo(link) }
                     try Task.checkCancellation()
-                    guard !result.medias.isEmpty || !result.entries.isEmpty else { throw CloudnError("没有解析到可下载的媒体") }
+                    guard !result.medias.isEmpty || !result.entries.isEmpty else { throw CloudnError("No downloadable media found") }
                     app.bookmarks.record(title: result.title.isEmpty ? result.platform.displayName : result.title,
                                          text: text, source: result.platform.displayName)
                     videoResult = result
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    // 专门的解析失败时，退一步用网页嗅探试试（短链展开到不支持的页面时，嗅探展开后的地址）；
-                    // 需要登录 / 登录已失效的平台，同时给出「去登录」
+                    // When dedicated parsing fails, fall back to trying the web sniffer (when a short link expands to an unsupported page, sniff the expanded URL);
+                    // for platforms needing sign-in / with expired login, also offer "Sign In"
                     guard !Task.isCancelled else { throw error }
                     let message = error.localizedDescription
                     let sniffURL = (error as? VideoParseError)?.sniffURL ?? link.url
@@ -856,28 +856,28 @@ struct ResolveView: View {
 
     private func parseVideo(_ link: DetectedVideoLink) async throws -> VideoParseResult {
         #if DEBUG
-        // 截图模式：解析中 / 解析失败等状态用演示结果（见 ScreenshotMode.swift）
+        // Screenshot mode: resolving / failed states use demo results (see ScreenshotMode.swift)
         if let demo = try await ScreenshotMode.parse(link) { return demo }
         #endif
         let key = ParseCache.key(for: link, accounts: app.accounts)
         if let cached = ParseCache.shared.result(for: key) {
-            Log.info("解析\(link.platform.displayName)：用 10 分钟内的上次结果")
+            Log.info("Resolve \(link.platform.displayName): using the last result from within 10 minutes")
             return cached
         }
         let result = try await app.videoService.parse(link)
-        // 什么都没解析到的结果按失败处理，不缓存
+        // A result with nothing parsed counts as a failure and isn't cached
         if !result.medias.isEmpty || !result.entries.isEmpty { ParseCache.shared.store(result, for: key) }
         return result
     }
 
-    /// 地址没有文件扩展名，或扩展名是网页类（html / php …），可能是网页而不是文件
+    /// The URL has no file extension, or a web-page extension (html / php …): probably a web page rather than a file
     private static func mayBeWebPage(_ url: String) -> Bool {
         guard let u = URL(string: url) else { return false }
         let ext = u.pathExtension.lowercased()
         return ext.isEmpty || ["html", "htm", "shtml", "php", "asp", "aspx", "jsp", "do", "action"].contains(ext)
     }
 
-    /// 取开头一小段看是不是 HTML
+    /// Look at the first few bytes to see if it's HTML
     private static func isWebPage(_ url: String) async throws -> Bool {
         let head = try await HTTPClient.fetchPrefix(url, headers: [("User-Agent", VideoHTTP.uaIPhone)], limit: 2048)
         let text = String(decoding: head.data, as: UTF8.self).lowercased()
@@ -892,19 +892,19 @@ struct ResolveView: View {
         let kind: DownloadKind = url.lowercased().contains(".m3u8") ? .hls : .file
         app.downloads.enqueue(DownloadRequest(url: url, headers: ["User-Agent": VideoHTTP.uaChrome],
                                               fileName: kind == .hls ? (name as NSString).deletingPathExtension + ".mp4" : name,
-                                              kind: kind, source: "直链"))
-        app.show("已加入下载")
+                                              kind: kind, source: "Direct link"))
+        app.show("Added to downloads")
         input = ""
     }
 
-    /// 后台执行一次解析；发送键变成可取消的进度环
+    /// Run one resolve in the background; the send button becomes a cancellable progress ring
     private func run(_ operation: @escaping @MainActor () async throws -> Void) {
         workTask?.cancel()
         working = true
         let id = UUID()
         workID = id
         workTask = Task { @MainActor in
-            // 只有自己仍是当前这次解析时才收起进度环：被顶掉的旧任务晚结束，不能把新任务的进度环关掉
+            // Only hide the progress ring if this is still the current resolve: a superseded old task ending late mustn't close the new task's ring
             defer {
                 if workID == id {
                     working = false
@@ -921,8 +921,8 @@ struct ResolveView: View {
         }
     }
 
-    /// 中文口令：带夸克 / UC 标记的直接按夸克口令解析；否则先问迅雷，迅雷没有对应分享再按夸克 / UC 口令解析。
-    /// 夸克 / UC 口令只能经第三方「星海」服务换取分享 ID（只发口令文字），没开「总是允许」时先征得同意
+    /// Chinese passcodes: ones marked Quark / UC are parsed directly as Quark passcodes; otherwise ask Xunlei first, and if Xunlei has no matching share, parse as a Quark / UC passcode.
+    /// Quark / UC passcodes can only be exchanged for a share ID via the third-party "StarSea" service (only the passcode text is sent); ask for consent first unless "Always Allow" is on
     private func resolveKouling(consented: Bool = false) {
         let text = input
         let quarkFirst = QuarkKouling.mentionsQuarkOrUC(text)
@@ -935,7 +935,7 @@ struct ResolveView: View {
                 do {
                     let url = try await XunleiKouling.resolve(text)
                     try Task.checkCancellation()
-                    guard let share = ShareLinkParser.parse(url) else { throw CloudnError("口令对应的链接无法识别") }
+                    guard let share = ShareLinkParser.parse(url) else { throw CloudnError("The passcode's link can't be recognized") }
                     shareModel = ShareBrowserModel(app: app, share: share, pwd: share.pwd, sourceText: url)
                     return
                 } catch is CancellationError {
@@ -944,20 +944,20 @@ struct ResolveView: View {
                     lastError = error
                 }
             }
-            guard canQuark else { throw lastError ?? CloudnError("无法识别该口令") }
+            guard canQuark else { throw lastError ?? CloudnError("Can't recognize this passcode") }
             guard allowed else {
                 askingKoulingConsent = true
                 return
             }
             let url = try await QuarkKouling.resolve(text)
             try Task.checkCancellation()
-            guard let share = ShareLinkParser.parse(url) else { throw CloudnError("口令对应的链接无法识别") }
+            guard let share = ShareLinkParser.parse(url) else { throw CloudnError("The passcode's link can't be recognized") }
             shareModel = ShareBrowserModel(app: app, share: share, pwd: share.pwd, sourceText: url)
         }
     }
 }
 
-/// 最近记录的一行：平台图标、标题、来源、下载情况
+/// A recent entry row: platform icon, title, source, download status
 private struct HistoryRow: View {
     let item: Bookmark
     let progress: (done: Int, total: Int)?
@@ -992,7 +992,7 @@ private struct HistoryRow: View {
     private var trailing: some View {
         if let progress {
             if progress.done == progress.total {
-                IconView(.check, size: 18).foregroundStyle(Color.success).accessibilityLabel("已下载")
+                IconView(.check, size: 18).foregroundStyle(Color.success).accessibilityLabel("Downloaded")
             } else {
                 HStack(spacing: 5) {
                     ZStack {
@@ -1011,7 +1011,7 @@ private struct HistoryRow: View {
     }
 }
 
-/// 批量任务的一行：标题、进度、失败数；点开回到进度页
+/// A batch job row: title, progress, failure count; tap to return to the progress page
 private struct BatchJobRow: View {
     let job: BatchJob
     let action: () -> Void
@@ -1046,24 +1046,24 @@ private struct BatchJobRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(job.title)，\(detail)")
+        .accessibilityLabel("\(job.title), \(detail)")
     }
 
     private var detail: String {
-        var text = "\(job.doneCount) / \(job.items.count) 已加入下载"
-        if job.failedCount > 0 { text += " · \(job.failedCount) 个失败" }
-        if job.running { text += " · 解析中…" } else if !job.finished { text += " · 已停止" }
+        var text = "\(job.doneCount) / \(job.items.count) added to downloads"
+        if job.failedCount > 0 { text += " · \(job.failedCount) failed" }
+        if job.running { text += " · Resolving…" } else if !job.finished { text += " · Stopped" }
         return text
     }
 }
 
-/// 一段输入的识别结果
+/// Detection result for one input
 private struct InputDetection {
     let detected: DetectedInput?
-    /// 识别不出链接时：像迅雷口令 / 能取出夸克（UC）口令
+    /// When no link is detected: looks like a Xunlei passcode / a Quark (UC) passcode can be extracted
     let xunlei: Bool
     let quark: Bool
-    /// 识别成视频时，文本里所有视频链接（去重）
+    /// When detected as video, all video links in the text (deduplicated)
     let batchLinks: [String]
 
     @MainActor init(_ text: String) {
@@ -1075,25 +1075,25 @@ private struct InputDetection {
     }
 }
 
-/// 网页嗅探要打开的地址
+/// URL for the web sniffer to open
 private struct SniffTarget: Identifiable {
     let url: String
     var id: String { url }
 }
 
-/// 「去登录」之后要重新解析的链接；stamp 是登录前主账号的保存时间，用来判断是否真的重新登录了
+/// Link to re-resolve after "Sign In"; stamp is the main account's save time before signing in, used to tell whether the user actually signed in again
 private struct LoginRetry {
     let text: String
     let kind: AccountKind
     let stamp: Date?
 }
 
-/// 解析失败后的嗅探提议
+/// Sniffer offer after a failed parse
 private struct SniffOffer {
     let url: String
     let message: String
-    /// 原始输入：登录后重新解析用
+    /// Original input: for re-resolving after signing in
     var text = ""
-    /// 可以就地登录的平台（需要登录 / 登录已失效时）
+    /// Platform that can be signed in to in place (when sign-in is needed / login expired)
     var loginKind: AccountKind?
 }

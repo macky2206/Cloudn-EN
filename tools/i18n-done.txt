@@ -58,6 +58,7 @@ Cloudn/Views/GitHub/GitHubViews.swift
 Cloudn/Views/Resolve/BatchView.swift
 Cloudn/Views/Resolve/BookmarksView.swift
 Cloudn/Views/Resolve/Clipboard.swift
+Cloudn/Views/Resolve/ResolveView.swift
 Cloudn/Views/Resolve/SaveToDriveView.swift
 Cloudn/Views/Resolve/ShareBrowserModel.swift
 Cloudn/Views/Resolve/ShareBrowserView.swift
@@ -71,6 +72,7 @@ Cloudn/Views/Settings/SettingsView.swift
 CloudnKit/Sources/CloudnKit/Download/DownloadEngine.swift
 CloudnKit/Sources/CloudnKit/Download/DownloadModels.swift
 CloudnKit/Sources/CloudnKit/Download/HLSTransfer.swift
+CloudnKit/Sources/CloudnKit/Download/MKVRemuxer.swift
 CloudnKit/Sources/CloudnKit/Download/MSESegments.swift
 CloudnKit/Sources/CloudnKit/Download/MediaProbe.swift
 CloudnKit/Sources/CloudnKit/Download/RangeTransfer.swift

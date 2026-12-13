@@ -2,17 +2,17 @@
 import UIKit
 import UserNotifications
 
-/// 只负责系统级回调：后台下载会话事件、通知在前台的展示方式
+/// Handles only system-level callbacks: background download session events and how notifications present in the foreground
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        // 系统可能为了投递后台下载事件在后台拉起应用：此时界面不一定创建，确保下载引擎与会话已经就位
+        // The system may launch the app in the background to deliver background download events: the UI may not exist yet, so make sure the download engine and session are ready
         _ = AppModel.shared
         return true
     }
 
-    /// 挂上场景代理以接收主屏幕快捷操作；冷启动时快捷操作只在这里给一次
+    /// Attach the scene delegate to receive Home Screen quick actions; on a cold launch the quick action is only delivered here, once
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if let item = options.shortcutItem { QuickActions.perform(item, model: AppModel.shared) }
@@ -30,7 +30,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         AppModel.shared.background.setSystemCompletion(completionHandler)
     }
 
-    /// 应用在前台时不弹横幅（界面上已有提示）
+    /// No banner while the app is in the foreground (the UI already shows a message)
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions {
         []

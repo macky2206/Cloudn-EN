@@ -2,10 +2,10 @@
 import Foundation
 import UIKit
 
-/// 应用自己往剪贴板写内容：统一走这里。写完顺带记下这一版剪贴板（changeCount），
-/// 解析页就不会把应用刚复制的直链 / 地址当成「剪贴板里有一个链接」再提示一遍
+/// All of the app's own clipboard writes go through here. After writing, it records this clipboard version (changeCount),
+/// so the Resolve page won't treat a direct link / address the app just copied as "There's a link on the clipboard" and prompt again
 enum Clipboard {
-    /// 解析页记录「已处理过的剪贴板版本」用的键（ResolveView 的 @AppStorage 与这里共用）
+    /// Key for the "already handled clipboard version" recorded by the Resolve page (shared by ResolveView's @AppStorage and this)
     static let handledChangeKey = "clipboardHandledChange"
 
     @MainActor static func copy(_ text: String) {
@@ -18,7 +18,7 @@ enum Clipboard {
         markHandled()
     }
 
-    /// 当前这一版剪贴板记为已处理（也可在别处自己写剪贴板后调用）
+    /// Mark the current clipboard version as handled (can also be called after writing the clipboard elsewhere)
     @MainActor static func markHandled() {
         UserDefaults.standard.set(UIPasteboard.general.changeCount, forKey: handledChangeKey)
     }

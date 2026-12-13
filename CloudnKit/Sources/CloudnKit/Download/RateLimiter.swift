@@ -1,8 +1,8 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 全局下载限速（所有任务、所有连接共享一个额度）：每收到一段数据就预约它占用的时间，
-/// 调用方等到预约的时刻再继续。限速为 0 表示不限。
+/// Global download speed limit (one budget shared by all tasks and connections): each received chunk reserves the time it occupies,
+/// and the caller waits until the reserved moment before continuing. A limit of 0 means unlimited.
 final class RateLimiter: @unchecked Sendable {
     private let lock = NSLock()
     private var bytesPerSecond: Int64 = 0
@@ -20,18 +20,18 @@ final class RateLimiter: @unchecked Sendable {
         return bytesPerSecond
     }
 
-    /// 为 bytes 字节预约额度，返回需要等待的秒数
+    /// Reserve budget for `bytes` bytes, returning the number of seconds to wait
     func reserve(_ bytes: Int, now: Date = Date()) -> TimeInterval {
         lock.lock()
         defer { lock.unlock() }
         guard bytesPerSecond > 0, bytes > 0 else { return 0 }
-        // 空闲超过 1 秒后不攒额度，避免恢复下载时瞬间冲高
+        // Don't accumulate budget after more than 1 second idle, to avoid a burst when downloads resume
         let start = max(nextFree, now.addingTimeInterval(-1))
         nextFree = start.addingTimeInterval(Double(bytes) / Double(bytesPerSecond))
         return max(0, nextFree.timeIntervalSince(now))
     }
 
-    /// 同步等待（URLSession 代理队列里用；该队列串行，所有连接一起被放慢）
+    /// Synchronous wait (used on the URLSession delegate queue; that queue is serial, so all connections slow down together)
     func throttle(_ bytes: Int) {
         let wait = reserve(bytes)
         if wait > 0 { Thread.sleep(forTimeInterval: min(wait, 5)) }

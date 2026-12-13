@@ -2,7 +2,7 @@
 import Foundation
 import Security
 
-/// 账号凭证（Cookie）只存钥匙串，不落 UserDefaults / 普通文件
+/// Account credentials (cookies) are stored only in the Keychain, never in UserDefaults / regular files
 enum Keychain {
     private static let service = "com.mengangs.Cloudn.accounts"
 

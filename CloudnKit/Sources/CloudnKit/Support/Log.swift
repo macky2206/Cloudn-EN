@@ -1,8 +1,8 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 诊断日志：追加写入单个文本文件（超过 2MB 时保留后一半），设置页可导出给开发者排查问题。
-/// 只记事件与错误，不记 Cookie / 令牌等凭据。
+/// Diagnostic log: appended to a single text file (keeps the latter half when over 2MB); can be exported from Settings for troubleshooting.
+/// Records only events and errors, never credentials such as cookies / tokens.
 public enum Log {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var url: URL?
@@ -15,7 +15,7 @@ public enum Log {
     private static let redactRx = Rx(#"(https?://[^\s?]+)\?[^\s]*"#)
     static let maxSize = 2 * 1024 * 1024
 
-    /// 设置日志文件位置（应用启动时调用；未设置时不写）
+    /// Set the log file location (called at app launch; nothing is written until set)
     public static func configure(file: URL) {
         lock.lock()
         url = file
@@ -54,7 +54,7 @@ public enum Log {
         guard let handle = try? FileHandle(forUpdating: url) else { return }
         defer { try? handle.close() }
         if let size = try? handle.seekToEnd(), size > UInt64(maxSize) {
-            // 超长：只保留后一半
+            // Too long: keep only the latter half
             try? handle.seek(toOffset: size / 2)
             let tail = (try? handle.readToEnd()) ?? Data()
             try? handle.truncate(atOffset: 0)
@@ -64,7 +64,7 @@ public enum Log {
         try? handle.write(contentsOf: Data(line.utf8))
     }
 
-    /// 去掉 URL 查询串里的签名 / 令牌，避免日志泄露直链凭据
+    /// Strip signatures / tokens from URL query strings so logs don't leak direct-link credentials
     static func redact(_ message: String) -> String {
         redactRx.replacing(in: message, with: "$1?…")
     }

@@ -2,9 +2,9 @@
 import CloudnKit
 import Foundation
 
-/// 解析页最近结果的短时缓存（只在内存里）：从「最近」重新点开、返回后再解析同一链接时直接用上次的结果，不再等网络。
-/// 直链有有效期，只留 10 分钟；失败不缓存；登录 / 换账号后键变了会重新解析。
-/// 批量解析和下载失败后重新取链（DownloadStore）不走这里，总是重新解析
+/// Short-lived in-memory cache of recent results on the Resolve page: reopening from "Recent" or resolving the same link again after going back reuses the last result without waiting on the network.
+/// Direct links expire, so entries are kept only 10 minutes; failures aren't cached; signing in / switching accounts changes the key and triggers a fresh resolve.
+/// Batch resolving and re-fetching links after a failed download (DownloadStore) bypass this and always resolve again
 @MainActor
 final class ParseCache {
     static let shared = ParseCache()
@@ -13,7 +13,7 @@ final class ParseCache {
 
     private var entries: [String: (result: VideoParseResult, time: Date)] = [:]
 
-    /// 链接 + 该平台当前账号：登录、退出、切换账号后不会拿到旧账号的结果
+    /// Link + the platform's current account: signing in, out or switching accounts never returns the old account's result
     static func key(for link: DetectedVideoLink, accounts: AccountStore) -> String {
         let cookie = link.platform.accountKind.flatMap { accounts.accounts[$0]?.cookie } ?? ""
         return "\(link.url)|\(cookie.hashValue)"

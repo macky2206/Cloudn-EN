@@ -4,7 +4,7 @@ import ImageIO
 import SwiftUI
 import UIKit
 
-/// 带请求头的网络图片（各平台图床校验 Referer / UA，系统 AsyncImage 带不了头）
+/// Network image with request headers (image hosts check Referer / UA, and the system AsyncImage can't send headers)
 @MainActor
 final class ImageLoader {
     static let shared = ImageLoader()
@@ -19,7 +19,7 @@ final class ImageLoader {
         sessionProxy = proxy
         session = Self.makeSession(proxy: proxy, urlCache: urlCache)
         cache.countLimit = 300
-        // 按解码后的字节数计费，图集翻多了也不会把内存吃满
+        // Cost is the decoded byte size, so flipping through many gallery images won't exhaust memory
         cache.totalCostLimit = 120 << 20
     }
 
@@ -57,7 +57,7 @@ final class ImageLoader {
             var request = URLRequest(url: u)
             for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
             guard let (data, _) = try? await activeSession.data(for: request) else { return nil }
-            // 原图常有三四千像素（解码后四五十 MB），按最长边 1600 像素降采样解码，放在后台线程
+            // Originals are often 3–4K pixels (40–50 MB decoded), so decode downsampled to 1600 px on the longest side, on a background thread
             return await Task.detached(priority: .userInitiated, operation: { Self.downsample(data, maxPixel: 1600) }).value
         }
         if headers.isEmpty { inFlight[url] = task }
@@ -99,7 +99,7 @@ struct RemoteImage: View {
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
             } else {
-                // 加载中只是一块暖灰底，不放转圈（图集里几十个转圈很吵）；失败时给个图片图标
+                // While loading, just a warm gray block, no spinner (dozens of spinners in a gallery are noisy); an image icon on failure
                 Rectangle()
                     .fill(Color.fillMuted)
                     .overlay {
@@ -109,7 +109,7 @@ struct RemoteImage: View {
         }
         .task(id: url) {
             guard !url.isEmpty else { image = nil; failed = true; return }
-            // 换了地址（列表复用）：先清掉上一张的失败标记，加载中不显示「失败」图标
+            // Address changed (list reuse): clear the previous image's failure flag first so the "failed" icon doesn't show while loading
             failed = false
             image = ImageLoader.shared.cached(url)
             if image == nil {

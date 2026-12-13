@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// gzip 解压：剥掉 gzip 头尾后交给系统的原始 DEFLATE 解码（Apple 平台）；其它平台返回 nil
+/// gzip decompression: strip the gzip header/trailer and hand off to the system's raw DEFLATE decoder (Apple platforms); returns nil on other platforms
 enum Gzip {
     static func decompress(_ bytes: [UInt8]) -> [UInt8]? {
         guard bytes.count > 18, bytes[0] == 0x1f, bytes[1] == 0x8b, bytes[2] == 8 else { return nil }

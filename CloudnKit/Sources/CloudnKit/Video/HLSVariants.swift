@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 平台只给了一个 m3u8 主列表（含多个清晰度）时，拆成可挑选的清晰度组。
-/// 第一个仍是原主列表地址（下载时自动取最高码率，与以前一致），其余是各清晰度的子列表。
-/// 清晰度引用独立音轨（AUDIO 组）的不拆：单独的子列表没有声音
+/// When a platform only gives one m3u8 master playlist (with several qualities), split it into selectable quality groups.
+/// The first is still the original master playlist URL (downloads pick the highest bitrate automatically, as before); the rest are each quality's sub-playlist.
+/// Qualities that reference separate audio tracks (AUDIO groups) aren't split: the standalone sub-playlist would have no sound
 enum HLSVariants {
-    /// 一次解析里最多展开几个 m3u8，避免合集类结果发太多请求
+    /// Maximum number of m3u8s expanded per resolve, so collection-type results don't send too many requests
     static let maxExpanded = 4
     static let maxOptions = 6
 
@@ -28,11 +28,11 @@ enum HLSVariants {
         return medias.indices.flatMap { expanded[$0] ?? [medias[$0]] }
     }
 
-    /// 主列表 → 清晰度组；不是主列表、只有一个清晰度或带独立音轨时返回 nil
+    /// Master playlist → quality groups; nil if it isn't a master playlist, has only one quality, or has separate audio tracks
     static func options(for media: VideoMedia, playlist: M3U8, group: String) -> [VideoMedia]? {
         guard playlist.isMaster, playlist.variants.count > 1,
               playlist.variantAudioGroups.allSatisfy({ $0 == nil }) else { return nil }
-        // 每个清晰度只留码率最高的一条，按清晰度、码率从高到低
+        // Keep only the highest-bitrate entry per quality, sorted by quality then bitrate, highest first
         var best: [String: (height: Int, bandwidth: Int, url: String)] = [:]
         for (i, v) in playlist.variants.enumerated() {
             let height = i < playlist.variantHeights.count ? playlist.variantHeights[i] : 0

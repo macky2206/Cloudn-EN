@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// NSRegularExpression 的轻量封装：Linux 与 Apple 平台行为一致，便于逐条移植正则。
+/// Lightweight NSRegularExpression wrapper: behaves the same on Linux and Apple platforms, making it easy to port regexes one by one.
 public struct Rx: @unchecked Sendable {
     private let regex: NSRegularExpression
 
@@ -9,11 +9,11 @@ public struct Rx: @unchecked Sendable {
         var options: NSRegularExpression.Options = []
         if ignoreCase { options.insert(.caseInsensitive) }
         if dotAll { options.insert(.dotMatchesLineSeparators) }
-        // 模式均为代码内常量，写错应当在测试里直接暴露
+        // Patterns are all in-code constants; a mistake should surface directly in tests
         regex = try! NSRegularExpression(pattern: pattern, options: options)
     }
 
-    /// 第一处匹配：[0] 为整体，其后为各捕获组（未参与匹配的组为空串）
+    /// First match: [0] is the whole match, followed by each capture group (groups that didn't participate are empty strings)
     public func firstMatch(in text: String) -> [String]? {
         let ns = text as NSString
         guard let m = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
@@ -23,7 +23,7 @@ public struct Rx: @unchecked Sendable {
         }
     }
 
-    /// 第一处匹配的第 `group` 个捕获组
+    /// Capture group `group` of the first match
     public func first(in text: String, group: Int = 1) -> String? {
         guard let groups = firstMatch(in: text), groups.count > group else { return nil }
         return groups[group]
@@ -52,7 +52,7 @@ public struct Rx: @unchecked Sendable {
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// 去掉结尾处属于 `chars` 的字符（中文分享文案里链接后常跟标点）
+    /// Strip trailing characters in `chars` (links in Chinese share messages are often followed by punctuation)
     func trimmingTrailing(_ chars: String) -> String {
         var s = self
         while let last = s.last, chars.contains(last) { s.removeLast() }

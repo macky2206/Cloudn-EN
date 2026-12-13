@@ -4,8 +4,8 @@ import Foundation
 import CryptoKit
 #endif
 
-/// 可分段喂数据的摘要（大文件上传前要边读边算，不能整个读进内存）。
-/// Apple 平台走 CryptoKit；Linux（测试）用纯 Swift 实现，结果一致。
+/// Digest that can be fed data in pieces (large files must be hashed while reading before upload, not loaded into memory whole).
+/// Apple platforms use CryptoKit; Linux (tests) uses a pure-Swift implementation with identical results.
 public protocol StreamingHasher {
     init()
     mutating func update(_ data: Data)
@@ -71,7 +71,7 @@ public struct SHA256Hasher: StreamingHasher {
 public extension Crypto {
     static func sha256(_ data: Data) -> [UInt8] { SHA256Hasher.digest(data) }
 
-    /// HMAC（RFC 2104），H 为 64 字节分组的摘要
+    /// HMAC (RFC 2104), where H is a digest with 64-byte blocks
     static func hmac<H: StreamingHasher>(_ type: H.Type, key: [UInt8], message: Data) -> [UInt8] {
         var k = key.count > H.blockSize ? H.digest(Data(key)) : key
         k += [UInt8](repeating: 0, count: H.blockSize - k.count)
@@ -88,7 +88,7 @@ public extension Crypto {
     static func hmacSHA256(key: [UInt8], message: String) -> [UInt8] { hmac(SHA256Hasher.self, key: key, message: Data(message.utf8)) }
 }
 
-/// 纯 Swift 的分组摘要（MD5 / SHA-1 / SHA-256），每攒满 64 字节处理一组
+/// Pure-Swift block digest (MD5 / SHA-1 / SHA-256), processing a block each time 64 bytes accumulate
 struct BlockHashCore {
     enum Kind { case md5, sha1, sha256 }
     let kind: Kind
@@ -219,9 +219,9 @@ struct BlockHashCore {
     }
 }
 
-/// 逐块读文件（上传前算摘要、按分片读数据），不把整个文件放进内存
+/// Read a file chunk by chunk (hashing before upload, reading data per chunk) without loading the whole file into memory
 public enum FileChunks {
-    /// 从头到尾按 chunkSize 读一遍；回调参数为（偏移, 数据）。progress 为已读字节数
+    /// Read once from start to end in chunkSize pieces; callback args are (offset, data). progress is bytes read so far
     public static func scan(_ url: URL, chunkSize: Int = 4 << 20, progress: ((Int64) -> Void)? = nil,
                             _ body: (Int64, Data) throws -> Void) throws {
         let handle = try FileHandle(forReadingFrom: url)

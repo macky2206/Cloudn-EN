@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
-/// 空状态 / 出错状态卡片：线性图标 + 衬线标题 + 说明，可带一个下一步按钮
+/// Empty / error state card: outline icon + serif title + description, with an optional next-step button
 struct EmptyStateCard: View {
     let icon: Icon
     let title: String
@@ -32,7 +32,7 @@ struct EmptyStateCard: View {
         .card()
     }
 
-    /// 放进 List / Form 时去掉行底色与内边距
+    /// Remove row background and insets when placed in a List / Form
     func inList() -> some View {
         self
             .listRowBackground(Color.clear)
@@ -41,10 +41,10 @@ struct EmptyStateCard: View {
     }
 }
 
-/// 转圈：工具栏、行内与整页加载用。按时间算角度，不依赖 repeatForever，放在列表里也不会漂移
+/// Spinner for toolbars, inline and full-page loading. Angle is computed from time rather than repeatForever, so it doesn't drift inside lists
 struct Spinner: View {
     var size: CGFloat = 20
-    /// 用当前前景色（放在实心按钮里时）而不是强调色
+    /// Use the current foreground color (when inside a filled button) instead of the accent color
     var usesForeground = false
 
     var body: some View {
@@ -57,6 +57,6 @@ struct Spinner: View {
                 .rotationEffect(.degrees(t.truncatingRemainder(dividingBy: 0.9) / 0.9 * 360))
         }
         .frame(width: size, height: size)
-        .accessibilityLabel("加载中")
+        .accessibilityLabel("Loading")
     }
 }

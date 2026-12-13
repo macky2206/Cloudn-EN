@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 把链接、文字或 .torrent 文件拖进 App（iPad 分屏、台前调度，或从别的 App 拖过来）：交给解析页，和粘贴一样处理
+/// Drag links, text or .torrent files into the app (iPad Split View, Stage Manager, or from another app): handed to the Resolve page and treated like a paste
 struct LinkDropModifier: ViewModifier {
     @Environment(AppModel.self) private var app
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,7 +28,7 @@ struct LinkDropModifier: ViewModifier {
             .strokeBorder(.tint, style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
             .background(Color.paper.opacity(0.6), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             .overlay {
-                Label { Text("松开即可解析") } icon: { Image(icon: .link) }
+                Label { Text("Drop to Resolve") } icon: { Image(icon: .link) }
                     .font(.headline)
                     .foregroundStyle(Color.ink)
                     .padding(.horizontal, 20)
@@ -41,7 +41,7 @@ struct LinkDropModifier: ViewModifier {
             .accessibilityHidden(true)
     }
 
-    /// 有种子文件就只开第一个种子；否则把拖进来的链接和文字合在一起（多个链接会走批量解析）
+    /// If there are torrent files, open only the first; otherwise combine the dropped links and text (multiple links go through batch resolving)
     private func receive(_ providers: [NSItemProvider]) {
         Task { @MainActor in
             if let torrent = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.torrent.identifier) }) {
@@ -61,7 +61,7 @@ struct LinkDropModifier: ViewModifier {
         }
     }
 
-    /// 回调返回后系统就删掉临时文件，先拷一份出来
+    /// The system deletes the temp file once the callback returns, so copy it out first
     private static func copyTorrent(from provider: NSItemProvider) async -> URL? {
         await withCheckedContinuation { cont in
             _ = provider.loadFileRepresentation(forTypeIdentifier: UTType.torrent.identifier) { url, _ in
@@ -75,7 +75,7 @@ struct LinkDropModifier: ViewModifier {
         }
     }
 
-    /// 网址优先（从 Safari 拖出的链接同时带网址和文字）；本地文件地址不要
+    /// URLs take priority (links dragged from Safari carry both a URL and text); local file URLs are ignored
     private static func text(from provider: NSItemProvider) async -> String? {
         await withCheckedContinuation { cont in
             if provider.canLoadObject(ofClass: URL.self) {

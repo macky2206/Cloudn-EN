@@ -19,7 +19,7 @@ struct FileIcon: View {
             .accessibilityHidden(true)
     }
 
-    /// 视频 / 音频 / 图片用陶土浅底，其余暖灰底
+    /// Video / audio / images use a light terracotta background, everything else warm gray
     static func style(_ kind: FileNames.Kind) -> (icon: Icon, media: Bool) {
         switch kind {
         case .folder: return (.folder, false)

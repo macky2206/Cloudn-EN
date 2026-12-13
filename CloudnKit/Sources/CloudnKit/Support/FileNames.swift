@@ -4,10 +4,10 @@ import Foundation
 public enum FileNames {
     private static let sanitizeRx = Rx(#"[\\/:*?"<>|\x00-\x1f]"#)
 
-    /// 清洗文件名：替换路径/保留字符与控制字符，过长时保留扩展名截断
+    /// Sanitize file names: replace path / reserved and control characters, truncating while keeping the extension when too long
     public static func sanitize(_ name: String) -> String {
         var cleaned = sanitizeRx.replacing(in: name, with: "_").trimmed
-        // 以点开头会变成隐藏文件
+        // A leading dot would make it a hidden file
         while cleaned.hasPrefix(".") { cleaned.removeFirst() }
         if cleaned.count > 120 {
             let ext = (cleaned as NSString).pathExtension
@@ -21,13 +21,13 @@ public enum FileNames {
         return cleaned
     }
 
-    /// 标题 → 文件名主干（截断 80 字，为空用兜底）
+    /// Title → file name stem (truncated to 80 characters, fallback when empty)
     public static func base(_ title: String, fallback: String) -> String {
         let s = String(sanitize(title.replacingOccurrences(of: "\n", with: " ")).prefix(80)).trimmed
         return s.isEmpty ? fallback : s
     }
 
-    /// 相对路径清洗：拒绝绝对路径与 `..`，逐段清洗
+    /// Sanitize relative paths: reject absolute paths and `..`, sanitizing each component
     public static func sanitizeRelativePath(_ path: String) -> String? {
         let normalized = path.replacingOccurrences(of: "\\", with: "/")
         if normalized.hasPrefix("/") { return nil }
@@ -74,7 +74,7 @@ public enum ByteFormat {
 
     private static let displaySizeRx = Rx(#"([\d.]+)\s*([KMGT]?)"#, ignoreCase: true)
 
-    /// 「1.5 M」「320 K」「2.1G」这类展示大小 → 字节（蓝奏云列表用）
+    /// Display sizes like "1.5 M", "320 K", "2.1G" → bytes (used by Lanzou Cloud listings)
     public static func parseDisplay(_ text: String) -> Int64 {
         guard let m = displaySizeRx.firstMatch(in: text.trimmed),
               let value = Double(m[1]) else { return 0 }

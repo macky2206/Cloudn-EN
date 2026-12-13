@@ -1,19 +1,19 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 「网盘更新」：发布说明里附的网盘分享链接，自动找到里面的安装包（参考 YunX「网盘更新」）
+/// "Drive update": find the install package inside cloud-drive share links attached to release notes (based on YunX's "drive update")
 public enum UpdatePackage {
-    /// 发布说明里的所有网盘分享（按行识别，同一行的提取码跟着链接走）
+    /// All cloud-drive shares in the release notes (detected line by line; an access code on the same line goes with the link)
     public static func shares(in notes: String) -> [ParsedShare] {
         var seen = Set<String>()
         var out: [ParsedShare] = []
         for line in notes.split(whereSeparator: \.isNewline) {
-            // 一行里可能有多条链接：按 http 切开逐段识别（每段 = 链接 + 它后面的文字）
+            // A line may contain several links: split on http and detect each segment (segment = link + the text after it)
             let parts = String(line).components(separatedBy: "http")
             for i in parts.indices.dropFirst() {
                 guard let share = ShareLinkParser.parse("http" + parts[i]), share.platform.isResolvable,
                       seen.insert(share.url).inserted else { continue }
-                // 提取码也可能写在链接前面（「提取码：abcd 迅雷：https://…」）
+                // The access code may also come before the link ("Access code: abcd Xunlei: https://…")
                 let pwd = share.pwd ?? ShareLinkParser.textPassword(in: parts[i - 1])
                 out.append(ParsedShare(shareId: share.shareId, pwd: pwd, platform: share.platform, url: share.url))
             }
@@ -21,7 +21,7 @@ public enum UpdatePackage {
         return out
     }
 
-    /// 在分享里找安装包：逐层展开文件夹（最多 maxDepth 层、maxFolders 个），取体积最大的 .ipa
+    /// Find the install package in a share: expand folders level by level (at most maxDepth levels, maxFolders folders) and take the largest .ipa
     public static func findPackage(resolver: ShareResolver, session: ShareSession, extensions: [String] = ["ipa"],
                                    maxDepth: Int = 6, maxFolders: Int = 60) async throws -> ShareFile? {
         var queue: [(id: String, depth: Int)] = [(session.rootId, 0)]

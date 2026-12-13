@@ -1,8 +1,8 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
-/// 发布说明这类简单 Markdown：逐行认标题（# / ##）、列表（- / * / 1.）、引用（>），行内的粗体、代码、链接交给 AttributedString。
-/// 不做完整的 Markdown，只求更新说明看起来不是一堆符号
+/// Simple Markdown such as release notes: headings (# / ##), lists (- / * / 1.) and quotes (>) are recognized line by line; inline bold, code and links are left to AttributedString.
+/// Not full Markdown — just enough that release notes don't look like a pile of symbols
 struct MarkdownText: View {
     let source: String
 
@@ -58,7 +58,7 @@ struct MarkdownText: View {
         return Text(text)
     }
 
-    /// 按行切成块：连续的普通行合成一段，空行分段
+    /// Split into blocks by line: consecutive plain lines form a paragraph, blank lines separate paragraphs
     static func blocks(_ source: String) -> [Block] {
         var blocks: [Block] = []
         var paragraph: [String] = []

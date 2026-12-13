@@ -10,7 +10,7 @@ struct Bookmark: Codable, Identifiable, Hashable {
     var createdAt = Date()
 }
 
-/// 收藏的链接与最近解析记录（JSON 文件）
+/// Bookmarked links and recent resolve history (JSON file)
 @MainActor
 @Observable
 final class BookmarkStore {
@@ -58,7 +58,7 @@ final class BookmarkStore {
         save()
     }
 
-    /// 最近解析：同一链接只保留最新一条，最多 30 条
+    /// Recent resolves: only the newest entry per link is kept, up to 30
     func record(title: String, text: String, source: String) {
         history.removeAll { $0.text == text }
         history.insert(Bookmark(title: title, text: text, source: source), at: 0)

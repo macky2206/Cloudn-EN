@@ -1,18 +1,18 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import SwiftUI
 
-/// 主题色：预设色块 + 系统取色器（色相 / 饱和度 / 明度任选）
+/// Accent color: preset swatches + the system color picker (any hue / saturation / brightness)
 struct AccentPicker: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("主题色")
+            Text("Accent Color")
             HStack(spacing: 0) {
                 ForEach(AppSettings.accentPresets, id: \.hex) { preset in
                     let selected = app.settings.accentHex == preset.hex
                     Button { app.settings.accentHex = preset.hex } label: {
-                        // 色块画实际生效的颜色（浅色下对比度不够的已自动压暗）
+                        // Swatches show the color actually applied (those with too little contrast in light mode are darkened automatically)
                         Circle()
                             .fill(Color(uiColor: AppSettings.accentUIColor(hex: preset.hex) ?? UIColor(named: "AccentColor") ?? .systemOrange))
                             .frame(width: 28, height: 28)
@@ -26,7 +26,7 @@ struct AccentPicker: View {
                     .accessibilityLabel(preset.name)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
-                ColorPicker("自定义", selection: Binding(
+                ColorPicker("Custom", selection: Binding(
                     get: { app.settings.accentColor },
                     set: { app.settings.accentHex = $0.hexString }
                 ), supportsOpacity: false)

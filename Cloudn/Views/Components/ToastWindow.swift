@@ -2,7 +2,7 @@
 import SwiftUI
 import UIKit
 
-/// Toast 放在单独一层窗口里，弹出的 sheet 也盖不住它。这层窗口不接收触摸，下面的界面照常可点
+/// Toasts live in a separate window layer so presented sheets can't cover them. This window ignores touches, so the UI underneath stays tappable
 @MainActor
 final class ToastWindowPresenter {
     static let shared = ToastWindowPresenter()
@@ -33,7 +33,7 @@ private struct ToastHost: View {
     }
 }
 
-/// 拿到所在窗口的 scene，用来挂 Toast 窗口
+/// Gets the containing window's scene, used to attach the toast window
 struct WindowSceneReader: UIViewRepresentable {
     let onScene: (UIWindowScene) -> Void
 
@@ -55,7 +55,7 @@ struct WindowSceneReader: UIViewRepresentable {
     }
 }
 
-/// 把主题色设到所在窗口的 tintColor：系统弹窗（alert、确认框）的按钮只认窗口的 tintColor，不跟 SwiftUI 的 .tint
+/// Sets the accent color as the containing window's tintColor: system alert / confirmation buttons only follow the window's tintColor, not SwiftUI's .tint
 struct WindowTint: UIViewRepresentable {
     let color: UIColor
 

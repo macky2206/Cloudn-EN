@@ -2,7 +2,7 @@ import XCTest
 @testable import CloudnKit
 
 final class ZhihuBiliWeiboTests: XCTestCase {
-    // MARK: 知乎 x-zse-96（期望值由 ParseHub 的 Python 参考实现以固定 IV 算出）
+    // MARK: Zhihu x-zse-96 (expected values computed with a fixed IV by ParseHub's Python reference implementation)
 
     func testZhihuSignPath() {
         XCTAssertEqual(ZhihuParser.signPath(url: "https://www.zhihu.com/api/v4/answers/123456789", query: [("include", "data[*].content")]),
@@ -63,11 +63,11 @@ final class ZhihuBiliWeiboTests: XCTestCase {
         let link = DetectedVideoLink(platform: .zhihu, kind: "answer", id: "1", url: "https://www.zhihu.com/answer/1")
         do {
             _ = try await ZhihuParser().parse(link, cookie: "z_c0=abc")
-            XCTFail("应当要求登录")
+            XCTFail("should require sign-in")
         } catch let e as VideoParseError {
-            XCTAssertEqual(e.detail, "知乎需要登录：请先到「我的」页登录知乎")
+            XCTAssertEqual(e.detail, "Zhihu requires login: sign in to Zhihu on the \"Me\" tab first")
         } catch {
-            XCTFail("错误类型不对：\(error)")
+            XCTFail("wrong error type: \(error)")
         }
     }
 
@@ -120,7 +120,7 @@ final class ZhihuBiliWeiboTests: XCTestCase {
         XCTAssertEqual(ZhihuParser.mapError(status: 403, code: 10003, message: "").kind, .blocked)
     }
 
-    // MARK: B 站动态
+    // MARK: Bilibili dynamics
 
     func testBiliDynamicOpus() {
         let item = JSON(text: """
@@ -156,7 +156,7 @@ final class ZhihuBiliWeiboTests: XCTestCase {
         XCTAssertEqual(BilibiliParser.dynamicError(code: 4101152, message: "").kind, .notFound)
     }
 
-    /// opus 详情（专栏迁移后的长图文）：段落按序拼成全文，图片全部保留、去重、去缩略后缀、转 https
+    /// opus detail (long image-text posts after the article migration): paragraphs joined in order into the full text, all images kept, deduplicated, thumbnail suffixes removed, converted to https
     func testBiliOpusDetailFullArticle() {
         let item = JSON(text: """
         {"basic":{"title":"basic 标题","rid_str":"27380000"},"id_str":"857123456789012345",
@@ -188,7 +188,7 @@ final class ZhihuBiliWeiboTests: XCTestCase {
         XCTAssertEqual(a.pics.map(\.url), ["https://i0.hdslb.com/bfs/article/a.jpg", "https://i0.hdslb.com/bfs/article/b.png"])
         XCTAssertFalse(a.text.hasSuffix("…"))
 
-        // 动态摘要（截断 + 1 张图）与完整内容合并：完整的覆盖摘要
+        // Dynamic summary (truncated + 1 image) merged with the full content: the full content overrides the summary
         let summary = BiliOpusArticle(title: "", author: "UP", face: "", timestamp: 1, text: "第一段…",
                                       pics: [BiliDynamicPic(url: "https://i0.hdslb.com/bfs/article/a.jpg", liveURL: "")])
         let merged = BilibiliParser.merge(summary: summary, full: a)
@@ -196,7 +196,7 @@ final class ZhihuBiliWeiboTests: XCTestCase {
         XCTAssertEqual(merged.pics.count, 2)
         XCTAssertEqual(BilibiliParser.merge(summary: summary, full: nil), summary)
 
-        // 图文动态的顶部图集 + 正文
+        // Top image set + body of an image-text dynamic
         let album = JSON(text: """
         {"modules":[{"module_type":"MODULE_TYPE_TOP","module_top":{"display":{"album":{"pics":[{"url":"http://i0.hdslb.com/bfs/new_dyn/x.jpg","live_url":"https://upos/l.mp4"}]}}}},
                     {"module_type":"MODULE_TYPE_CONTENT","module_content":{"paragraphs":[{"para_type":1,"text":{"nodes":[{"word":{"words":"长文字"}}]}}]}}]}
@@ -207,7 +207,7 @@ final class ZhihuBiliWeiboTests: XCTestCase {
     }
 
     func testBiliCVArticleView() {
-        // 旧版 HTML 正文
+        // Old HTML body
         let html = JSON(text: #"""
         {"title":"专栏","author":{"name":"作者","face":"https://f"},"publish_time":1698300000,
          "content":"<p>第一段&amp;</p><figure><img data-src=\"//i0.hdslb.com/bfs/article/a.jpg@progressive.webp\" src=\"\"/></figure><p>第二段<br/>换行</p><img src=\"//i0.hdslb.com/bfs/emote/e.png\"/><p>&nbsp;</p><figure><img data-src=\"//i0.hdslb.com/bfs/article/b.jpg\"/></figure>",
@@ -219,7 +219,7 @@ final class ZhihuBiliWeiboTests: XCTestCase {
         XCTAssertEqual(a.text, "第一段&\n第二段\n换行")
         XCTAssertEqual(a.pics.map(\.url), ["https://i0.hdslb.com/bfs/article/a.jpg", "https://i0.hdslb.com/bfs/article/b.jpg"])
 
-        // 新版：opus.content.paragraphs
+        // New: opus.content.paragraphs
         let opus = JSON(text: #"""
         {"title":"新","content":"","opus":{"content":{"paragraphs":[{"para_type":1,"text":{"nodes":[{"word":{"words":"段落"}}]}},
           {"para_type":2,"pic":{"pics":[{"url":"https://i0.hdslb.com/bfs/new_dyn/p.jpg"}]}}]}}}
@@ -254,7 +254,7 @@ final class ZhihuBiliWeiboTests: XCTestCase {
         XCTAssertEqual(BilibiliParser.dynamicText(oldArticle), "D")
     }
 
-    // MARK: 微博
+    // MARK: Weibo
 
     func testWeiboMobileLivephotoAndGif() {
         let data = JSON(text: """
@@ -273,7 +273,7 @@ final class ZhihuBiliWeiboTests: XCTestCase {
     func testWeiboMobileVideoUnchanged() {
         let data = JSON(text: #"{"page_info":{"urls":{"mp4_720p_mp4":"http://f.video.weibocdn.com/720.mp4","mp4_hd_mp4":"https://hd.mp4"}}}"#)!
         let refs = WeiboParser.mobileMedias(data)
-        // 默认档不变（720P），其余清晰度挂在 variants 上
+        // The default tier is unchanged (720P); other qualities hang off variants
         XCTAssertEqual(refs, [WeiboMediaRef(url: "http://f.video.weibocdn.com/720.mp4", kind: .video, ext: "mp4", quality: "720P",
                                             variants: [DomesticVariant(url: "https://hd.mp4", label: "高清")])])
         let medias = WeiboParser.medias(refs, base: "v", headers: [:])

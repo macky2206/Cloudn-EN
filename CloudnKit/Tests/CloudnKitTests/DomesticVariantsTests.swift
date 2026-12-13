@@ -2,17 +2,17 @@
 import XCTest
 @testable import CloudnKit
 
-/// 国内平台的多清晰度（同一视频的各档合成一个清晰度组）：公共换算 + 各解析器的纯逻辑（离线，内联小样本）
+/// Multiple qualities on Chinese platforms (tiers of one video merged into a quality group): shared conversions + each parser's pure logic (offline, small inline samples)
 final class DomesticVariantsTests: XCTestCase {
     private func json(_ text: String) -> JSON {
         guard let j = JSON(text: text) else {
-            XCTFail("fixture 不是合法 JSON")
+            XCTFail("fixture isn't valid JSON")
             return JSON(nil)
         }
         return j
     }
 
-    // MARK: 公共换算
+    // MARK: Shared conversions
 
     func testVariantLabels() {
         XCTAssertEqual(DomesticVariant.label(width: 1920, height: 1080), "1080P")
@@ -45,14 +45,14 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(medias.map(\.size), [300, -1, -1, -1])
         XCTAssertEqual(medias[0].headers, ["A": "1"])
 
-        // 只剩一档：不设清晰度组，文件名不加后缀
+        // Only one tier left: no quality group, no suffix on the file name
         let single = DomesticVariant.medias([DomesticVariant(url: "https://v/a", label: ""),
                                              DomesticVariant(url: "https://v/a", label: "dup")], base: "s", headers: [:])
         XCTAssertEqual(single.count, 1)
         XCTAssertEqual(single[0].fileName, "s.mp4")
         XCTAssertEqual(single[0].variantGroup, "")
 
-        // 最多 6 档；单独的请求头覆盖调用方的；默认下载每组只取第一档
+        // At most 6 tiers; per-tier headers override the caller's; the default download takes only the first tier of each group
         let many = (1...9).map { DomesticVariant(url: "https://v/\($0)", label: "\($0)P", headers: $0 == 2 ? ["B": "2"] : nil) }
         let capped = DomesticVariant.medias(many, base: "m", ext: "mov", group: "g", headers: ["A": "1"])
         XCTAssertEqual(capped.count, DomesticVariant.maxCount)
@@ -62,7 +62,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(result.defaultDownloads.map(\.url), ["https://v/1"])
     }
 
-    // MARK: 快手
+    // MARK: Kuaishou
 
     func testKuaishouManifestVariants() {
         let photo = json(#"""
@@ -76,7 +76,7 @@ final class DomesticVariantsTests: XCTestCase {
         """#)
         let main = "https://v2.kwaicdn.com/upic/a_1080.mp4?tag=1"
         let variants = KuaishouParser.videoVariants(photo, main: main)
-        // 默认档仍是 mainMvUrls；manifest 里同一文件（换了域名 / 参数）不重复列
+        // The default tier is still mainMvUrls; the same file in the manifest (different host / params) isn't listed twice
         XCTAssertEqual(variants.map(\.url), [main, "https://v1.kwaicdn.com/upic/a_720.mp4",
                                              "https://v1.kwaicdn.com/upic/a_720_hevc.mp4", "https://v1.kwaicdn.com/upic/a_540.mp4"])
         XCTAssertEqual(variants.map(\.label), ["1080P", "720P", "720P · H.265", "540P"])
@@ -86,20 +86,20 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(medias[0].size, 5000)
         XCTAssertEqual(medias[2].size, -1)
 
-        // 没有 manifest：和以前一样只有一条，无标签
+        // No manifest: just one entry as before, no label
         let plain = KuaishouParser.videoVariants(json(#"{"mainMvUrls":[{"url":"https://v/a.mp4"}]}"#), main: "https://v/a.mp4")
         XCTAssertEqual(plain, [DomesticVariant(url: "https://v/a.mp4", label: "")])
 
-        // manifest 偶尔是 JSON 字符串；对不上默认地址时默认档标「默认」
+        // The manifest is sometimes a JSON string; when it doesn't match the default URL the default tier is labeled "Default"
         let stringy = json(#"""
         {"manifest":"{\"adaptationSet\":[{\"representation\":[{\"url\":\"https://v/b_720.mp4\",\"width\":720,\"height\":1280}]}]}"}
         """#)
         let mixed = KuaishouParser.videoVariants(stringy, main: "https://v/a.mp4")
         XCTAssertEqual(mixed.map(\.url), ["https://v/a.mp4", "https://v/b_720.mp4"])
-        XCTAssertEqual(mixed.map(\.label), ["默认", "720P"])
+        XCTAssertEqual(mixed.map(\.label), ["Default", "720P"])
     }
 
-    // MARK: 微博
+    // MARK: Weibo
 
     func testWeiboMobileQualities() {
         let data = json(#"""
@@ -112,8 +112,8 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(refs[0].quality, "1080P")
         XCTAssertEqual(refs[0].variants.map(\.url), ["https://f/720.mp4", "https://f/hd.mp4"])
         let medias = WeiboParser.medias(refs, base: "v", headers: [:])
-        XCTAssertEqual(medias.map(\.fileName), ["v.mp4", "v_720P.mp4", "v_高清.mp4"])
-        XCTAssertEqual(medias.map(\.quality), ["1080P", "720P", "高清"])
+        XCTAssertEqual(medias.map(\.fileName), ["v.mp4", "v_720P.mp4", "v_HD.mp4"])
+        XCTAssertEqual(medias.map(\.quality), ["1080P", "720P", "HD"])
         XCTAssertEqual(Set(medias.map(\.variantGroup)), ["video1"])
     }
 
@@ -134,12 +134,12 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(medias.map(\.fileName), ["w.mp4", "w_1080P_H.265.mp4", "w_720P.mp4"])
         XCTAssertEqual(medias.map(\.size), [300, 200, 100])
 
-        // 没有 playback_list：mp4_* 各档
+        // No playback_list: the mp4_* tiers
         let legacy = json(#"{"media_info":{"mp4_720p_mp4":"https://f/720.mp4","mp4_hd_url":"https://f/hd.mp4","mp4_sd_url":"https://f/sd.mp4"}}"#)
         let ref = WeiboParser.pageVideoRef(legacy)
         XCTAssertEqual(ref?.url, "https://f/720.mp4")
         XCTAssertEqual(ref?.quality, "720P")
-        XCTAssertEqual(ref?.variants.map(\.label), ["高清", "标清"])
+        XCTAssertEqual(ref?.variants.map(\.label), ["HD", "SD"])
     }
 
     func testWeiboFidVariants() {
@@ -170,7 +170,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertTrue(medias.allSatisfy(\.isHLS))
     }
 
-    // MARK: 西瓜视频
+    // MARK: Xigua Video
 
     func testIxiguaVariants() {
         let resource = json(#"""
@@ -191,12 +191,12 @@ final class DomesticVariantsTests: XCTestCase {
                                              "https://v3-xg.ixigua.com/prog720_hevc.mp4", "https://v3-xg.ixigua.com/prog480.mp4"])
         XCTAssertEqual(variants.map(\.label), ["1080P", "720P", "720P · H.265", "480P"])
         XCTAssertEqual(variants.map(\.audioURL), ["https://v3-xg.ixigua.com/audio_hi.m4a", "", "", ""])
-        // DASH 分轨的体积只算视频，不报
+        // Sizes of DASH separate tracks only count video, so they aren't reported
         XCTAssertEqual(variants.map(\.size), [-1, 200, 150, 100])
         XCTAssertTrue(IxiguaParser.variants(json("{}")).isEmpty)
     }
 
-    // MARK: 今日头条
+    // MARK: Toutiao
 
     func testToutiaoPlayVariants() {
         let list = json(#"""
@@ -213,7 +213,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertTrue(ToutiaoParser.playVariants([]).isEmpty)
     }
 
-    // MARK: 小红书
+    // MARK: Xiaohongshu
 
     func testXiaohongshuVariants() {
         let note = json(#"""
@@ -234,7 +234,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(XiaohongshuParser.videoVariants(only264), [DomesticVariant(url: "https://x/a.mp4", label: "H.264")])
     }
 
-    // MARK: 知乎
+    // MARK: Zhihu
 
     func testZhihuPlaylistVariants() {
         let pin = json(#"""
@@ -254,10 +254,10 @@ final class DomesticVariantsTests: XCTestCase {
         let noSize = json(#"{"playlist":{"sd":{"url":"//a/sd.mp4"},"hd":{"url":"//a/hd.mp4"}}}"#)
         let named = ZhihuParser.playlistVariants(noSize)
         XCTAssertEqual(named.map(\.url), ["https://a/hd.mp4", "https://a/sd.mp4"])
-        XCTAssertEqual(named.map(\.label), ["高清", "标清"])
+        XCTAssertEqual(named.map(\.label), ["HD", "SD"])
     }
 
-    // MARK: 好看视频
+    // MARK: Haokan Video
 
     func testHaokanVariants() {
         let meta = json(#"""
@@ -273,7 +273,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(HaokanParser.variants(json(#"{"playurl":"https://x/p.mp4"}"#)).map(\.url), ["https://x/p.mp4"])
     }
 
-    // MARK: 虎牙
+    // MARK: Huya
 
     func testHuyaVariants() {
         let list = json(#"""
@@ -293,7 +293,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertTrue(HuyaParser.variants([]).isEmpty)
     }
 
-    // MARK: 梨视频
+    // MARK: Pear Video
 
     func testLishipinPageVariants() {
         let html = #"""
@@ -302,7 +302,7 @@ final class DomesticVariantsTests: XCTestCase {
         """#
         let variants = LishipinParser.pageVariants(html)
         XCTAssertEqual(variants.map(\.url), ["https://video.pearvideo.com/hd.mp4", "https://video.pearvideo.com/sd.mp4"])
-        XCTAssertEqual(variants.map(\.label), ["高清", "标清"])
+        XCTAssertEqual(variants.map(\.label), ["HD", "SD"])
         XCTAssertEqual(LishipinParser.pageVideoURL(html), "https://video.pearvideo.com/hd.mp4")
 
         let single = LishipinParser.pageVariants(#"<script>var hdUrl="https://video.pearvideo.com/hd.mp4";</script>"#)
@@ -310,7 +310,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertTrue(LishipinParser.pageVariants("<html></html>").isEmpty)
     }
 
-    // MARK: 新片场
+    // MARK: Xinpianchang
 
     func testXinpianchangVariants() {
         let resource = json(#"""
@@ -328,7 +328,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(hlsOnly.first?.isHLS, true)
     }
 
-    // MARK: 公众号
+    // MARK: WeChat articles
 
     func testWeixinVideoVariants() {
         let data = json(#"""
@@ -346,7 +346,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(WeixinParser.videos(data, html: ""), ["https://mpvideo.qpic.cn/v1.f10003.mp4?dis_k=b", "https://mpvideo.qpic.cn/v2.f10002.mp4"])
     }
 
-    // MARK: 视频号
+    // MARK: WeChat Channels
 
     func testWxChannelsVariants() {
         let both = json(#"{"videoUrl":"https://v/plain","h264VideoInfo":{"videoUrl":"https://v/264"},"h265VideoInfo":{"videoUrl":"https://v/265","fileSize":80}}"#)
@@ -356,7 +356,7 @@ final class DomesticVariantsTests: XCTestCase {
         XCTAssertEqual(variants.map(\.size), [-1, 80])
 
         let plain = json(#"{"videoUrl":"https://v/plain","h265VideoInfo":{"videoUrl":"https://v/265"}}"#)
-        XCTAssertEqual(WxChannelsParser.videoVariants(plain).map(\.label), ["默认", "H.265"])
+        XCTAssertEqual(WxChannelsParser.videoVariants(plain).map(\.label), ["Default", "H.265"])
         let onlyH265 = json(#"{"h265VideoInfo":{"videoUrl":"https://v/265"}}"#)
         XCTAssertEqual(WxChannelsParser.videoVariants(onlyH265), [DomesticVariant(url: "https://v/265", label: "H.265")])
     }

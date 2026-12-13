@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**297 / 302 files done · 8366 / 8744 source lines (95.7%)**
+**300 / 302 files done · 8527 / 8744 source lines (97.5%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -228,9 +228,9 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Tests/CloudnKitTests/CollectionsSubtitlesTests.swift` | 27 | 14 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/CredentialRenewalTests.swift` | 19 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/CryptoTests.swift` | 2 | 0 | ✅ done |
-| `CloudnKit/Tests/CloudnKitTests/DomesticBatch2Tests.swift` | 58 | 58 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/DomesticBatch2Tests.swift` | 58 | 38 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DomesticParserTests.swift` | 40 | 22 | ✅ done |
-| `CloudnKit/Tests/CloudnKitTests/DomesticVariantsTests.swift` | 50 | 50 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/DomesticVariantsTests.swift` | 50 | 21 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DouyinRaceTests.swift` | 6 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DownloadEngineTests.swift` | 6 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DownloadImportTests.swift` | 7 | 4 | ✅ done |
@@ -284,7 +284,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Tests/CloudnKitTests/XiaohongshuTests.swift` | 9 | 7 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/XunleiKoulingTests.swift` | 9 | 7 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/YouTubeTests.swift` | 20 | 0 | ✅ done |
-| `CloudnKit/Tests/CloudnKitTests/ZhihuBiliWeiboTests.swift` | 53 | 53 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/ZhihuBiliWeiboTests.swift` | 53 | 41 | ✅ done |
 | `CloudnKit/Tests/Server/test_server.py` | 5 | 4 | ✅ done |
 | `CloudnShare/ShareViewController.swift` | 33 | 0 | ✅ done |
 | `CloudnWidget/CloudnWidgetBundle.swift` | 32 | 0 | ✅ done |

@@ -2,17 +2,17 @@
 import XCTest
 @testable import CloudnKit
 
-/// 国内短视频平台第二批（西瓜/好看/微视/全民K歌/火山/梨视频/绿洲/美拍/皮皮搞笑/新片场/虎牙/央视网）的纯逻辑测试（离线，内联小样本）
+/// Pure logic tests for the second batch of Chinese short-video platforms (Xigua / Haokan / Weishi / WeSing / Huoshan / Pear Video / Oasis / Meipai / Pipigaoxiao / Xinpianchang / Huya / CCTV) (offline, small inline samples)
 final class DomesticBatch2Tests: XCTestCase {
     private func json(_ text: String) -> JSON {
         guard let j = JSON(text: text) else {
-            XCTFail("fixture 不是合法 JSON")
+            XCTFail("fixture isn't valid JSON")
             return JSON(nil)
         }
         return j
     }
 
-    // MARK: 西瓜视频
+    // MARK: Xigua Video
 
     func testIxiguaIDRegex() {
         XCTAssertEqual(IxiguaParser.idRx.first(in: "https://www.ixigua.com/6996881461559165471?logTag=x"), "6996881461559165471")
@@ -47,10 +47,10 @@ final class DomesticBatch2Tests: XCTestCase {
           }, "extra": undefined}
         }}}}}</script></html>
         """##
-        guard let video = IxiguaParser.packerVideo(fromHTML: html) else { return XCTFail("没抠到 packerData.video") }
+        guard let video = IxiguaParser.packerVideo(fromHTML: html) else { return XCTFail("didn't extract packerData.video") }
         XCTAssertEqual(video["title"].string, "盲目涉水风险大")
         XCTAssertEqual(video["user_info"]["name"].string, "懂车帝原创")
-        guard let best = IxiguaParser.bestMedia(video["videoResource"]) else { return XCTFail("没有可用档位") }
+        guard let best = IxiguaParser.bestMedia(video["videoResource"]) else { return XCTFail("no usable tier") }
         XCTAssertEqual(best.url, "https://v3-xg.ixigua.com/dash1080.mp4")
         XCTAssertEqual(best.audioURL, "https://v3-xg.ixigua.com/audio_hi.m4a")
         XCTAssertEqual(best.quality, "1080p")
@@ -74,12 +74,12 @@ final class DomesticBatch2Tests: XCTestCase {
         "author":{"nickname":"作者","avatar_thumb":{"url_list":["https://p/a.jpg"]}},
         "video":{"play_addr":{"url_list":["https://aweme.snssdk.com/aweme/v1/playwm/?video_id=v0200"]},"cover":{"url_list":["https://p/c.jpg"]}}}]}}}}</script>
         """#
-        guard let item = IxiguaParser.routerItem(fromHTML: html) else { return XCTFail("没抠到 item") }
+        guard let item = IxiguaParser.routerItem(fromHTML: html) else { return XCTFail("didn't extract item") }
         XCTAssertEqual(item["desc"].string, "标题")
         XCTAssertEqual(IxiguaParser.routerPlayURL(item), "https://aweme.snssdk.com/aweme/v1/play/?video_id=v0200")
     }
 
-    // MARK: 好看视频
+    // MARK: Haokan Video
 
     func testHaokanBestPlay() {
         let meta = json(#"""
@@ -96,7 +96,7 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertNil(HaokanParser.bestPlay(json("{}")))
     }
 
-    // MARK: 微视
+    // MARK: Weishi
 
     func testWeishiFeed() throws {
         let ok = json(#"{"ret":0,"data":{"feeds":[{"video_url":"https://v.weishi.qq.com/a.mp4","feed_desc_withat":"desc"}]}}"#)
@@ -106,14 +106,14 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertThrowsError(try WeishiParser.feed(json(#"{"ret":0,"data":{"feeds":[]}}"#)))
     }
 
-    // MARK: 全民K歌
+    // MARK: WeSing
 
     func testKgeDetailAndMedia() {
         let html = #"""
         <script>window.__DATA__ = {"detail":{"content":"唱着玩; 别笑","song_name":"晴天","nick":"歌手","avatar":"https://a/x.jpg",
         "cover":"https://c/y.jpg","playurl":"https://ws.stream.kg.qq.com/szkge/abc.m4a?fname=1","playurl_video":""}}; window.x = 1;</script>
         """#
-        guard let detail = KgeParser.detail(fromHTML: html) else { return XCTFail("没抠到 detail") }
+        guard let detail = KgeParser.detail(fromHTML: html) else { return XCTFail("didn't extract detail") }
         XCTAssertEqual(detail["content"].string, "唱着玩; 别笑")
         XCTAssertEqual(KgeParser.title(detail), "晴天")
         let audio = KgeParser.media(detail, headers: [:], fallbackName: "kge")
@@ -131,7 +131,7 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertNil(KgeParser.detail(fromHTML: "<html></html>"))
     }
 
-    // MARK: 抖音火山版
+    // MARK: Douyin Huoshan
 
     func testHuoshanItemInfo() {
         XCTAssertEqual(HuoshanParser.itemRx.first(in: "https://share.huoshan.com/pages/item/index.html?item_id=6856280234519399694&tag=0"),
@@ -144,7 +144,7 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertNil(HuoshanParser.itemInfo(json(#"{"data":{}}"#)))
     }
 
-    // MARK: 梨视频
+    // MARK: Pear Video
 
     func testLishipinStatusURL() {
         let payload = json(#"""
@@ -167,7 +167,7 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertNil(LishipinParser.pageVideoURL("<html></html>"))
     }
 
-    // MARK: 绿洲
+    // MARK: Oasis
 
     func testLvzhouPage() {
         let html = #"""
@@ -187,10 +187,10 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertEqual(page.images, ["https://wx3.sinaimg.cn/large/pic1.jpg", "https://wx3.sinaimg.cn/large/pic2.jpg"])
     }
 
-    // MARK: 美拍
+    // MARK: Meipai
 
     func testMeipaiDecode() {
-        // 由 parse-video 算法的 Python 移植反向构造：n = 0x0caa = 3242 → pre [3,2]、tail [4,2]
+        // Built in reverse from a Python port of parse-video's algorithm: n = 0x0caa = 3242 → pre [3,2], tail [4,2]
         let encoded = "aac0Ly9~!tdnZpZGVvMTAubWVpdHVkYXRhLmNvbS81ZjFhMmIzYzRkNWU2Lm1w#$NA=="
         XCTAssertEqual(MeipaiParser.decodeVideo(encoded), "https://mvvideo10.meitudata.com/5f1a2b3c4d5e6.mp4")
         XCTAssertEqual(MeipaiParser.decodeVideo("//mvvideo10.meitudata.com/a.mp4"), "https://mvvideo10.meitudata.com/a.mp4")
@@ -213,7 +213,7 @@ final class DomesticBatch2Tests: XCTestCase {
                        "https://live.meipai.com/r.m3u8")
     }
 
-    // MARK: 皮皮搞笑
+    // MARK: Pipigaoxiao
 
     func testPipigaoxiaoMediaItems() throws {
         let payload = json(#"""
@@ -230,7 +230,7 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertThrowsError(try PipigaoxiaoParser.post(json(#"{"ret":-1,"msg":"帖子不存在"}"#)))
     }
 
-    // MARK: 新片场
+    // MARK: Xinpianchang
 
     func testXinpianchangDetailAndResource() {
         let html = #"""
@@ -238,7 +238,7 @@ final class DomesticBatch2Tests: XCTestCase {
         "author":{"userinfo":{"username":"正时文创"}},"video":{"vid":"8Ok3Ab","appKey":"61a2f329348b3bf77",
         "content":{"progressive":[{"url":"https://qiniu-xpc0.xpccdn.com/inline.mp4","height":540}]}}}}}}</script>
         """#
-        guard let detail = XinpianchangParser.detail(fromHTML: html) else { return XCTFail("没抠到 detail") }
+        guard let detail = XinpianchangParser.detail(fromHTML: html) else { return XCTFail("didn't extract detail") }
         XCTAssertEqual(detail["title"].string, "冰墩墩下班了")
         XCTAssertEqual(detail["video"]["vid"].string, "8Ok3Ab")
         XCTAssertEqual(XinpianchangParser.bestResource(detail["video"]["content"])?.url, "https://qiniu-xpc0.xpccdn.com/inline.mp4")
@@ -256,7 +256,7 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertEqual(hlsOnly?.isHLS, true)
     }
 
-    // MARK: 虎牙
+    // MARK: Huya
 
     func testHuyaBestDefinition() {
         let list = json(#"""
@@ -274,7 +274,7 @@ final class DomesticBatch2Tests: XCTestCase {
         XCTAssertNil(HuyaParser.bestDefinition([]))
     }
 
-    // MARK: 央视网
+    // MARK: CCTV
 
     func testCctvGuid() {
         XCTAssertEqual(CctvParser.guid(fromHTML: #"<script>var guid = "68c27e1af8cc47f79000ca944432b0e6";</script>"#),

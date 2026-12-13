@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 import WebKit
 
-/// 网页登录：独立的非持久化 WKWebView 会话，登录完成后读取该平台域下的 Cookie，校验后存入钥匙串
+/// Web login: a separate non-persistent WKWebView session; after login, read the cookies under the platform's domains, validate and save to the keychain
 struct WebLoginView: View {
     let kind: AccountKind
     @Environment(AppModel.self) private var app
@@ -24,7 +24,7 @@ struct WebLoginView: View {
                         if store.loadError == nil && !store.committed {
                             VStack(spacing: 10) {
                                 Spinner()
-                                Text("正在打开 \(kind.loginURL.host ?? "登录页")…").font(.footnote).foregroundStyle(Color.ink3)
+                                Text("Opening \(kind.loginURL.host ?? "the login page")…").font(.footnote).foregroundStyle(Color.ink3)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(Color.surface)
@@ -33,19 +33,19 @@ struct WebLoginView: View {
                         if store.blank && store.loadError == nil {
                             VStack(spacing: 12) {
                                 IconView(.warning, size: 28).foregroundStyle(Color.clayInk)
-                                Text("登录页没有显示内容").font(.headline).foregroundStyle(Color.ink)
+                                Text("The Login Page Shows Nothing").font(.headline).foregroundStyle(Color.ink)
                                 Text(store.blankHint).font(.footnote).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
-                                Button("重试") { store.reload(kind.loginURL) }
+                                Button("Retry") { store.reload(kind.loginURL) }
                                     .buttonStyle(PillButtonStyle(kind: .primary, height: 42))
                                 if !store.desktop && store.lastStatus != 429 && store.lastStatus != 403 {
-                                    Button("改用电脑版页面") { store.switchToDesktop(kind.loginURL) }
+                                    Button("Use Desktop Page") { store.switchToDesktop(kind.loginURL) }
                                         .buttonStyle(PillButtonStyle(kind: .secondary, height: 42))
                                 }
-                                Button("复制排查信息") {
+                                Button("Copy Diagnostic Info") {
                                     Task {
                                         let info = await store.diagnostics()
                                         Clipboard.copy(info)
-                                        app.show("已复制排查信息，可以粘贴发给开发者")
+                                        app.show("Diagnostic info copied; you can paste it to the developer")
                                     }
                                 }
                                 .font(.footnote.weight(.medium))
@@ -57,9 +57,9 @@ struct WebLoginView: View {
                         if let error = store.loadError {
                             VStack(spacing: 12) {
                                 IconView(.warning, size: 28).foregroundStyle(Color.clayInk)
-                                Text("登录页打开失败").font(.headline).foregroundStyle(Color.ink)
+                                Text("Failed to Open the Login Page").font(.headline).foregroundStyle(Color.ink)
                                 Text(error).font(.footnote).foregroundStyle(Color.ink2).multilineTextAlignment(.center)
-                                Button("重试") { store.reload(kind.loginURL) }
+                                Button("Retry") { store.reload(kind.loginURL) }
                                     .buttonStyle(PillButtonStyle(kind: .primary, height: 42))
                             }
                             .padding(24)
@@ -81,34 +81,34 @@ struct WebLoginView: View {
                     .background(Color.surface)
                 }
             }
-            .navigationTitle("登录\(kind.displayName)")
+            .navigationTitle("Sign In to \(kind.displayName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if verifying { Spinner() } else {
-                        Button("完成") { Task { await finish(manual: true) } }
+                        Button("Done") { Task { await finish(manual: true) } }
                     }
                 }
             }
         }
         .task(id: store.attempt) {
-            // 连接被静默丢弃时网页既不报错也不显示：20 秒还没收到页面就当超时
+            // When connections are silently dropped the page neither errors nor shows: treat it as a timeout if no page arrives in 20 seconds
             try? await Task.sleep(nanoseconds: 20_000_000_000)
             if !store.committed && store.loadError == nil { store.timedOut(kind.loginURL) }
         }
         .task {
             hint = switch kind {
-            case .quark: "可用手机号验证码登录；若只显示二维码，可在页面中切换登录方式"
-            case .xunlei, .pan123: "登录后会自动识别；未识别时点「完成」"
-            case .aliyun: "切换到短信验证码或账号密码登录（二维码需另一台设备扫），登录后自动识别"
-            case .douyin: "点右上角「登录」，用手机号验证码登录，登录后自动识别"
-            case .pixiv: "请用 pixiv 账号密码登录；Google / Apple 账号登录在内嵌网页中无法使用"
-            case .tiktok: "选择「使用手机号 / 邮箱 / 用户名登录」；Google / Apple 账号登录在内嵌网页中无法使用"
-            case .twitter, .instagram, .threads, .reddit, .facebook: "请用账号密码登录；Google / Apple 账号登录在内嵌网页中无法使用"
+            case .quark: "You can sign in with a phone verification code; if only a QR code shows, switch the sign-in method on the page"
+            case .xunlei, .pan123: "Detected automatically after signing in; if not, tap \"Done\""
+            case .aliyun: "Switch to SMS code or password sign-in (the QR code needs another device to scan); detected automatically after signing in"
+            case .douyin: "Tap \"登录\" (Log in) at the top right and sign in with a phone verification code; detected automatically after signing in"
+            case .pixiv: "Sign in with your pixiv account and password; Google / Apple sign-in doesn't work in an embedded web page"
+            case .tiktok: "Choose \"Use phone / email / username\"; Google / Apple sign-in doesn't work in an embedded web page"
+            case .twitter, .instagram, .threads, .reddit, .facebook: "Sign in with your account and password; Google / Apple sign-in doesn't work in an embedded web page"
             default: nil
             }
-            // 轮询登录态：关键凭据出现即自动校验保存；同一份凭据校验失败过就不再重复请求
+            // Poll login state: validate and save automatically once key credentials appear; don't re-request for credentials that already failed validation
             var tried = ""
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -128,19 +128,19 @@ struct WebLoginView: View {
         let credential = await store.credential(for: kind)
         guard kind.looksLoggedIn(credential) else {
             if manual {
-                let msg = "还没有检测到登录状态，请先在页面中完成登录"
+                let msg = "No login detected yet; finish signing in on the page first"
                 hint = msg
                 app.show(msg, error: true)
             }
             return false
         }
         if let name = await app.accounts.login(kind, cookie: credential, webLogin: true) {
-            app.show("已登录：\(name)")
+            app.show("Signed in: \(name)")
             dismiss()
             return true
         }
         if manual {
-            let msg = "登录状态校验失败，请确认已在页面中完成登录后再点「完成」"
+            let msg = "Login validation failed; make sure you finished signing in on the page, then tap \"Done\""
             hint = msg
             app.show(msg, error: true)
         }
@@ -152,21 +152,21 @@ struct WebLoginView: View {
 @Observable
 final class WebLoginStore {
     var progress: Double = 0
-    /// 页面加载失败的说明（内嵌网页加载失败时只会是一片空白，得自己显示出来）
+    /// Explanation of a page load failure (a failed embedded web page is just blank, so we have to show it ourselves)
     var loadError: String?
-    /// 已收到页面（开始渲染）；之前显示「正在打开」
+    /// A page has been received (rendering started); before that "Opening" is shown
     var committed = false
-    /// 每次重试加一，用来重新计时
+    /// Incremented on each retry, to restart the timer
     var attempt = 0
-    /// 页面打开了却一片空白（脚本 / 资源没加载出来）
+    /// The page opened but is blank (scripts / resources didn't load)
     var blank = false
     var blankHint = ""
-    /// 已改用电脑版页面（桌面 UA）
+    /// Switched to the desktop page (desktop UA)
     var desktop = false
-    /// 最近一次主页面的 HTTP 状态码与站点（空白时据此说明原因）
+    /// HTTP status code and site of the latest main page (used to explain blank pages)
     @ObservationIgnored var lastStatus = 0
     @ObservationIgnored var lastHost = ""
-    /// 海外平台：连不上时提示开 VPN / 代理；国内网站只提示检查网络
+    /// Overseas platforms: suggest a VPN / proxy when unreachable; Chinese sites only suggest checking the network
     @ObservationIgnored var overseas = false
     @ObservationIgnored var blankCheck: Task<Void, Never>?
     @ObservationIgnored let dataStore: WKWebsiteDataStore = {
@@ -176,15 +176,15 @@ final class WebLoginStore {
     }()
     @ObservationIgnored weak var webView: WKWebView?
 
-    /// 页面空白时改用电脑版页面：有的站点手机版脚本在内嵌网页里跑不起来
+    /// Switch to the desktop page when blank: some sites' mobile scripts can't run in an embedded web page
     func switchToDesktop(_ url: URL) {
         desktop = true
         webView?.customUserAgent = VideoHTTP.uaChrome
-        Log.info("网页登录：改用电脑版页面")
+        Log.info("Web login: switched to the desktop page")
         reload(url)
     }
 
-    /// 页面加载后隔几秒看有没有内容：空白就记下加载失败的资源，并给出提示
+    /// A few seconds after the page loads, check whether it has content: if blank, record failed resources and show a hint
     func scheduleBlankCheck() {
         blankCheck?.cancel()
         blankCheck = Task { [weak self] in
@@ -198,30 +198,30 @@ final class WebLoginStore {
             let text = Int(parts.first ?? "") ?? 0
             let controls = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
             let errors = parts.count > 2 ? parts[2] : ""
-            // 有内容了（单页应用晚渲染出来）：收起之前的空白提示
+            // Content appeared (late single-page app rendering): dismiss the earlier blank hint
             guard text < 5 && controls == 0 else { self.blank = false; return }
-            Log.error("网页登录：页面空白 \(webView.url?.host ?? "")（加载失败的资源：\(errors.isEmpty ? "无记录" : errors)）")
+            Log.error("Web login: blank page \(webView.url?.host ?? "") (failed resources: \(errors.isEmpty ? "none recorded" : errors))")
             let site = self.lastHost.replacingOccurrences(of: "www.", with: "")
             if self.lastStatus == 429 || self.lastStatus == 403 {
-                // Instagram 等对它认为可疑的 IP（机房、VPN 出口）直接回 429 / 403 和空页面：换网络环境才行，换页面版本没用
-                self.blankHint = "\(site) 拒绝了访问（HTTP \(self.lastStatus)）。通常是当前网络的出口 IP（VPN / 机房节点）被限制，与 App 无关。\n\n"
-                    + "请换个节点（最好是住宅 IP）或换个网络后重试，也可以稍后再试。"
+                // Instagram and others return 429 / 403 with an empty page to IPs they consider suspicious (data centers, VPN exits): only a different network helps, not a different page version
+                self.blankHint = "\(site) refused access (HTTP \(self.lastStatus)). Usually the current network's exit IP (VPN / data center node) is restricted; it's unrelated to the app.\n\n"
+                    + "Switch to another node (preferably a residential IP) or another network and retry, or try again later."
                 self.blank = true
                 return
             }
             self.blankHint = self.overseas
-                ? "页面资源没有加载出来，常见于 VPN 没代理它的资源域名（如 cdninstagram.com、fbcdn.net）。\n\n可把 VPN 切到全局模式后重试，或改用电脑版页面。"
-                : "页面打开了，但内容没有加载出来，可以重试或改用电脑版页面。"
+                ? "The page's resources didn't load, often because the VPN doesn't proxy its resource domains (like cdninstagram.com, fbcdn.net).\n\nSwitch the VPN to global mode and retry, or use the desktop page."
+                : "The page opened but its content didn't load; retry or use the desktop page."
             self.blank = true
         }
     }
 
-    /// 排查信息（页面结构摘要、出错的脚本 / 资源、UA），同时写进诊断日志
+    /// Diagnostic info (page structure summary, failing scripts / resources, UA), also written to the diagnostic log
     func diagnostics() async -> String {
-        guard let webView else { return "没有网页" }
-        let value = (try? await webView.evaluateJavaScript(LoginWebView.diagnosticsScript) as? String) ?? "读取失败"
-        let text = "Cloudn 网页登录排查\n系统 iOS \(UIDevice.current.systemVersion) · 电脑版页面 \(desktop ? "是" : "否")\n\(value)"
-        Log.info("网页登录：排查信息 \(value)")
+        guard let webView else { return "No web page" }
+        let value = (try? await webView.evaluateJavaScript(LoginWebView.diagnosticsScript) as? String) ?? "Read failed"
+        let text = "Cloudn web login diagnostics\niOS \(UIDevice.current.systemVersion) · desktop page \(desktop ? "yes" : "no")\n\(value)"
+        Log.info("Web login: diagnostic info \(value)")
         return text
     }
 
@@ -231,33 +231,33 @@ final class WebLoginStore {
         lastStatus = 0
         committed = false
         attempt += 1
-        Log.info("网页登录：重试打开 \(url.absoluteString)")
+        Log.info("Web login: retrying \(url.absoluteString)")
         webView?.load(URLRequest(url: url))
     }
 
     func timedOut(_ url: URL) {
-        Log.error("网页登录：打开 \(url.host ?? "") 超时（20 秒没有收到页面）")
+        Log.error("Web login: opening \(url.host ?? "") timed out (no page received in 20 seconds)")
         webView?.stopLoading()
         loadError = overseas
-            ? "连接 \(url.host ?? "登录页") 超时。\n\n海外平台需开启 VPN，或在「设置 › 网络代理」中填写代理"
-            : "网络连接超时，请检查网络后重试"
+            ? "Connecting to \(url.host ?? "the login page") timed out.\n\nOverseas platforms need a VPN, or a proxy entered in \"Settings › Network Proxy\""
+            : "The network connection timed out; check your network and retry"
     }
 
     func failed(_ error: Error) {
         let e = error as NSError
-        // 主动取消、被新的跳转打断都不算失败
+        // Deliberate cancellation and interruption by a new navigation don't count as failures
         if e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled { return }
         if e.domain == "WebKitErrorDomain" && e.code == 102 { return }
-        Log.error("网页登录：页面加载失败 \(e.domain) \(e.code) \(e.localizedDescription)")
+        Log.error("Web login: page failed to load \(e.domain) \(e.code) \(e.localizedDescription)")
         var message = e.localizedDescription
         if e.domain == NSURLErrorDomain, [NSURLErrorTimedOut, NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost,
                                           NSURLErrorCannotFindHost, NSURLErrorSecureConnectionFailed].contains(e.code), overseas {
-            message += "\n\n海外平台需开启 VPN，或在「设置 › 网络代理」中填写代理"
+            message += "\n\nOverseas platforms need a VPN, or a proxy entered in \"Settings › Network Proxy\""
         }
         loadError = message
     }
 
-    /// 按平台的读取方式取当前登录凭据（未登录时为空串或不完整的值）
+    /// Read the current login credentials the platform's way (empty or incomplete when not signed in)
     func credential(for kind: AccountKind) async -> String {
         switch kind.capture {
         case .cookies(let domains):
@@ -268,7 +268,7 @@ final class WebLoginStore {
         }
     }
 
-    /// 拼出这些域（含子域）下的全部 Cookie；同名 Cookie 以靠前的域为准
+    /// Join all cookies under these domains (including subdomains); for same-named cookies, the earlier domain wins
     func cookies(domains: [String]) async -> String {
         let all = await dataStore.httpCookieStore.allCookies()
         var seen = Set<String>()
@@ -283,7 +283,7 @@ final class WebLoginStore {
         if let webView, let host = webView.url?.host?.lowercased(),
            domains.contains(where: { host == $0 || host.hasSuffix("." + $0) }),
            let raw = try? await webView.evaluateJavaScript("document.cookie") as? String, !raw.isEmpty {
-            // 刚通过 JS / XHR 登录完成时 WKHTTPCookieStore 可能尚未同步，补充当前页面 document.cookie
+            // Right after a JS / XHR login WKHTTPCookieStore may not have synced yet, so add the current page's document.cookie
             for item in raw.split(separator: ";") {
                 let parts = item.split(separator: "=", maxSplits: 1)
                 guard parts.count == 2 else { continue }
@@ -307,11 +307,11 @@ struct LoginWebView: UIViewRepresentable {
         config.websiteDataStore = store.dataStore
         let mobileSafari = kind.loginUserAgent == VideoHTTP.uaIPhone
         if mobileSafari {
-            // 用 WebKit 自带的 UA（系统版本与内核一致）再补上 Safari 标识：
-            // 写死的旧版本号与真实内核对不上时，部分站点（如 Instagram）会给出空白页
+            // Use WebKit's own UA (system version matching the engine), then add the Safari identifier:
+            // when a hard-coded old version doesn't match the real engine, some sites (like Instagram) serve a blank page
             config.applicationNameForUserAgent = "Version/\(Self.safariVersion) Mobile/15E148 Safari/604.1"
         }
-        // 记下加载失败的脚本 / 图片等资源，页面空白时写进诊断日志
+        // Record failed scripts / images and other resources, written to the diagnostic log when the page is blank
         config.userContentController.addUserScript(WKUserScript(source: Self.resourceErrorScript, injectionTime: .atDocumentStart,
                                                                 forMainFrameOnly: true))
         if let script = kind.loginPageScript {
@@ -353,7 +353,7 @@ struct LoginWebView: UIViewRepresentable {
         return ce.apply(console,arguments);};}catch(x){}})()
     """
 
-    /// 页面空白时收集的排查信息：地址、标题、加载状态、页面结构摘要、出错的资源 / 脚本、UA
+    /// Diagnostic info collected when the page is blank: URL, title, load state, page structure summary, failing resources / scripts, UA
     static let diagnosticsScript = """
     (function(){var b=document.body;var h=b?b.innerHTML:'';
       return JSON.stringify({url:location.href,title:document.title,ready:document.readyState,
@@ -362,7 +362,7 @@ struct LoginWebView: UIViewRepresentable {
         sw:('serviceWorker' in navigator),errors:window.__cloudnErrors||[],ua:navigator.userAgent});})()
     """
 
-    /// 强制按桌面宽度渲染
+    /// Force rendering at desktop width
     static func viewportScript(width: Int) -> String {
         """
         (function(){try{
@@ -373,7 +373,7 @@ struct LoginWebView: UIViewRepresentable {
         """
     }
 
-    /// 桌面页面缩放到一屏宽：视口宽度取页面实际内容宽度（至少 1024），打开滚动；单页应用晚渲染，隔一会儿再量两次
+    /// Scale the desktop page to one screen width: the viewport width is the page's actual content width (at least 1024), scrolling on; single-page apps render late, so measure twice more after a while
     static let fitToWidthScript = """
     (function(){function fit(){try{
       var d=document.documentElement,b=document.body;
@@ -389,7 +389,7 @@ struct LoginWebView: UIViewRepresentable {
     fit();setTimeout(fit,800);setTimeout(fit,2500);})()
     """
 
-    /// 固定较窄的桌面视口、隐藏宣传图、放宽 OAuth iframe（参考 YunX 的 DESKTOP_RENDER_FIX_JS）
+    /// Fix a narrower desktop viewport, hide promo images, loosen OAuth iframes (based on YunX's DESKTOP_RENDER_FIX_JS)
     static let xunleiRenderFix = """
     (function(){try{
       var m=document.querySelector('meta[name="viewport"]');
@@ -406,7 +406,7 @@ struct LoginWebView: UIViewRepresentable {
     }catch(e){}})()
     """
 
-    /// 「18.5」这样的系统主次版本号，对应同版本的 Safari
+    /// System major.minor version like "18.5", matching the Safari of the same version
     static var safariVersion: String {
         UIDevice.current.systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
     }
@@ -418,14 +418,14 @@ struct LoginWebView: UIViewRepresentable {
         weak var store: WebLoginStore?
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            Log.info("网页登录：开始打开 \(webView.url?.absoluteString ?? "")")
+            Log.info("Web login: started opening \(webView.url?.absoluteString ?? "")")
             Task { @MainActor in store?.loadError = nil }
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                      decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
             if navigationResponse.isForMainFrame, let http = navigationResponse.response as? HTTPURLResponse {
-                Log.info("网页登录：HTTP \(http.statusCode) \(http.url?.absoluteString ?? "")")
+                Log.info("Web login: HTTP \(http.statusCode) \(http.url?.absoluteString ?? "")")
                 let status = http.statusCode
                 let host = http.url?.host ?? ""
                 Task { @MainActor in
@@ -437,7 +437,7 @@ struct LoginWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-            // 资源被墙时连接挂着不断，didFinish 可能迟迟不来：从开始渲染起也计时检查空白
+            // When resources are blocked the connection hangs without breaking and didFinish may take forever: also time the blank check from when rendering starts
             Task { @MainActor in
                 store?.committed = true
                 store?.scheduleBlankCheck()
@@ -449,16 +449,16 @@ struct LoginWebView: UIViewRepresentable {
                 store?.committed = true
                 store?.scheduleBlankCheck()
             }
-            // 页面加载完却没有内容（脚本出错、被拦截）：记下来便于排查
-            let probe = "(document.body ? document.body.innerText.length + ' 字 / ' + document.body.children.length + ' 个元素' : '没有 body') + ' · ' + navigator.userAgent"
+            // The page finished loading but has no content (script error, blocked): record it for troubleshooting
+            let probe = "(document.body ? document.body.innerText.length + ' chars / ' + document.body.children.length + ' elements' : 'no body') + ' · ' + navigator.userAgent"
             webView.evaluateJavaScript(probe) { value, _ in
-                Log.info("网页登录：加载完成 \(webView.url?.host ?? "") 内容 \((value as? String) ?? "?")")
+                Log.info("Web login: finished loading \(webView.url?.host ?? "") content \((value as? String) ?? "?")")
             }
         }
 
-        /// 网页进程被系统回收：会白屏，自动重新加载
+        /// The web process was reclaimed by the system: it would go white, so reload automatically
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            Log.error("网页登录：网页进程意外退出，重新加载")
+            Log.error("Web login: web process exited unexpectedly; reloading")
             webView.reload()
         }
 

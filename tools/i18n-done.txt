@@ -32,6 +32,7 @@ Cloudn/Views/Accounts/OAuthLoginView.swift
 Cloudn/Views/Accounts/PasswordLoginView.swift
 Cloudn/Views/Accounts/PlatformLayoutView.swift
 Cloudn/Views/Accounts/WebDAVLoginView.swift
+Cloudn/Views/Accounts/WebLoginView.swift
 Cloudn/Views/Components/DocumentPicker.swift
 Cloudn/Views/Components/DownloadStateControl.swift
 Cloudn/Views/Components/FileIcon.swift
@@ -47,6 +48,7 @@ Cloudn/Views/Components/Toast.swift
 Cloudn/Views/Components/ToastWindow.swift
 Cloudn/Views/Downloads/DownloadDebugView.swift
 Cloudn/Views/Drive/DriveShareSheet.swift
+Cloudn/Views/Drive/MyDriveView.swift
 Cloudn/Views/Drive/OfflineDownloadViews.swift
 Cloudn/Views/GitHub/GitHubViews.swift
 Cloudn/Views/Resolve/BatchView.swift
@@ -79,6 +81,7 @@ CloudnKit/Sources/CloudnKit/Share/ILanzou.swift
 CloudnKit/Sources/CloudnKit/Share/OneDrive.swift
 CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift
 CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
+CloudnKit/Sources/CloudnKit/Share/Pan123.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift
 CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift
 CloudnKit/Sources/CloudnKit/Share/QuarkKouling.swift
@@ -179,6 +182,7 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/ZuiyouParser.swift
 CloudnKit/Sources/CloudnKit/Video/SubtitleConverter.swift
 CloudnKit/Sources/CloudnKit/Video/VideoHTTP.swift
 CloudnKit/Sources/CloudnKit/Video/VideoLinkParser.swift
+CloudnKit/Sources/CloudnKit/Video/VideoModels.swift
 CloudnKit/Sources/CloudnKit/Video/VideoParseService.swift
 CloudnKit/Tests/Server/test_server.py
 CloudnShare/ShareViewController.swift

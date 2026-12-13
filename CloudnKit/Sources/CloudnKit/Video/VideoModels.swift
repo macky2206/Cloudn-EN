@@ -13,37 +13,37 @@ public enum VideoPlatform: String, Codable, CaseIterable, Sendable, Identifiable
 
     public var displayName: String {
         switch self {
-        case .douyin: return "抖音"
-        case .xiaohongshu: return "小红书"
+        case .douyin: return "Douyin"
+        case .xiaohongshu: return "Xiaohongshu"
         case .pixiv: return "Pixiv"
-        case .kuaishou: return "快手"
-        case .weibo: return "微博"
+        case .kuaishou: return "Kuaishou"
+        case .weibo: return "Weibo"
         case .acfun: return "AcFun"
-        case .bilibili: return "哔哩哔哩"
-        case .toutiao: return "今日头条"
-        case .tieba: return "百度贴吧"
-        case .weixin: return "微信公众号"
-        case .douban: return "豆瓣"
-        case .coolapk: return "酷安"
-        case .pipix: return "皮皮虾"
-        case .zuiyou: return "最右"
-        case .zhihu: return "知乎"
-        case .twitter: return "X（Twitter）"
+        case .bilibili: return "Bilibili"
+        case .toutiao: return "Toutiao"
+        case .tieba: return "Baidu Tieba"
+        case .weixin: return "WeChat Official Accounts"
+        case .douban: return "Douban"
+        case .coolapk: return "Coolapk"
+        case .pipix: return "Pipixia"
+        case .zuiyou: return "Zuiyou"
+        case .zhihu: return "Zhihu"
+        case .twitter: return "X (Twitter)"
         case .tiktok: return "TikTok"
         case .instagram: return "Instagram"
         case .threads: return "Threads"
-        case .ixigua: return "西瓜视频"
-        case .haokan: return "好看视频"
-        case .weishi: return "微视"
-        case .kge: return "全民K歌"
-        case .huoshan: return "抖音火山版"
-        case .lishipin: return "梨视频"
-        case .lvzhou: return "绿洲"
-        case .meipai: return "美拍"
-        case .pipigaoxiao: return "皮皮搞笑"
-        case .xinpianchang: return "新片场"
-        case .huya: return "虎牙"
-        case .cctv: return "央视网"
+        case .ixigua: return "Xigua Video"
+        case .haokan: return "Haokan Video"
+        case .weishi: return "Weishi"
+        case .kge: return "WeSing"
+        case .huoshan: return "Douyin Huoshan"
+        case .lishipin: return "Pear Video"
+        case .lvzhou: return "Oasis"
+        case .meipai: return "Meipai"
+        case .pipigaoxiao: return "Pipi Gaoxiao"
+        case .xinpianchang: return "Xinpianchang"
+        case .huya: return "Huya"
+        case .cctv: return "CCTV"
         case .reddit: return "Reddit"
         case .pinterest: return "Pinterest"
         case .tumblr: return "Tumblr"
@@ -58,12 +58,12 @@ public enum VideoPlatform: String, Codable, CaseIterable, Sendable, Identifiable
         case .bangumi: return "Bangumi"
         case .youtube: return "YouTube"
         case .facebook: return "Facebook"
-        case .xiaoheihe: return "小黑盒"
-        case .wxchannels: return "微信视频号"
+        case .xiaoheihe: return "Xiaoheihe"
+        case .wxchannels: return "WeChat Channels"
         }
     }
 
-    /// 登录后能力更强的平台对应的账号类型
+    /// Account type for platforms that do more when signed in
     public var accountKind: AccountKind? {
         switch self {
         case .douyin: return .douyin
@@ -85,22 +85,22 @@ public enum VideoPlatform: String, Codable, CaseIterable, Sendable, Identifiable
 
 public enum MediaKind: String, Codable, Sendable { case video, image, audio }
 
-/// 一条可下载的媒体，自带直链真正需要的请求头
+/// A downloadable media item, carrying the request headers its direct link really needs
 public struct VideoMedia: Hashable, Identifiable, Sendable {
     public let id: UUID
     public let url: String
     public let kind: MediaKind
     public let fileName: String
     public let size: Int64
-    /// m3u8 流：下载走 HLS 分片合并
+    /// m3u8 stream: downloaded via HLS segment merging
     public let isHLS: Bool
     public let headers: [String: String]
-    /// 清晰度/规格，仅展示
+    /// Quality/spec, display only
     public let quality: String
-    /// 分轨音频（B 站 DASH）；非空时下载完需与视频合轨
+    /// Separate audio track (Bilibili DASH); when non-empty, it must be muxed with the video after download
     public let audioURL: String
-    /// 同一个视频的不同清晰度共用一个组名（空串表示独立媒体）。组内排在最前的是默认选择（最高画质），
-    /// 界面上合成一行供挑选，「全部下载」每组只下选中的那一个；各清晰度的文件名必须不同
+    /// Different qualities of the same video share a group name (empty string means a standalone media item). The first in a group is the default (highest quality);
+    /// the UI merges them into one row to choose from, "Download All" only downloads the selected one per group; each quality's file name must differ
     public let variantGroup: String
 
     public init(url: String, kind: MediaKind, fileName: String, size: Int64 = -1, isHLS: Bool = false,
@@ -123,13 +123,13 @@ public struct VideoMedia: Hashable, Identifiable, Sendable {
     }
 }
 
-/// 合集 / 播放列表 / 多 P 里的一条：只记作品链接，下载时再逐条解析
+/// One item in a collection / playlist / multi-part video: only the post link is recorded, parsed item by item when downloading
 public struct VideoEntry: Hashable, Sendable, Identifiable {
     public let id: UUID
     public let title: String
-    /// 能被 VideoLinkParser 识别的作品链接
+    /// Post link recognizable by VideoLinkParser
     public let url: String
-    /// 秒；未知为 nil
+    /// Seconds; nil if unknown
     public let duration: Double?
     public let cover: String
 
@@ -142,19 +142,19 @@ public struct VideoEntry: Hashable, Sendable, Identifiable {
     }
 }
 
-/// 字幕轨：下载时取回并统一转成 SRT（见 SubtitleConverter）
+/// Subtitle track: fetched when downloading and converted to SRT (see SubtitleConverter)
 public struct SubtitleTrack: Hashable, Sendable, Identifiable {
     public enum Format: String, Sendable { case srt, vtt, biliJSON, youtubeJSON3 }
 
     public let id: UUID
-    /// 显示名，如「中文（自动生成）」
+    /// Display name, e.g. "Chinese (auto-generated)"
     public let name: String
-    /// 语言代码，用在文件名里，如 zh-Hans
+    /// Language code, used in the file name, e.g. zh-Hans
     public let language: String
     public let url: String
     public let format: Format
     public let headers: [String: String]
-    /// 机器自动生成的字幕
+    /// Machine auto-generated subtitles
     public let automatic: Bool
 
     public init(name: String, language: String, url: String, format: Format, headers: [String: String] = [:], automatic: Bool = false) {
@@ -168,7 +168,7 @@ public struct SubtitleTrack: Hashable, Sendable, Identifiable {
     }
 }
 
-/// 一次解析的结果：一个作品（视频 / 图集）
+/// The result of one parse: one post (video / gallery)
 public struct VideoParseResult: Sendable, Identifiable {
     public let id = UUID()
     public let platform: VideoPlatform
@@ -180,15 +180,15 @@ public struct VideoParseResult: Sendable, Identifiable {
     public let timestamp: Int64
     public let url: String
     public let medias: [VideoMedia]
-    /// 给用户的附加提示（如部分图片只能拿到带水印的平台图）；空串表示没有
+    /// Extra note for the user (e.g. some images are only available as watermarked platform images); empty string means none
     public let notice: String
-    /// 合集 / 播放列表 / 多 P：各条作品（非空时界面按合集展示，可多选批量下载）
+    /// Collection / playlist / multi-part: the individual posts (when non-empty, the UI shows a collection with multi-select batch download)
     public let entries: [VideoEntry]
-    /// 可下载的字幕
+    /// Downloadable subtitles
     public let subtitles: [SubtitleTrack]
-    /// 作者在平台上的账号（如抖音号）；拿不到为空
+    /// The author's account on the platform (e.g. Douyin ID); empty if unavailable
     public let authorID: String
-    /// 媒体文件名用的主干（文件名都以它开头）；按「作者_账号_发布时间」重命名时据此替换，为空表示不支持重命名
+    /// Stem used for media file names (all file names start with it); replaced when renaming to "author_account_publish time"; empty means renaming isn't supported
     public let fileBase: String
 
     public init(platform: VideoPlatform, title: String, author: String = "", avatar: String = "", cover: String = "",
@@ -210,7 +210,7 @@ public struct VideoParseResult: Sendable, Identifiable {
         self.subtitles = subtitles
     }
 
-    /// 「全部下载」的默认对象：每个清晰度组只取第一个（最高画质），其余媒体（独立视频、图片）全取
+    /// Default target of "Download All": only the first (highest quality) of each quality group, plus all other media (standalone videos, images)
     public var defaultDownloads: [VideoMedia] {
         var seen = Set<String>()
         return medias.filter { media in
@@ -222,12 +222,12 @@ public struct VideoParseResult: Sendable, Identifiable {
     public var videoCount: Int { medias.filter { $0.kind == .video }.count }
     public var imageCount: Int { medias.filter { $0.kind == .image }.count }
 
-    /// 实况照片：图片 id → 配对的视频（与图片同名加 `_live` 后缀，如 `作品_1.jpg` + `作品_1_live.mp4`）。
-    /// 配上对的视频在界面上挂在图片上，不再单独列为视频
+    /// Live photos: image id → paired video (same name as the image plus a `_live` suffix, e.g. `post_1.jpg` + `post_1_live.mp4`).
+    /// Paired videos hang on their image in the UI and aren't listed as separate videos
     public var livePairs: [UUID: VideoMedia] { Self.livePairs(medias) }
 
-    /// 按「作者_账号_发布时间」改写文件名（只替换开头的 fileBase，清晰度 / 序号 / _live 后缀保留）；
-    /// 缺作者或发布时间、或文件名不以 fileBase 开头时原样返回
+    /// Rewrite file names as "author_account_publish time" (only the leading fileBase is replaced; quality / index / _live suffixes are kept);
+    /// returned as-is when the author or publish time is missing, or the file name doesn't start with fileBase
     public func authorStyledName(_ fileName: String) -> String {
         guard !fileBase.isEmpty, fileName.hasPrefix(fileBase), !author.isEmpty, timestamp > 0 else { return fileName }
         let formatter = DateFormatter()
@@ -266,7 +266,7 @@ public enum VideoParseErrorKind: Sendable { case blocked, notFound, network, uns
 public struct VideoParseError: Error, LocalizedError, Sendable {
     public let kind: VideoParseErrorKind
     public let detail: String
-    /// 建议改用网页嗅探打开的地址（如短链展开后的终址）；nil 表示用原链接
+    /// URL suggested for opening in web sniffing (e.g. the final URL after short-link expansion); nil means use the original link
     public let sniffURL: String?
 
     public init(_ kind: VideoParseErrorKind, _ detail: String, sniffURL: String? = nil) {
@@ -275,18 +275,18 @@ public struct VideoParseError: Error, LocalizedError, Sendable {
         self.sniffURL = sniffURL
     }
 
-    /// 面向用户的一句话（细节留在 detail）
+    /// One line for the user (details stay in detail)
     public var errorDescription: String? {
         switch kind {
-        case .blocked: return "平台风控拦截了本次请求，请稍后重试"
-        case .notFound: return "内容不存在、已删除或不可见"
-        case .network: return "网络请求失败，请检查网络后重试"
-        case .unsupported, .unknown: return detail.isEmpty ? "解析失败，请稍后重试" : detail
+        case .blocked: return "The platform's risk control blocked this request; try again later"
+        case .notFound: return "The content doesn't exist, was deleted or isn't visible"
+        case .network: return "Network request failed; check your network and retry"
+        case .unsupported, .unknown: return detail.isEmpty ? "Parse failed; try again later" : detail
         }
     }
 }
 
-/// 识别结果：平台 + 资源类型 + id；短链 id 为空，需先展开
+/// Detection result: platform + resource type + id; short links have an empty id and must be expanded first
 public struct DetectedVideoLink: Sendable, Equatable {
     public let platform: VideoPlatform
     public let kind: String
@@ -303,21 +303,21 @@ public struct DetectedVideoLink: Sendable, Equatable {
     }
 }
 
-/// 「把页面在真实浏览器内核里跑一遍再取数」的能力（抖音需要）。
-/// iOS 端由隐藏的 WKWebView 实现；单元测试/Linux 下不提供。
+/// The ability to "run the page in a real browser engine, then extract data" (Douyin needs it).
+/// Implemented on iOS by a hidden WKWebView; not provided in unit tests/Linux.
 public protocol WebPageExtractor: Sendable {
-    /// 打开 url，轮询 readyScript 直到返回 true，再执行 extractScript 并返回其 JSON 文本。
-    /// cookie（`a=1; b=2` 形式，可为空）在页面加载前写进该站点，用于登录后才能看的内容
+    /// Open url, poll readyScript until it returns true, then run extractScript and return its JSON text.
+    /// cookie (`a=1; b=2` form, may be empty) is written for the site before the page loads, for content only visible after login
     func extract(url: String, userAgent: String, cookie: String, documentStartScripts: [String],
                  readyScript: String, extractScript: String, timeout: TimeInterval) async -> String?
-    /// 同上，用于批量翻页：每轮轮询时再执行 progressScript，把返回值交给 `CollectionProgress.report(scriptValue:)`；
-    /// 用户要求提前停止（`CollectionProgress.isStopRequested`）时不再等 readyScript，直接执行 extractScript 取回已有内容
+    /// Same as above, for batch paging: progressScript also runs on each poll, and its return value goes to `CollectionProgress.report(scriptValue:)`;
+    /// when the user asks to stop early (`CollectionProgress.isStopRequested`), don't wait for readyScript; run extractScript right away to get what's there
     func extract(url: String, userAgent: String, cookie: String, documentStartScripts: [String],
                  readyScript: String, progressScript: String, extractScript: String, timeout: TimeInterval) async -> String?
 }
 
 public extension WebPageExtractor {
-    /// 默认不报进度、不支持提前停止
+    /// By default no progress reporting and no early stop
     func extract(url: String, userAgent: String, cookie: String, documentStartScripts: [String],
                  readyScript: String, progressScript: String, extractScript: String, timeout: TimeInterval) async -> String? {
         await extract(url: url, userAgent: userAgent, cookie: cookie, documentStartScripts: documentStartScripts,

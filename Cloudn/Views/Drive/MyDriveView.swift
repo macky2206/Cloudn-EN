@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 「我的网盘」入口：容量 + 根目录
+/// "My Drive" entry: quota + root folder
 struct MyDriveView: View {
     let platform: SharePlatform
     @Environment(AppModel.self) private var app
@@ -14,18 +14,18 @@ struct MyDriveView: View {
     var body: some View {
         if let manager = app.resolvers.manager(for: platform) {
             DriveFolderView(platform: platform, manager: manager, folderId: manager.driveRootId, title: platform.displayName, quota: quota)
-                // 从子文件夹返回时 .task 会再跑一次：取到过就不重复请求
+                // .task runs again when returning from a subfolder: don't re-request if already fetched
                 .task { if quota == nil { quota = await manager.quota() } }
         } else {
             ScrollView {
-                EmptyStateCard(icon: .cloud, title: "暂不支持", detail: "\(platform.displayName)暂不支持文件管理").padding(16)
+                EmptyStateCard(icon: .cloud, title: "Not Supported Yet", detail: "\(platform.displayName) doesn't support file management yet").padding(16)
             }
             .background(Color.paper)
         }
     }
 }
 
-/// 网盘某个目录：浏览、下载、新建文件夹、重命名、移动、删除、分享
+/// A drive folder: browse, download, create folders, rename, move, delete, share
 struct DriveFolderView: View {
     let platform: SharePlatform
     let manager: DriveManager
@@ -35,17 +35,17 @@ struct DriveFolderView: View {
 
     @Environment(AppModel.self) private var app
     @State private var items: [ShareFile] = []
-    /// 一开始就算「加载中」：首次请求发出前不闪一下「空文件夹」
+    /// Counts as "loading" from the start: so "Empty Folder" doesn't flash before the first request
     @State private var loading = true
-    /// 已加载过：从子文件夹返回时不重新请求（下拉可刷新；增删改、上传完成后会自动刷新）
+    /// Already loaded: don't re-request when returning from a subfolder (pull to refresh; refreshed automatically after changes and uploads)
     @State private var loaded = false
-    /// 正在取下载链接的文件（防连点重复加入下载，行尾显示转圈）
+    /// Files whose download links are being fetched (prevents duplicate queuing from repeated taps; a spinner shows at the row end)
     @State private var fetching = Set<String>()
     @State private var errorMessage: String?
     @State private var naming: NamingTarget?
     @State private var nameText = ""
     @State private var moving: ShareFile?
-    /// 打开分享设置页的文件（平台支持细分分享设置时）
+    /// File whose share settings page is open (when the platform supports fine-grained share settings)
     @State private var sharing: ShareFile?
     @State private var deleting: ShareFile?
     @State private var busy = false
@@ -95,19 +95,19 @@ struct DriveFolderView: View {
                 }
             }
             if let errorMessage {
-                EmptyStateCard(icon: .warning, title: "加载失败", detail: errorMessage, actionTitle: "重试") { Task { await load() } }.inList()
+                EmptyStateCard(icon: .warning, title: "Failed to Load", detail: errorMessage, actionTitle: "Retry") { Task { await load() } }.inList()
             } else if items.isEmpty && !loading && uploads.isEmpty {
-                EmptyStateCard(icon: .folder, title: "空文件夹", actionTitle: uploader != nil ? "上传文件" : nil) { importingFiles = true }
+                EmptyStateCard(icon: .folder, title: "Empty Folder", actionTitle: uploader != nil ? "Upload Files" : nil) { importingFiles = true }
                     .inList()
             } else if visibleItems.isEmpty && !query.isEmpty {
-                EmptyStateCard(icon: .search, title: "没有匹配的文件", detail: "当前文件夹里没有名字包含「\(query)」的文件").inList()
+                EmptyStateCard(icon: .search, title: "No Matching Files", detail: "No files in this folder have names containing \"\(query)\"").inList()
             }
             ForEach(visibleItems) { item in
                 row(item)
                 .paperRow()
-                .rowDialog("删除「\(item.name)」？", isPresented: presenting($deleting) { $0.fid == item.fid },
-                           message: "通常可在网盘回收站中找回") {
-                    Button("删除", role: .destructive) { perform("已删除") { try await manager.delete([item]) } }
+                .rowDialog("Delete \"\(item.name)\"?", isPresented: presenting($deleting) { $0.fid == item.fid },
+                           message: "It can usually be recovered from the drive's recycle bin") {
+                    Button("Delete", role: .destructive) { perform("Deleted") { try await manager.delete([item]) } }
                 }
             }
         }
@@ -116,7 +116,7 @@ struct DriveFolderView: View {
         .background(Color.paper)
         .overlay { if loading && items.isEmpty { Spinner(size: 28) } }
         .refreshable { await load() }
-        .searchable(text: $query, prompt: "在当前文件夹中搜索")
+        .searchable(text: $query, prompt: "Search in This Folder")
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -126,24 +126,24 @@ struct DriveFolderView: View {
                 } else if caps.contains(.createFolder) || uploader != nil || offline != nil {
                     Menu {
                         if caps.contains(.createFolder) {
-                            Button { nameText = ""; naming = .newFolder } label: { Label("新建文件夹", glyph: .folderPlus) }
+                            Button { nameText = ""; naming = .newFolder } label: { Label("New Folder", glyph: .folderPlus) }
                         }
                         if uploader != nil {
-                            Button { importingFiles = true } label: { Label("上传文件", glyph: .arrowUp) }
-                            Button { pickingMedia = true } label: { Label("上传照片或视频", glyph: .image) }
+                            Button { importingFiles = true } label: { Label("Upload Files", glyph: .arrowUp) }
+                            Button { pickingMedia = true } label: { Label("Upload Photos or Videos", glyph: .image) }
                         }
                         if offline != nil {
                             Divider()
-                            Button { showingOffline = true } label: { Label("离线下载", glyph: .magnet) }
+                            Button { showingOffline = true } label: { Label("Offline Download", glyph: .magnet) }
                         }
                     } label: { Image(icon: .plus).foregroundStyle(Color.ink) }
-                    .accessibilityLabel("新建或上传")
+                    .accessibilityLabel("New or Upload")
                 }
             }
         }
         .documentPicker(isPresented: $importingFiles, types: [.item], multiple: true) { urls in
             guard !urls.isEmpty else { return }
-            // 选择器交回的是临时副本：上传完删除
+            // The picker hands back temporary copies: delete after uploading
             let files: [(url: URL, temporary: Bool, scoped: Bool)] = urls.map { (url: $0, temporary: true, scoped: false) }
             app.uploads.enqueue(files, platform: platform, folderId: folderId)
         }
@@ -160,9 +160,9 @@ struct DriveFolderView: View {
             await load()
         }
         .alert(namingTitle, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField("名称", text: $nameText)
-            Button("取消", role: .cancel) {}
-            Button("确定") { if let target = naming { commitName(target) } }
+            TextField("Name", text: $nameText)
+            Button("Cancel", role: .cancel) {}
+            Button("OK") { if let target = naming { commitName(target) } }
                 .disabled(nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .navigationDestination(isPresented: $showingOffline) {
@@ -176,14 +176,14 @@ struct DriveFolderView: View {
         }
         .sheet(item: $moving) { file in
             DriveFolderPicker(platform: platform, manager: manager, excluding: file.fid) { target, _ in
-                perform("已移动") { try await manager.move([file], to: target) }
+                perform("Moved") { try await manager.move([file], to: target) }
             }
         }
     }
 
     private var namingTitle: String {
-        if case .rename = naming { return "重命名" }
-        return "新建文件夹"
+        if case .rename = naming { return "Rename" }
+        return "New Folder"
     }
 
     @ViewBuilder
@@ -194,27 +194,27 @@ struct DriveFolderView: View {
                     DriveFolderView(platform: platform, manager: manager, folderId: item.fid, title: item.name)
                 } label: { label(item) }
             } else {
-                // 能预览的点开就看（视频 / 音频 / 图片 / 文本 / 文档），其余直接下载；右侧下载键单独下载
+                // Tapping previews what can be previewed (video / audio / image / text / documents), downloads the rest; the download button on the right downloads directly
                 Button { open(item) } label: { label(item) }
                     .buttonStyle(.plain)
             }
         }
         .swipeActions(edge: .trailing) {
             if caps.contains(.delete) {
-                // 不用 destructive 角色：它会触发列表删除动画，确认框刚弹出就被收回、行又弹回来
-                Button { deleting = item } label: { Label("删除", glyph: .trash) }
+                // No destructive role: it triggers the list delete animation, dismissing the dialog right as it appears and bouncing the row back
+                Button { deleting = item } label: { Label("Delete", glyph: .trash) }
                     .tint(Color.swipeDestructive)
             }
         }
         .contextMenu {
             if !item.isDirectory {
                 if OnlinePreview.supports(item.name) {
-                    Button { preview(item) } label: { Label("预览", glyph: .eye) }
+                    Button { preview(item) } label: { Label("Preview", glyph: .eye) }
                 }
-                Button { download(item) } label: { Label("下载", glyph: .download) }
+                Button { download(item) } label: { Label("Download", glyph: .download) }
             }
             if caps.contains(.share) && !manager.shareAudienceOptions.isEmpty {
-                Button { sharing = item } label: { Label("分享设置…", glyph: .link) }
+                Button { sharing = item } label: { Label("Share Settings…", glyph: .link) }
             } else if caps.contains(.share) {
                 let options = manager.shareExpiryOptions
                 if options.count > 1 {
@@ -222,19 +222,19 @@ struct DriveFolderView: View {
                         ForEach(options) { expiry in
                             Button(expiry.label) { share(item, expiry: expiry) }
                         }
-                    } label: { Label("创建分享并复制", glyph: .link) }
+                    } label: { Label("Create Share and Copy", glyph: .link) }
                 } else {
-                    Button { share(item, expiry: options.first ?? .forever) } label: { Label("创建分享并复制", glyph: .link) }
+                    Button { share(item, expiry: options.first ?? .forever) } label: { Label("Create Share and Copy", glyph: .link) }
                 }
             }
             if caps.contains(.rename) {
-                Button { nameText = item.name; naming = .rename(item) } label: { Label("重命名", glyph: .pencil) }
+                Button { nameText = item.name; naming = .rename(item) } label: { Label("Rename", glyph: .pencil) }
             }
             if caps.contains(.move) {
-                Button { moving = item } label: { Label("移动到…", glyph: .move) }
+                Button { moving = item } label: { Label("Move To…", glyph: .move) }
             }
             if caps.contains(.delete) {
-                Button(role: .destructive) { deleting = item } label: { Label("删除", glyph: .trash) }
+                Button(role: .destructive) { deleting = item } label: { Label("Delete", glyph: .trash) }
             }
         }
     }
@@ -252,7 +252,7 @@ struct DriveFolderView: View {
             }
             Spacer(minLength: 0)
             if !item.isDirectory {
-                // 与分享页同一个行尾下载键：带圈的下载键，取链时原地转圈
+                // Same row-end download button as the share page: a circled download button that spins in place while fetching the link
                 DownloadStateControl(item: nil, busy: fetching.contains(item.fid)) { download(item) }
             }
         }
@@ -271,7 +271,7 @@ struct DriveFolderView: View {
             }
             loaded = true
         } catch {
-            // 下拉刷新途中离开页面等被取消的情况不算失败
+            // Cancellation (e.g. leaving the page during pull-to-refresh) doesn't count as failure
             guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
@@ -281,12 +281,12 @@ struct DriveFolderView: View {
         if OnlinePreview.supports(file.name) { preview(file) } else { download(file) }
     }
 
-    /// 取直链后按类型预览：媒体在线播放 / 看图，文本在线看，文档下到临时目录用系统预览
+    /// Preview by type after fetching the direct link: media plays online / images shown, text viewed online, documents downloaded to a temp folder for the system preview
     private func preview(_ file: ShareFile) {
         guard !fetching.contains(file.fid) else { return }
         let kind = FileNames.kind(of: file.name)
         if kind == .document, file.size > RemoteFileItem.limit {
-            app.show("文件较大，请下载后查看", error: true)
+            app.show("The file is large; download it to view", error: true)
             return
         }
         fetching.insert(file.fid)
@@ -318,14 +318,14 @@ struct DriveFolderView: View {
                 let link = try await manager.driveDownloadLink(file)
                 app.downloads.enqueue(link: link, platform: platform, folder: "", origin: nil,
                                       refresh: .drive(platform: platform, file: DriveFileRef(file)))
-                app.show("已加入下载")
+                app.show("Added to downloads")
             } catch {
                 app.show(error.localizedDescription, error: true)
             }
         }
     }
 
-    /// 相册里的照片 / 视频先导出成临时文件（保留原文件名与格式），再加入上传队列
+    /// Photos / videos from the library are first exported to temp files (keeping the original name and format), then added to the upload queue
     private func exportMedia(_ picked: [PhotosPickerItem]) {
         preparingMedia = true
         Task {
@@ -335,7 +335,7 @@ struct DriveFolderView: View {
                 do {
                     if let f = try await item.loadTransferable(type: PickedMediaFile.self) { files.append((f.url, true, false)) }
                 } catch {
-                    app.show("读取相册文件失败：\(error.localizedDescription)", error: true)
+                    app.show("Failed to read the photo library file: \(error.localizedDescription)", error: true)
                 }
             }
             if !files.isEmpty { app.uploads.enqueue(files, platform: platform, folderId: folderId) }
@@ -346,7 +346,7 @@ struct DriveFolderView: View {
         perform(nil) {
             let link = try await manager.createShare([file], expiry: expiry)
             Clipboard.copy(link.text)
-            app.show(expiry.isForever ? "分享链接已复制" : "分享链接已复制 · \(expiry.label)有效")
+            app.show(expiry.isForever ? "Share link copied" : "Share link copied · valid for \(expiry.label)")
         }
     }
 
@@ -354,14 +354,14 @@ struct DriveFolderView: View {
         let name = nameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
         switch target {
-        case .newFolder: perform("已新建文件夹") { try await manager.createFolder(name, in: folderId) }
-        case .rename(let file): perform("已重命名") { try await manager.rename(file, to: name) }
+        case .newFolder: perform("Folder created") { try await manager.createFolder(name, in: folderId) }
+        case .rename(let file): perform("Renamed") { try await manager.rename(file, to: name) }
         }
     }
 
-    /// 执行操作：成功后提示并刷新列表，失败弹错误
+    /// Run an operation: show a message and refresh the list on success, show the error on failure
     private func perform(_ success: String?, _ action: @escaping () async throws -> Void) {
-        // 上一个操作还没结束（连点确认、重复提交）：不再叠加
+        // The previous operation hasn't finished (repeated confirm taps, duplicate submits): don't stack another
         guard !busy else { return }
         busy = true
         Task {
@@ -379,12 +379,12 @@ struct DriveFolderView: View {
     }
 }
 
-/// 选择目标文件夹（移动、离线下载的保存位置）；回调给出文件夹 id 与名称
+/// Choose a destination folder (for moving, offline download save location); the callback gives the folder id and name
 struct DriveFolderPicker: View {
     let platform: SharePlatform
     let manager: DriveManager
     let excluding: String
-    var actionVerb = "移动到"
+    var actionVerb = "Move to"
     let onPick: (String, String) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -396,7 +396,7 @@ struct DriveFolderPicker: View {
                 dismiss()
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
         }
     }
@@ -416,12 +416,12 @@ struct DriveFolderPicker: View {
         var body: some View {
             List {
                 if let errorMessage {
-                    EmptyStateCard(icon: .warning, title: "加载失败", detail: errorMessage, actionTitle: "重试") {
+                    EmptyStateCard(icon: .warning, title: "Failed to Load", detail: errorMessage, actionTitle: "Retry") {
                         Task { await load() }
                     }
                     .inList()
                 } else if !loading && folders.filter({ $0.fid != excluding }).isEmpty {
-                    EmptyStateCard(icon: .folder, title: "这里没有子文件夹", detail: "可以直接\(actionVerb)当前文件夹").inList()
+                    EmptyStateCard(icon: .folder, title: "No Subfolders Here", detail: "You can \(actionVerb.lowercased()) the current folder").inList()
                 }
                 ForEach(folders.filter { $0.fid != excluding }) { folder in
                     NavigationLink {
@@ -441,7 +441,7 @@ struct DriveFolderPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
                 Button { onPick(folderId, title) } label: {
-                    Label("\(actionVerb)「\(title)」", glyph: .move).lineLimit(1).frame(maxWidth: .infinity)
+                    Label("\(actionVerb) \"\(title)\"", glyph: .move).lineLimit(1).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PillButtonStyle(kind: .primary))
                 .floatingShadow()
@@ -451,7 +451,7 @@ struct DriveFolderPicker: View {
                 .bottomBarBackdrop()
             }
             .task {
-                // 从下一级返回时不重新请求
+                // Don't re-request when returning from a lower level
                 guard !loaded else { return }
                 await load()
             }
@@ -472,7 +472,7 @@ struct DriveFolderPicker: View {
     }
 }
 
-/// 容量条：已用 / 总量，超过 90% 变成陶土深色提醒
+/// Quota bar: used / total, turns dark clay as a warning above 90%
 struct QuotaBar: View {
     let quota: DriveQuota
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -481,7 +481,7 @@ struct QuotaBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // 辅助字号下「剩余」换到下一行
+            // At accessibility sizes "left" moves to the next line
             AdaptiveStack(spacing: 4, rowAlignment: .firstTextBaseline) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(ByteFormat.string(quota.used)).font(.serif(20, relativeTo: .title3)).foregroundStyle(Color.ink)
@@ -489,7 +489,7 @@ struct QuotaBar: View {
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
                 if !typeSize.isAccessibilitySize { Spacer() }
-                Text("剩余 \(ByteFormat.string(max(0, quota.total - quota.used)))").font(.caption).foregroundStyle(Color.ink2)
+                Text("\(ByteFormat.string(max(0, quota.total - quota.used))) left").font(.caption).foregroundStyle(Color.ink2)
             }
             ProgressLine(value: ratio, tint: ratio > 0.9 ? Color.clayInk : nil)
         }
@@ -497,7 +497,7 @@ struct QuotaBar: View {
     }
 }
 
-/// 相册导出：系统给的临时文件在回调结束后就会被删，先复制到自己的临时目录
+/// Photo export: the temp file the system gives is deleted after the callback, so copy it to our own temp folder first
 struct PickedMediaFile: Transferable {
     let url: URL
 
@@ -512,22 +512,22 @@ struct PickedMediaFile: Transferable {
     }
 }
 
-/// 上传中的一行：阶段 + 进度，可取消；失败的可重试
+/// An uploading row: stage + progress, cancelable; failed ones can be retried
 struct UploadRow: View {
     @Environment(AppModel.self) private var app
     let item: UploadStore.Item
 
     private var statusText: String {
         switch item.status {
-        case .waiting: return "等待上传"
+        case .waiting: return "Waiting to upload"
         case .failed(let message): return message
-        case .cancelled: return "已取消"
-        case .done: return "已完成"
+        case .cancelled: return "Cancelled"
+        case .done: return "Done"
         case .running:
             switch item.phase {
-            case .hashing: return "校验中 \(Int(item.fraction * 100))%"
-            case .uploading: return "上传中 \(Int(item.fraction * 100))% · \(ByteFormat.string(item.size))"
-            case .finishing: return "等待网盘处理"
+            case .hashing: return "Verifying \(Int(item.fraction * 100))%"
+            case .uploading: return "Uploading \(Int(item.fraction * 100))% · \(ByteFormat.string(item.size))"
+            case .finishing: return "Waiting for the drive to process"
             }
         }
     }
@@ -551,11 +551,11 @@ struct UploadRow: View {
             if failed {
                 Button { app.uploads.retry(item.id) } label: { IconView(.refresh, size: 15) }
                     .buttonStyle(CircleIconButtonStyle(size: 32))
-                    .accessibilityLabel("重试")
+                    .accessibilityLabel("Retry")
             }
             Button { app.uploads.dismiss(item.id) } label: { IconView(.close, size: 13) }
                 .buttonStyle(CircleIconButtonStyle(size: 32))
-                .accessibilityLabel(failed ? "移除" : "取消上传")
+                .accessibilityLabel(failed ? "Remove" : "Cancel Upload")
         }
         .padding(.vertical, 4)
     }

@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**207 / 302 files done · 4443 / 8744 source lines (50.8%)**
+**211 / 302 files done · 4726 / 8744 source lines (54.0%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -45,7 +45,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Accounts/PasswordLoginView.swift` | 23 | 0 | ✅ done |
 | `Cloudn/Views/Accounts/PlatformLayoutView.swift` | 20 | 0 | ✅ done |
 | `Cloudn/Views/Accounts/WebDAVLoginView.swift` | 13 | 0 | ✅ done |
-| `Cloudn/Views/Accounts/WebLoginView.swift` | 72 | 72 | ⬜ todo |
+| `Cloudn/Views/Accounts/WebLoginView.swift` | 72 | 1 | ✅ done |
 | `Cloudn/Views/Components/DocumentPicker.swift` | 19 | 0 | ✅ done |
 | `Cloudn/Views/Components/DownloadStateControl.swift` | 14 | 0 | ✅ done |
 | `Cloudn/Views/Components/FileIcon.swift` | 1 | 0 | ✅ done |
@@ -63,7 +63,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Downloads/DownloadDebugView.swift` | 64 | 0 | ✅ done |
 | `Cloudn/Views/Downloads/DownloadsView.swift` | 127 | 127 | ⬜ todo |
 | `Cloudn/Views/Drive/DriveShareSheet.swift` | 28 | 0 | ✅ done |
-| `Cloudn/Views/Drive/MyDriveView.swift` | 70 | 70 | ⬜ todo |
+| `Cloudn/Views/Drive/MyDriveView.swift` | 70 | 0 | ✅ done |
 | `Cloudn/Views/Drive/OfflineDownloadViews.swift` | 28 | 0 | ✅ done |
 | `Cloudn/Views/GitHub/GitHubViews.swift` | 51 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/BatchView.swift` | 18 | 0 | ✅ done |
@@ -112,7 +112,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift` | 41 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan115.swift` | 134 | 134 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift` | 27 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/Pan123.swift` | 74 | 74 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/Pan123.swift` | 74 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift` | 22 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/PasswordLogin.swift` | 94 | 94 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/PikPak.swift` | 95 | 95 | ⬜ todo |
@@ -218,7 +218,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Video/SubtitleConverter.swift` | 20 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/VideoHTTP.swift` | 10 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/VideoLinkParser.swift` | 19 | 1 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Video/VideoModels.swift` | 67 | 67 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Video/VideoModels.swift` | 67 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/VideoParseService.swift` | 34 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/AliyunDriveTests.swift` | 10 | 10 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/BackgroundHandoffTests.swift` | 28 | 28 | ⬜ todo |

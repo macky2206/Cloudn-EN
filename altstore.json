@@ -1,11 +1,11 @@
 {
-  "name": "Cloudn",
+  "name": "Cloudn EN",
   "subtitle": "Fast downloads from cloud-drive shares and short-video platforms",
   "description": "Paste a share link to browse and download cloud-drive files and short videos at high speed. All parsing happens on your phone; no servers, no data collected.",
-  "identifier": "com.mengangs.cloudn.source",
-  "sourceURL": "https://raw.githubusercontent.com/mengangs/Cloudn/main/altstore.json",
-  "website": "https://github.com/mengangs/Cloudn",
-  "iconURL": "https://raw.githubusercontent.com/mengangs/Cloudn/main/docs/assets/icon-light.png",
+  "identifier": "com.macky2206.cloudn-en.source",
+  "sourceURL": "https://raw.githubusercontent.com/macky2206/Cloudn-EN/main/altstore.json",
+  "website": "https://github.com/macky2206/Cloudn-EN",
+  "iconURL": "https://raw.githubusercontent.com/macky2206/Cloudn-EN/main/docs/assets/icon-light.png",
   "tintColor": "B4532F",
   "featuredApps": [
     "com.mengangs.Cloudn"
@@ -17,42 +17,22 @@
       "developerName": "mengangs",
       "subtitle": "Fast downloads from cloud-drive shares and short-video platforms",
       "localizedDescription": "Paste a link. It handles the rest.\n\n• Browse and download shares from 19+ cloud drives at high speed (Quark, UC, Baidu, Xunlei, 115, 123, Aliyun, Tianyi, OneDrive, Google Drive, Dropbox, PikPak and more)\n• Watermark-free videos, original images and Live Photos from nearly 50 short-video and image platforms\n• GitHub release/source downloads, BT magnet links, and video sniffing/recording in the built-in browser\n• All parsing happens locally; account credentials are stored in the system Keychain",
-      "iconURL": "https://raw.githubusercontent.com/mengangs/Cloudn/main/docs/assets/icon-light.png",
+      "iconURL": "https://raw.githubusercontent.com/macky2206/Cloudn-EN/main/docs/assets/icon-light.png",
       "tintColor": "B4532F",
       "category": "utilities",
       "screenshotURLs": [
-        "https://raw.githubusercontent.com/mengangs/Cloudn/main/docs/assets/screenshots/showcase-light.jpg",
-        "https://raw.githubusercontent.com/mengangs/Cloudn/main/docs/assets/screenshots/extras-light.jpg"
+        "https://raw.githubusercontent.com/macky2206/Cloudn-EN/main/docs/assets/screenshots/showcase-light.jpg",
+        "https://raw.githubusercontent.com/macky2206/Cloudn-EN/main/docs/assets/screenshots/extras-light.jpg"
       ],
       "versions": [
         {
           "version": "1.4.2",
           "buildVersion": "15",
           "date": "2026-12-13T15:00:05Z",
-          "localizedDescription": "# Cloudn 1.4.2\n\nThis release adds SideStore / AltStore sideload source support, fixes Instagram web login getting stuck after tapping \"Done\", and brings a number of stability, parsing and performance improvements.\n\n## New and improved\n\n- **SideStore / AltStore source**: a new [altstore.json](https://raw.githubusercontent.com/mengangs/Cloudn/main/altstore.json) source that updates automatically on each release; under Settings › Updates › Add sideload source you can add it to SideStore / AltStore with one tap or copy the source URL.\n- **Instagram web login fix**: extracts the user ID from `sessionid` to fill in `ds_user_id`, merges the page's `document.cookie` in real time, relaxes false validation failures on redirects away from the login page, and shows a clear message when no login state is detected or validation fails.\n- **Concurrency and stability**: stronger re-entrancy protection for download and resolve tasks, better edge-case handling in the drive / video parsers and share extension, and improved list scrolling, Live Activities and accessibility.\n\n## Installation\n\nWe recommend subscribing to this repository's source in SideStore / AltStore to receive updates directly; you can also download `Cloudn-v1.4.2.ipa` from the attachments below, sign it and install (requires iOS 17 or later).",
-          "downloadURL": "https://github.com/mengangs/Cloudn/releases/download/v1.4.2/Cloudn-v1.4.2.ipa",
+          "localizedDescription": "# Cloudn 1.4.2\n\nThis release adds SideStore / AltStore sideload source support, fixes Instagram web login getting stuck after tapping \"Done\", and brings a number of stability, parsing and performance improvements.\n\n## New and improved\n\n- **SideStore / AltStore source**: a new [altstore.json](https://raw.githubusercontent.com/macky2206/Cloudn-EN/main/altstore.json) source that updates automatically on each release; under Settings › Updates › Add sideload source you can add it to SideStore / AltStore with one tap or copy the source URL.\n- **Instagram web login fix**: extracts the user ID from `sessionid` to fill in `ds_user_id`, merges the page's `document.cookie` in real time, relaxes false validation failures on redirects away from the login page, and shows a clear message when no login state is detected or validation fails.\n- **Concurrency and stability**: stronger re-entrancy protection for download and resolve tasks, better edge-case handling in the drive / video parsers and share extension, and improved list scrolling, Live Activities and accessibility.\n\n## Installation\n\nWe recommend subscribing to this repository's source in SideStore / AltStore to receive updates directly; you can also download `Cloudn-v1.4.2.ipa` from the attachments below, sign it and install (requires iOS 17 or later).",
+          "downloadURL": "https://github.com/macky2206/Cloudn-EN/releases/download/v1.4.2/Cloudn-v1.4.2.ipa",
           "size": 9054714,
           "sha256": "8cf83ebd695b25f7636fa06d926b74ffd92699362bdb108ebb711037509b0a25",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.4.1",
-          "buildVersion": "14",
-          "date": "2026-10-24T03:52:30Z",
-          "localizedDescription": "Faster resolving, and web sniffing finds videos sooner:\n• Douyin web verification and share page resolve in parallel, cutting wait time\n• Douyin, Facebook, Xiaoheihe and Kuaishou profiles pre-warm the hidden browser while typing\n• Resolving the same link again within 10 minutes reuses the result\n• Web sniffing also scans the page source for direct audio/video links\n• New diagnostic log entries for resolve timing",
-          "downloadURL": "https://github.com/mengangs/Cloudn/releases/download/v1.4.1/Cloudn-v1.4.1.ipa",
-          "size": 8979537,
-          "sha256": "e86aefcfc9868bbd997c4cfc018ab98e51644ab91b371e0dab60cdc5abcc84f0",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.4.0",
-          "buildVersion": "13",
-          "date": "2026-10-24T03:00:25Z",
-          "localizedDescription": "Interface and interaction polish:\n• iPad sidebar (iOS 18+) and drag-and-drop resolving\n• One-tap \"Save\" to Photos or Files for finished downloads\n• Automatic link refresh when direct links expire, with suggested next steps on errors\n• Improved web sniffing recommendations, overall progress bar for batch resolving, and accessibility",
-          "downloadURL": "https://github.com/mengangs/Cloudn/releases/download/v1.4.0/Cloudn-v1.4.0.ipa",
-          "size": 8947906,
-          "sha256": "69412cee999a9051c7c55559d6729b1a81b89ee6128cd8df0a20b197ce738b47",
           "minOSVersion": "17.0"
         }
       ],

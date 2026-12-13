@@ -155,11 +155,11 @@ final class DownloadResilienceTests: XCTestCase {
         array.append(NSNull())
         let data = try JSONSerialization.data(withJSONObject: array)
 
-        let result = try XCTUnwrap(DownloadEngine.decodeItems(data))
+        let result = try XCTUnwrap(DownloadTaskTable.decodeItems(data))
         XCTAssertEqual(result.items.map(\.id), [good.id, other.id])
         XCTAssertEqual(result.skipped, 3)
-        XCTAssertNil(DownloadEngine.decodeItems(Data("{not json".utf8)))
-        XCTAssertNil(DownloadEngine.decodeItems(Data("{\"a\":1}".utf8)))
+        XCTAssertNil(DownloadTaskTable.decodeItems(Data("{not json".utf8)))
+        XCTAssertNil(DownloadTaskTable.decodeItems(Data("{\"a\":1}".utf8)))
     }
 
     func testEngineRestoresFromBackupAndCleansOrphans() async throws {
@@ -187,9 +187,9 @@ final class DownloadResilienceTests: XCTestCase {
         // The previous version is kept as a backup on save
         await engine.pause(kept.id)
         await engine.remove(done.id, deleteFile: false)
-        let backup = try XCTUnwrap(DownloadEngine.decodeItems(Data(contentsOf: stateDir.appendingPathComponent("downloads.json.bak"))))
+        let backup = try XCTUnwrap(DownloadTaskTable.decodeItems(Data(contentsOf: stateDir.appendingPathComponent("downloads.json.bak"))))
         XCTAssertEqual(backup.items.map(\.id), [kept.id, done.id])
-        let current = try XCTUnwrap(DownloadEngine.decodeItems(Data(contentsOf: stateDir.appendingPathComponent("downloads.json"))))
+        let current = try XCTUnwrap(DownloadTaskTable.decodeItems(Data(contentsOf: stateDir.appendingPathComponent("downloads.json"))))
         XCTAssertEqual(current.items.map(\.id), [kept.id])
     }
 

@@ -14,9 +14,7 @@ public actor DownloadEngine {
     public nonisolated let torrentCacheDirectory: URL
     private let torrentNetwork: TorrentNetwork
     private let workDirectory: URL
-    private let stateFile: URL
-    /// Previous task table: a copy is kept before each overwrite; if the task table gets corrupted, it's restored from this at launch
-    private let backupFile: URL
+    private let table: DownloadTaskTable
     private let settings: @Sendable () -> DownloadSettings
     private var merger: TrackMerger?
     private var onFinished: (@Sendable (DownloadItem) async -> Void)?
@@ -60,14 +58,12 @@ public actor DownloadEngine {
                 torrentNetwork: TorrentNetwork = TorrentNetworks.system, launchedInBackground: Bool = false,
                 settings: @escaping @Sendable () -> DownloadSettings) {
         let workDir = baseDirectory.appendingPathComponent("work", isDirectory: true)
-        let state = baseDirectory.appendingPathComponent("downloads.json")
-        let backup = baseDirectory.appendingPathComponent("downloads.json.bak")
+        let table = DownloadTaskTable(directory: baseDirectory)
         self.downloadsDirectory = downloadsDirectory
         torrentCacheDirectory = baseDirectory.appendingPathComponent("torrents", isDirectory: true)
         self.torrentNetwork = torrentNetwork
         workDirectory = workDir
-        stateFile = state
-        backupFile = backup
+        self.table = table
         self.settings = settings
         self.client = client
         backgroundMode = launchedInBackground
@@ -77,8 +73,8 @@ public actor DownloadEngine {
         let fm = FileManager.default
         try? fm.createDirectory(at: workDir, withIntermediateDirectories: true)
         try? fm.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
-        let hadState = fm.fileExists(atPath: state.path) || fm.fileExists(atPath: backup.path)
-        if let saved = Self.loadItems(state: state, backup: backup) {
+        let hadState = table.exists
+        if let saved = table.load() {
             // Tasks still running when the process was last killed are restored as paused, letting the user decide whether to continue (direct links may have expired);
             // tasks handed to the system background session stay running until the session delivers results (or reconcileBackground returns them to the foreground)
             let restored = saved.map { item in
@@ -96,45 +92,6 @@ public actor DownloadEngine {
             }
         }
         // When the task table exists but can't be read at all, don't clean the work folder: it may still have recoverable data
-    }
-
-    /// Read the task table: decode record by record, skipping (and logging) broken ones, so one bad record doesn't wipe the whole list; fall back to the previous backup when the main file can't be read.
-    /// When damaged, keep an untouched downloads.damaged.json for troubleshooting; when switching to the backup, delete the broken main file so the next save doesn't treat it as the "previous version" and overwrite the good backup
-    static func loadItems(state: URL, backup: URL) -> [DownloadItem]? {
-        let fm = FileManager.default
-        let damaged = state.deletingLastPathComponent().appendingPathComponent("downloads.damaged.json")
-        var mainDamaged = false
-        if let data = try? Data(contentsOf: state) {
-            if let decoded = decodeItems(data), !(decoded.items.isEmpty && decoded.skipped > 0) {
-                if decoded.skipped > 0 {
-                    Log.error("\(decoded.skipped) records in the task table couldn't be read and were skipped")
-                    try? data.write(to: damaged, options: .atomic)
-                }
-                return decoded.items
-            }
-            Log.error("The task table couldn't be read; trying to restore from backup")
-            try? data.write(to: damaged, options: .atomic)
-            mainDamaged = true
-        }
-        guard let data = try? Data(contentsOf: backup), let decoded = decodeItems(data) else { return nil }
-        if decoded.skipped > 0 { Log.error("\(decoded.skipped) records in the task table backup couldn't be read and were skipped") }
-        if mainDamaged { try? fm.removeItem(at: state) }
-        Log.info("Restored the task table from backup: \(decoded.items.count) tasks")
-        return decoded.items
-    }
-
-    /// Decode the task table: nil if it isn't a JSON array; records in the array that fail to decode are skipped and counted
-    static func decodeItems(_ data: Data) -> (items: [DownloadItem], skipped: Int)? {
-        guard let list = try? JSONDecoder().decode([LossyItem].self, from: data) else { return nil }
-        let decoded = list.compactMap(\.item)
-        return (decoded, list.count - decoded.count)
-    }
-
-    private struct LossyItem: Decodable {
-        let item: DownloadItem?
-        init(from decoder: Decoder) {
-            item = try? DownloadItem(from: decoder)
-        }
     }
 
     /// Delete `<id>` folders in the work folder that no task references (left behind when the process was killed just as a task was deleted, etc.)
@@ -1071,16 +1028,7 @@ public actor DownloadEngine {
         }
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(items) else { return }
-        let fm = FileManager.default
-        // Keep the previous version as a backup before overwriting: if the new file gets corrupted (or space runs out mid-write), it can still be restored from the backup at launch
-        if fm.fileExists(atPath: stateFile.path) {
-            try? fm.removeItem(at: backupFile)
-            try? fm.moveItem(at: stateFile, to: backupFile)
-        }
-        try? data.write(to: stateFile, options: [.atomic])
-    }
+    private func save() { table.save(items) }
 
     private func index(_ id: UUID) -> Int? { items.firstIndex(where: { $0.id == id }) }
     private nonisolated func workDir(_ id: UUID) -> URL { workDirectory.appendingPathComponent(id.uuidString, isDirectory: true) }

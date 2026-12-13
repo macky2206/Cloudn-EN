@@ -71,7 +71,7 @@ jobs:
               "buildVersion": build,
               "date": date,
               "localizedDescription": notes,
-              "downloadURL": f"https://github.com/mengangs/Cloudn/releases/download/{tag}/{ipa}",
+              "downloadURL": f"https://github.com/macky2206/Cloudn-EN/releases/download/{tag}/{ipa}",
               "size": size,
               "sha256": sha,
               "minOSVersion": "17.0",

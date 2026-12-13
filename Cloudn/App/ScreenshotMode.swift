@@ -6,68 +6,68 @@ import Network
 import SwiftUI
 import UIKit
 
-/// 截图模式（仅 Debug 构建）：只在带 `-CloudnScreenshot <页面>` 启动参数时生效，供 CI 自动截图（见 .github/workflows/screenshots.yml）。
+/// Screenshot mode (Debug builds only): active only when launched with `-CloudnScreenshot <screen>`, for CI automated screenshots (see .github/workflows/screenshots.yml).
 ///
-/// 生效时：
-/// - 数据目录换成每次启动都清空重建的临时目录，预置一套固定的演示数据（最近记录、收藏、下载任务、解析结果、预览文件）；
-///   「首次使用」类页面（resolve-empty 等）什么都不预置；
-/// - 偏好设置只写进不落盘的参数域（关掉剪贴板提示、自动检查更新、实时活动、通知等）；
-/// - 「下载中」的任务连到本机回环地址上的限速服务，有真实的进度和速度，不访问外网；
-/// - 网盘分享、我的网盘、转存、视频解析换成本地演示数据（分享页的各种出错状态也由这里给出）；
-/// - 演示账号（仅模拟器）只在账号仓库读取的那一刻写进钥匙串，读完立即删掉，不留在钥匙串里。
+/// When active:
+/// - The data folder becomes a temp folder wiped and rebuilt on every launch, preloaded with a fixed set of demo data (recents, bookmarks, downloads, parse results, preview files);
+///   "first use" screens (resolve-empty etc.) get nothing preloaded;
+/// - Preferences are written only to the volatile argument domain (clipboard prompts, auto update checks, Live Activities, notifications etc. turned off);
+/// - "Downloading" tasks connect to a rate-limited service on the loopback address, with real progress and speed, without going online;
+/// - Drive shares, My Drive, saving to drive and video parsing are replaced with local demo data (the share page's various error states come from here too);
+/// - Demo accounts (simulator only) are written to the keychain only at the moment the account store reads them and deleted right after, never left in the keychain.
 ///
-/// 不带这个参数启动时 `screen` 为 nil，这里的代码都不会运行；Release 构建里没有这个文件的内容
+/// When launched without this argument `screen` is nil and none of this code runs; Release builds don't contain this file's contents
 enum ScreenshotMode {
     enum Screen: String, CaseIterable {
-        // 解析
+        // Resolve
         case resolve
-        /// 首次打开：没有任何记录
+        /// First open: no history at all
         case resolveEmpty = "resolve-empty"
-        /// 剪贴板里有链接
+        /// A link on the clipboard
         case clipboard
-        /// 输入框识别出网盘分享与提取码
+        /// The input box recognized a drive share and access code
         case detect
-        /// 单个作品解析中
+        /// A single post resolving
         case resolving
-        /// 作者主页翻页获取中
+        /// Fetching an author's profile page by page
         case collecting
-        /// 解析失败：给出网页嗅探 / 去登录
+        /// Resolve failed: offers web sniffing / sign in
         case resolveFailed = "resolve-failed"
-        // 作品详情
+        // Post detail
         case video
-        /// 刚加入下载：行尾变成进度、底部提示
+        /// Just added to downloads: row end becomes progress, toast at the bottom
         case videoAdded = "video-added"
-        /// 多清晰度 + 分轨 + 字幕 + 登录已失效
+        /// Multiple qualities + separate tracks + subtitles + expired login
         case videoBili = "video-bili"
-        /// 作者主页 / 合集勾选
+        /// Author profile / collection selection
         case collection
         case batch
-        // 网盘分享
+        // Drive shares
         case share
         case shareSelect = "share-select"
         case sharePassword = "share-password"
         case shareExpired = "share-expired"
         case shareGuest = "share-guest"
-        /// 转存：选目标文件夹
+        /// Save to drive: choose the destination folder
         case save
-        // 网页嗅探
+        // Web sniffer
         case sniffer
         case snifferList = "sniffer-list"
         case snifferRecord = "sniffer-record"
-        // 下载
+        // Downloads
         case downloads
         case downloadsEmpty = "downloads-empty"
-        /// 只有一个展开的分享分组：看分组里直链失效（可换链）的失败任务
+        /// Only one expanded share group: shows the group's failed task with an expired (refreshable) direct link
         case downloadsGroup = "downloads-group"
         case previewImage = "preview-image"
         case previewText = "preview-text"
-        // 我的
+        // Me
         case me
         case meEmpty = "me-empty"
         case accountList = "account-list"
         case drive
         case settings
-        /// 真实网络：GitHub 仓库（和粘贴链接后的正常流程一样）
+        /// Real network: a GitHub repository (same as the normal flow after pasting a link)
         case github
 
         var tab: AppTab {
@@ -78,7 +78,7 @@ enum ScreenshotMode {
             }
         }
 
-        /// 首次使用：不预置任何记录、下载与账号
+        /// First use: no records, downloads or accounts preloaded
         var isFresh: Bool { [Screen.resolveEmpty, .clipboard, .downloadsEmpty, .meEmpty].contains(self) }
 
         var isShare: Bool { [Screen.share, .shareSelect, .sharePassword, .shareExpired, .shareGuest, .save].contains(self) }
@@ -86,7 +86,7 @@ enum ScreenshotMode {
 
     static let argument = "-CloudnScreenshot"
 
-    /// 启动参数指定的页面；没带参数为 nil（正常启动）
+    /// The screen given by the launch argument; nil without the argument (normal launch)
     static let screen: Screen? = {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: ScreenshotMode.argument), i + 1 < args.count else { return nil }
@@ -95,7 +95,7 @@ enum ScreenshotMode {
 
     static var isActive: Bool { screen != nil }
 
-    /// `-CloudnAccent RRGGBB`：用指定主题色截图（检查各主题色的对比度）；没带为 nil（默认陶土色）
+    /// `-CloudnAccent RRGGBB`: take screenshots with the given accent color (to check each accent's contrast); nil without it (default terracotta)
     static let accentHex: String? = {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-CloudnAccent"), i + 1 < args.count else { return nil }
@@ -107,22 +107,22 @@ enum ScreenshotMode {
         let documents: URL
     }
 
-    /// 演示用的解析结果（视频 + 图集 + 实况照片）
+    /// Demo parse result (video + gallery + live photo)
     @MainActor private(set) static var demoResult: VideoParseResult?
-    /// 哔哩哔哩：多清晰度、分轨、字幕
+    /// Bilibili: multiple qualities, separate tracks, subtitles
     @MainActor private(set) static var biliResult: VideoParseResult?
-    /// 作者主页（合集勾选）
+    /// Author profile (collection selection)
     @MainActor private(set) static var collectionResult: VideoParseResult?
-    /// 预览页打开的本地文件
+    /// Local file opened by the preview page
     @MainActor private(set) static var previewImageURL: URL?
     @MainActor private(set) static var previewTextURL: URL?
 
     @MainActor private static let server = DemoDownloadServer()
     @MainActor private static var seededKeychainKeys: [String] = []
 
-    // MARK: 启动时准备
+    // MARK: Launch setup
 
-    /// AppModel 初始化时最先调用：截图模式下准备临时目录与演示数据并返回目录；正常启动返回 nil、什么都不做
+    /// Called first during AppModel init: in screenshot mode prepares the temp folder and demo data and returns the folder; on normal launch returns nil and does nothing
     @MainActor
     static func prepare() -> Directories? {
         guard let screen else { return nil }
@@ -143,8 +143,8 @@ enum ScreenshotMode {
             seedAccounts()
         }
         if screen == .clipboard {
-            // 应用自己写进去的不算「处理过」：解析页照常提示
-            UIPasteboard.general.string = "7.94 复制打开抖音，看看【山野散步的作品】雨后的西湖 https://v.douyin.com/iRNBho6/ 07/12 Gbq:/"
+            // What the app wrote itself doesn't count as "handled": the Resolve page prompts as usual
+            UIPasteboard.general.string = "7.94 Copy and open Douyin to see [Hillside Walks's posts] West Lake after the rain https://v.douyin.com/iRNBho6/ 07/12 Gbq:/"
         }
         demoResult = makeResult(images: images, port: port)
         biliResult = makeBiliResult(images: images, port: port)
@@ -152,16 +152,16 @@ enum ScreenshotMode {
         return Directories(support: support, documents: documents)
     }
 
-    /// 账号仓库已把演示账号读进内存：从钥匙串删掉（只删本次写入的）
+    /// The account store has read the demo accounts into memory: delete them from the keychain (only the ones written this time)
     @MainActor
     static func accountsLoaded() {
         for key in seededKeychainKeys { Keychain.delete(key) }
         seededKeychainKeys = []
     }
 
-    /// 偏好设置写进参数域（优先级最高、不落盘，退出即失效）
+    /// Preferences go into the argument domain (highest priority, not persisted, gone on exit)
     private static func applyDefaults(_ screen: Screen) {
-        // 哔哩哔哩的登录已失效（「我的」页红点、作品页的重新登录提示），其余有效
+        // Bilibili's login has expired (red dot on the "Me" tab, re-sign-in hint on the post page); the rest are valid
         let health: [String: AccountStore.HealthRecord] = Dictionary(uniqueKeysWithValues: demoAccounts.map {
             ($0.kind.rawValue, AccountStore.HealthRecord(expired: $0.kind == .bilibili, checkedAt: Date()))
         })
@@ -185,11 +185,11 @@ enum ScreenshotMode {
         ]
         if let data = try? JSONEncoder().encode(health) { overrides["accountHealth"] = data }
         if !screen.isFresh {
-            // 「我的」页网盘卡片上的容量（上次取到的缓存）
+            // Capacity on the "Me" tab drive cards (last cached value)
             let tb: Int64 = 1 << 40
             let quotas = [
-                "quark": CachedQuota(used: tb * 138 / 100, total: tb * 6, owner: "云端小陈"),
-                "baidu": CachedQuota(used: tb * 162 / 100, total: tb * 205 / 100, owner: "陈小舟"),
+                "quark": CachedQuota(used: tb * 138 / 100, total: tb * 6, owner: "Cloud Chen"),
+                "baidu": CachedQuota(used: tb * 162 / 100, total: tb * 205 / 100, owner: "Zhou Chen"),
                 "pan123": CachedQuota(used: tb * 31 / 100, total: tb * 2, owner: "chenzhou"),
             ]
             if let data = try? JSONEncoder().encode(quotas) { overrides["accounts.quotaCache"] = data }
@@ -200,17 +200,17 @@ enum ScreenshotMode {
         defaults.setVolatileDomain(domain, forName: UserDefaults.argumentDomain)
     }
 
-    // MARK: 演示账号
+    // MARK: Demo accounts
 
     private static let demoAccounts: [(kind: AccountKind, names: [String])] = [
-        (.quark, ["云端小陈", "小陈的工作号"]),
-        (.baidu, ["陈小舟"]),
+        (.quark, ["Cloud Chen", "Chen (work)"]),
+        (.baidu, ["Zhou Chen"]),
         (.pan123, ["chenzhou"]),
-        (.bilibili, ["小陈不吃香菜"]),
-        (.xiaohongshu, ["山野散步"]),
+        (.bilibili, ["Chen, no cilantro"]),
+        (.xiaohongshu, ["Hillside Walks"]),
     ]
 
-    /// 只在模拟器上、且该平台本机没有账号时写入；AppModel 建好账号仓库后由 accountsLoaded 立即删掉
+    /// Written only on the simulator and only when the platform has no account on this device; deleted by accountsLoaded right after AppModel builds the account store
     @MainActor
     private static func seedAccounts() {
         #if targetEnvironment(simulator)
@@ -231,14 +231,14 @@ enum ScreenshotMode {
         #endif
     }
 
-    // MARK: 演示链接
+    // MARK: Demo links
 
     static let designShareURL = "https://pan.quark.cn/s/7f3a9c2e1b4d"
 
-    /// 各页面打开的链接
+    /// The link each screen opens
     static var demoLink: String {
         switch screen {
-        case .detect: return "链接: https://pan.baidu.com/s/1Xa9kLmN2bQ7rTcV 提取码: 8k2m 复制这段内容后打开百度网盘手机App，操作更方便哦"
+        case .detect: return "Link: https://pan.baidu.com/s/1Xa9kLmN2bQ7rTcV Access code: 8k2m Copy this and open the Baidu Netdisk app for easier access"
         case .resolving, .resolveFailed: return "https://www.bilibili.com/video/BV1xK4y1Z7aB"
         case .github: return "https://github.com/mengangs/Cloudn"
         case .collecting: return "https://www.douyin.com/user/MS4wLjABAAAAv7iSuuXDJGDvJkmH_vz1qkDZYo1apxgzaxdBSeIuPi2tKj"
@@ -249,25 +249,25 @@ enum ScreenshotMode {
         }
     }
 
-    // MARK: 收藏与最近记录
+    // MARK: Bookmarks and recents
 
     private static func writeBookmarks(support: URL) {
         let now = Date()
         let bookmarks = [
-            Bookmark(title: "每周壁纸", text: "https://pan.quark.cn/s/2b8e4f6a9c1d", source: "夸克网盘", createdAt: now.addingTimeInterval(-86_400 * 3)),
-            Bookmark(title: "纪录片合集", text: "https://pan.xunlei.com/s/VNa1b2c3d4e5f6g7h8", source: "迅雷网盘", createdAt: now.addingTimeInterval(-86_400 * 5)),
+            Bookmark(title: "Weekly Wallpapers", text: "https://pan.quark.cn/s/2b8e4f6a9c1d", source: "Quark Drive", createdAt: now.addingTimeInterval(-86_400 * 3)),
+            Bookmark(title: "Documentary Collection", text: "https://pan.xunlei.com/s/VNa1b2c3d4e5f6g7h8", source: "Xunlei Drive", createdAt: now.addingTimeInterval(-86_400 * 5)),
             Bookmark(title: "Cloudn", text: "https://github.com/mengangs/Cloudn", source: "GitHub", createdAt: now.addingTimeInterval(-86_400 * 6)),
-            Bookmark(title: "常用工具", text: "https://wwi.lanzoux.com/b0f1a2b3c", source: "蓝奏云", createdAt: now.addingTimeInterval(-86_400 * 9)),
+            Bookmark(title: "Handy Tools", text: "https://wwi.lanzoux.com/b0f1a2b3c", source: "Lanzou Cloud", createdAt: now.addingTimeInterval(-86_400 * 9)),
         ]
         let history = [
-            Bookmark(title: "设计素材合集", text: designShareURL, source: "夸克网盘", createdAt: now.addingTimeInterval(-12 * 60)),
-            Bookmark(title: "雨后的西湖，苏堤一路走到断桥", text: "https://www.xiaohongshu.com/explore/66f1a2b3000000001e03c4d5",
-                     source: "小红书", createdAt: now.addingTimeInterval(-35 * 60)),
-            Bookmark(title: "期末复习资料", text: "https://pan.baidu.com/s/1Xa9kLmN2bQ7rTcV?pwd=8k2m", source: "百度网盘",
+            Bookmark(title: "Design Assets", text: designShareURL, source: "Quark Drive", createdAt: now.addingTimeInterval(-12 * 60)),
+            Bookmark(title: "West Lake after the rain, along Su Causeway to Broken Bridge", text: "https://www.xiaohongshu.com/explore/66f1a2b3000000001e03c4d5",
+                     source: "Xiaohongshu", createdAt: now.addingTimeInterval(-35 * 60)),
+            Bookmark(title: "Final Exam Notes", text: "https://pan.baidu.com/s/1Xa9kLmN2bQ7rTcV?pwd=8k2m", source: "Baidu Netdisk",
                      createdAt: now.addingTimeInterval(-2 * 3600)),
-            Bookmark(title: "城市夜景延时摄影", text: "https://www.bilibili.com/video/BV1xK4y1Z7aB", source: "哔哩哔哩",
+            Bookmark(title: "City Night Timelapse", text: "https://www.bilibili.com/video/BV1xK4y1Z7aB", source: "Bilibili",
                      createdAt: now.addingTimeInterval(-5 * 3600)),
-            Bookmark(title: "SwiftUI 实战课程", text: "https://www.123pan.com/s/aBcD-Ef9Gh", source: "123 云盘",
+            Bookmark(title: "SwiftUI in Practice", text: "https://www.123pan.com/s/aBcD-Ef9Gh", source: "123Pan",
                      createdAt: now.addingTimeInterval(-26 * 3600)),
             Bookmark(title: "mengangs/Cloudn", text: "https://github.com/mengangs/Cloudn", source: "GitHub",
                      createdAt: now.addingTimeInterval(-50 * 3600)),
@@ -277,10 +277,10 @@ enum ScreenshotMode {
         if let data = try? encoder.encode(history) { try? data.write(to: support.appendingPathComponent("history.json")) }
     }
 
-    // MARK: 下载任务
+    // MARK: Download tasks
 
-    /// 直接写下载引擎的任务表（downloads.json），引擎启动时照常读取。
-    /// 「下载中」的两个任务以排队状态写入、带上已下好的分片与预留好的数据文件，引擎回到前台后从本机限速服务续传
+    /// Writes the download engine's task table (downloads.json) directly; the engine reads it at startup as usual.
+    /// The two "downloading" tasks are written as queued, with finished segments and a preallocated data file; once the engine is in the foreground it resumes from the local rate-limited service
     private static func writeDownloads(support: URL, port: UInt16) {
         let fm = FileManager.default
         let now = Date()
@@ -296,7 +296,7 @@ enum ScreenshotMode {
             if let rate {
                 if port > 0 {
                     url = "http://127.0.0.1:\(port)/\(id.uuidString.prefix(8)).bin?size=\(total)&rate=\(rate)"
-                    // 续传用的数据文件：按总长预留（稀疏文件，不真的占空间）
+                    // Data file for resuming: preallocated to the full length (sparse file, takes no real space)
                     let dir = support.appendingPathComponent("work/\(id.uuidString)", isDirectory: true)
                     try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
                     let file = dir.appendingPathComponent("data")
@@ -334,28 +334,28 @@ enum ScreenshotMode {
 
         let mb: Int64 = 1024 * 1024
         let groupOnly = screen == .downloadsGroup
-        // 排在最前（最新）的排队任务等前两个下载中的任务（同时下载上限 2）
+        // The newest queued task at the top waits for the two downloading tasks (concurrent download limit 2)
         if !groupOnly {
-            add("期末复习资料.zip", source: "百度网盘", total: 128 * mb, status: .queued, ago: 40)
-            add("雨后的西湖_1080P.mp4", source: "小红书", total: 86 * mb + 412_000, status: .running, received: 49 * mb,
+            add("Final Exam Notes.zip", source: "Baidu Netdisk", total: 128 * mb, status: .queued, ago: 40)
+            add("West Lake after the rain_1080P.mp4", source: "Xiaohongshu", total: 86 * mb + 412_000, status: .running, received: 49 * mb,
                 ago: 90, rate: 3_400_000)
-            add("河西走廊 第3集.mkv", source: "夸克网盘", total: 1_502 * mb, status: .running, received: 583 * mb,
+            add("Hexi Corridor Ep 3.mkv", source: "Quark Drive", total: 1_502 * mb, status: .running, received: 583 * mb,
                 ago: 240, rate: 5_900_000)
-            add("SwiftUI 实战 第12讲.mp4", source: "123 云盘", total: 642 * mb, status: .paused, received: 251 * mb, ago: 2 * 3600)
+            add("SwiftUI in Practice Lesson 12.mp4", source: "123Pan", total: 642 * mb, status: .paused, received: 251 * mb, ago: 2 * 3600)
         }
-        // 没有来源信息、不能重新取链的失败任务：重试仍用原地址（与分组里能换链的那个对照）
-        add("演唱会现场 4K.mp4", source: "百度网盘", total: 2_150 * mb, status: .failed, received: 304 * mb, ago: 3 * 3600,
-            error: "HTTP 403：直链已失效或被拒绝，请重新解析后下载")
+        // A failed task with no source info that can't fetch a new link: retry still uses the original URL (contrast with the refreshable one in the group)
+        add("Live Concert 4K.mp4", source: "Baidu Netdisk", total: 2_150 * mb, status: .failed, received: 304 * mb, ago: 3 * 3600,
+            error: "HTTP 403: the direct link expired or was refused; resolve again and download")
 
-        // 一个网盘分享里的一组文件（和「最近」里的分享对应，解析页会显示 3/5）
-        let design = DownloadGroup(title: "设计素材合集")
+        // A set of files from one drive share (matches the share in "Recent"; the Resolve page shows 3/5)
+        let design = DownloadGroup(title: "Design Assets")
         func origin(_ fid: String, _ name: String, _ size: Int64) -> ShareOrigin {
             ShareOrigin(platform: .quark, shareURL: designShareURL, pwd: "",
                         file: ShareFile(fid: fid, name: name, size: size, isDirectory: false, parentId: "0"))
         }
         for (index, file) in DemoShareService.designFiles.enumerated() {
-            add(file.name, source: "夸克网盘", total: file.size, status: file.status, received: file.received, ago: 4 * 3600 + Double(index),
-                finishedAgo: file.status == .completed ? 4 * 3600 - 300 : nil, error: file.error, folder: "设计素材合集",
+            add(file.name, source: "Quark Drive", total: file.size, status: file.status, received: file.received, ago: 4 * 3600 + Double(index),
+                finishedAgo: file.status == .completed ? 4 * 3600 - 300 : nil, error: file.error, folder: "Design Assets",
                 group: design, origin: origin(file.fid, file.name, file.size))
         }
 
@@ -363,15 +363,15 @@ enum ScreenshotMode {
             if let data = try? JSONSerialization.data(withJSONObject: list) { try? data.write(to: support.appendingPathComponent("downloads.json")) }
             return
         }
-        add("城市夜景延时_4K.mp4", source: "哔哩哔哩", total: 237 * mb, status: .completed, ago: 5 * 3600, finishedAgo: 5 * 3600 - 600)
+        add("City Night Timelapse_4K.mp4", source: "Bilibili", total: 237 * mb, status: .completed, ago: 5 * 3600, finishedAgo: 5 * 3600 - 600)
 
-        let album = DownloadGroup(title: "雨后的西湖")
+        let album = DownloadGroup(title: "West Lake after the rain")
         let sizes: [Int64] = [2_811_000, 3_402_000, 2_190_000, 4_018_000, 2_655_000, 3_120_000]
         for (index, size) in sizes.enumerated() {
-            add("雨后的西湖_\(index + 1).jpg", source: "小红书", total: size, status: .completed, ago: 26 * 3600 + Double(index),
-                finishedAgo: 26 * 3600 - 60, folder: "雨后的西湖", group: album)
+            add("West Lake after the rain_\(index + 1).jpg", source: "Xiaohongshu", total: size, status: .completed, ago: 26 * 3600 + Double(index),
+                finishedAgo: 26 * 3600 - 60, folder: "West Lake after the rain", group: album)
         }
-        add("黄昏的湖.png", source: "夸克网盘", total: 8 * mb + 620_000, status: .completed, ago: 50 * 3600, finishedAgo: 50 * 3600 - 30)
+        add("Lake at Dusk.png", source: "Quark Drive", total: 8 * mb + 620_000, status: .completed, ago: 50 * 3600, finishedAgo: 50 * 3600 - 30)
         add("Cloudn-1.4.0.ipa", source: "GitHub", total: 18 * mb + 300_000, status: .completed, ago: 72 * 3600, finishedAgo: 72 * 3600 - 20)
 
         if let data = try? JSONSerialization.data(withJSONObject: list) {
@@ -379,7 +379,7 @@ enum ScreenshotMode {
         }
     }
 
-    // MARK: 解析结果
+    // MARK: Parse results
 
     private struct MediaFiles {
         var cover = ""
@@ -389,82 +389,82 @@ enum ScreenshotMode {
         var thumbs: [String] = []
     }
 
-    /// 本机限速服务上的地址（真能下载，有进度）；服务没起来时是个不存在的地址
+    /// URL on the local rate-limited service (really downloadable, with progress); a nonexistent URL if the service didn't start
     private static func demoURL(_ port: UInt16, _ name: String, size: Int64, rate: Int64 = 2_600_000) -> String {
         port > 0 ? "http://127.0.0.1:\(port)/\(name)?size=\(size)&rate=\(rate)" : "https://cloudn.invalid/\(name)"
     }
 
     @MainActor
     private static func makeResult(images: MediaFiles, port: UInt16) -> VideoParseResult {
-        let title = "雨后的西湖，苏堤一路走到断桥"
+        let title = "West Lake after the rain, along Su Causeway to Broken Bridge"
         var medias = [
-            VideoMedia(url: demoURL(port, "video_1080.mp4", size: 90_596_966), kind: .video, fileName: "雨后的西湖_1080P.mp4",
+            VideoMedia(url: demoURL(port, "video_1080.mp4", size: 90_596_966), kind: .video, fileName: "West Lake after the rain_1080P.mp4",
                        size: 90_596_966, quality: "1080P", variantGroup: "main"),
-            VideoMedia(url: demoURL(port, "video_720.mp4", size: 43_201_331), kind: .video, fileName: "雨后的西湖_720P.mp4",
+            VideoMedia(url: demoURL(port, "video_720.mp4", size: 43_201_331), kind: .video, fileName: "West Lake after the rain_720P.mp4",
                        size: 43_201_331, quality: "720P", variantGroup: "main"),
-            VideoMedia(url: demoURL(port, "video_540.mp4", size: 23_907_123), kind: .video, fileName: "雨后的西湖_540P.mp4",
+            VideoMedia(url: demoURL(port, "video_540.mp4", size: 23_907_123), kind: .video, fileName: "West Lake after the rain_540P.mp4",
                        size: 23_907_123, quality: "540P", variantGroup: "main"),
         ]
         for (index, url) in images.photos.enumerated() {
-            medias.append(VideoMedia(url: url, kind: .image, fileName: "雨后的西湖_\(index + 1).jpg", size: 2_400_000 + Int64(index) * 310_000))
+            medias.append(VideoMedia(url: url, kind: .image, fileName: "West Lake after the rain_\(index + 1).jpg", size: 2_400_000 + Int64(index) * 310_000))
         }
-        // 第 2 张是实况照片：同名加 _live 的视频挂在图片上
-        medias.append(VideoMedia(url: demoURL(port, "live_2.mp4", size: 3_280_000), kind: .video, fileName: "雨后的西湖_2_live.mp4",
+        // Image 2 is a live photo: the same-named video with _live hangs off the image
+        medias.append(VideoMedia(url: demoURL(port, "live_2.mp4", size: 3_280_000), kind: .video, fileName: "West Lake after the rain_2_live.mp4",
                                  size: 3_280_000))
         return VideoParseResult(
-            platform: .xiaohongshu, title: title, author: "山野散步", avatar: images.avatar, cover: images.cover,
-            text: "下了一整夜的雨，清早的西湖起了薄雾。从苏堤南口一路慢慢走到断桥，柳枝还挂着水珠，湖面安静得像一面镜子。\n\n#西湖 #杭州 #雨天 #city walk",
+            platform: .xiaohongshu, title: title, author: "Hillside Walks", avatar: images.avatar, cover: images.cover,
+            text: "It rained all night, and early morning mist rose over West Lake. I walked slowly from the south end of Su Causeway to Broken Bridge, willow branches still dripping, the lake as still as a mirror.\n\n#WestLake #Hangzhou #RainyDay #citywalk",
             timestamp: 1_792_312_920, url: "https://www.xiaohongshu.com/explore/66f1a2b3000000001e03c4d5",
-            medias: medias, authorID: "shanye", fileBase: "雨后的西湖")
+            medias: medias, authorID: "shanye", fileBase: "West Lake after the rain")
     }
 
-    /// 哔哩哔哩：四档清晰度（音视频分轨），两条字幕
+    /// Bilibili: four quality tiers (separate audio/video tracks), two subtitles
     @MainActor
     private static func makeBiliResult(images: MediaFiles, port: UInt16) -> VideoParseResult {
         let mb: Int64 = 1024 * 1024
         let audio = demoURL(port, "bili_audio.m4s", size: 21 * mb)
-        let levels: [(String, Int64)] = [("4K", 1_146 * mb), ("1080P 60帧", 486 * mb), ("1080P", 312 * mb), ("720P", 156 * mb)]
+        let levels: [(String, Int64)] = [("4K", 1_146 * mb), ("1080P 60fps", 486 * mb), ("1080P", 312 * mb), ("720P", 156 * mb)]
         let medias = levels.enumerated().map { index, level in
-            VideoMedia(url: demoURL(port, "bili_\(index).m4s", size: level.1), kind: .video, fileName: "城市夜景延时摄影_\(level.0).mp4",
+            VideoMedia(url: demoURL(port, "bili_\(index).m4s", size: level.1), kind: .video, fileName: "City Night Timelapse_\(level.0).mp4",
                        size: level.1, quality: level.0, audioURL: audio, variantGroup: "main")
         }
         let subtitles = [
-            SubtitleTrack(name: "中文（自动生成）", language: "ai-zh", url: "https://cloudn.invalid/sub_zh.json", format: .biliJSON, automatic: true),
+            SubtitleTrack(name: "Chinese (auto-generated)", language: "ai-zh", url: "https://cloudn.invalid/sub_zh.json", format: .biliJSON, automatic: true),
             SubtitleTrack(name: "English", language: "en", url: "https://cloudn.invalid/sub_en.json", format: .biliJSON),
         ]
         return VideoParseResult(
-            platform: .bilibili, title: "城市夜景延时摄影｜从外滩到陆家嘴的 24 小时", author: "光影旅人", avatar: images.avatar,
+            platform: .bilibili, title: "City Night Timelapse | 24 Hours from the Bund to Lujiazui", author: "Light Traveler", avatar: images.avatar,
             cover: images.biliCover,
-            text: "用了三个晚上拍完的延时，素材 4000 多张。器材和后期流程放在简介里，欢迎交流～",
+            text: "A timelapse shot over three nights from 4,000+ frames. Gear and editing workflow are in the description. Questions welcome!",
             timestamp: 1_791_964_800, url: "https://www.bilibili.com/video/BV1xK4y1Z7aB", medias: medias, subtitles: subtitles,
-            fileBase: "城市夜景延时摄影")
+            fileBase: "City Night Timelapse")
     }
 
-    /// 作者主页：一串作品，默认全选
+    /// Author profile: a list of posts, all selected by default
     @MainActor
     private static func makeCollection(images: MediaFiles) -> VideoParseResult {
         let titles: [(String, Double)] = [
-            ("雨后的西湖，苏堤一路走到断桥", 48), ("龙井村的清晨，茶园里的雾", 63), ("灵隐寺旁的小路，秋天来了", 37),
-            ("九溪十八涧徒步全程", 512), ("南宋御街夜市，吃了一整条街", 214), ("满觉陇的桂花开了", 29),
-            ("西溪湿地划船，水面像镜子", 95), ("北山街的梧桐，下午四点的光", 41), ("径山寺看日出", 128),
-            ("城隍阁俯瞰西湖夜景", 57), ("杨公堤骑行一圈", 302), ("宝石山看日落，人比云多", 76),
+            ("West Lake after the rain, along Su Causeway to Broken Bridge", 48), ("Morning in Longjing Village, mist over the tea fields", 63), ("The path by Lingyin Temple, autumn is here", 37),
+            ("Full hike of Nine Creeks and Eighteen Gullies", 512), ("Southern Song Imperial Street night market, ate the whole street", 214), ("Osmanthus is blooming in Manjuelong", 29),
+            ("Boating in Xixi Wetland, water like a mirror", 95), ("Plane trees on Beishan Street, 4 p.m. light", 41), ("Sunrise at Jingshan Temple", 128),
+            ("West Lake at night from Chenghuang Pavilion", 57), ("A bike loop around Yanggong Causeway", 302), ("Sunset from Baoshi Hill, more people than clouds", 76),
         ]
         let entries = titles.enumerated().map { index, item in
             VideoEntry(title: item.0, url: "https://www.xiaohongshu.com/explore/66f1a2b3000000001e03c4\(String(format: "%02d", index))",
                        duration: item.1, cover: images.thumbs.isEmpty ? "" : images.thumbs[index % images.thumbs.count])
         }
-        return VideoParseResult(platform: .xiaohongshu, title: "山野散步的作品", author: "山野散步", avatar: images.avatar,
+        return VideoParseResult(platform: .xiaohongshu, title: "Hillside Walks's posts", author: "Hillside Walks", avatar: images.avatar,
                                 url: "https://www.xiaohongshu.com/user/profile/5f1a2b3c000000000101d4e5", entries: entries)
     }
 
-    /// 解析入口（ResolveView）先问这里：解析中 / 解析失败几个页面返回演示结果或报错；其余页面返回 nil，照常解析
+    /// The resolve entry point (ResolveView) asks here first: the resolving / resolve-failed screens return a demo result or an error; other screens return nil and resolve as usual
     @MainActor
     static func parse(_ link: DetectedVideoLink) async throws -> VideoParseResult? {
         switch screen {
         case .resolving:
             try await Task.sleep(for: .seconds(3600))
         case .collecting:
-            // 翻页解析：已获取数一页页涨上去，然后停在获取中
+            // Paged parsing: the fetched count climbs page by page, then stays fetching
             for fetched in stride(from: 18, through: 54, by: 18) {
                 CollectionProgress.report(fetched: fetched, total: 128)
                 try await Task.sleep(for: .milliseconds(500))
@@ -472,21 +472,21 @@ enum ScreenshotMode {
             try await Task.sleep(for: .seconds(3600))
         case .resolveFailed:
             try await Task.sleep(for: .milliseconds(600))
-            throw CloudnError("该视频需要登录后才能观看")
+            throw CloudnError("This video requires signing in to watch")
         default:
             return nil
         }
         return nil
     }
 
-    /// 截图模式下网盘分享、转存、我的网盘都用本地演示数据；正常启动返回 nil
+    /// In screenshot mode drive shares, saving and My Drive all use local demo data; returns nil on normal launch
     @MainActor
     static func shareService(for platform: SharePlatform) -> DemoShareService? {
         guard let screen else { return nil }
         return DemoShareService(platform: platform, screen: screen, port: server.port)
     }
 
-    // MARK: 图片与预览文件（运行时生成，不依赖网络）
+    // MARK: Images and preview files (generated at runtime, no network needed)
 
     @MainActor
     private static func writeMedia(media: URL, documents: URL) -> MediaFiles {
@@ -508,55 +508,55 @@ enum ScreenshotMode {
                  media.appendingPathComponent("thumb_\(index + 1).png"))
         }
 
-        let imageURL = documents.appendingPathComponent("黄昏的湖.png")
+        let imageURL = documents.appendingPathComponent("Lake at Dusk.png")
         if !save(Artwork.render(CGSize(width: 1200, height: 1600), palette: .dusk, seed: 2), imageURL).isEmpty {
             previewImageURL = imageURL
         }
-        let textURL = documents.appendingPathComponent("下载说明.txt")
+        let textURL = documents.appendingPathComponent("Download Guide.txt")
         if (try? Data(previewText.utf8).write(to: textURL)) != nil { previewTextURL = textURL }
         return files
     }
 
     private static let previewText = """
-        Cloudn 下载说明
+        Cloudn Download Guide
 
-        一、支持的链接
-        · 网盘分享：夸克、UC、百度、迅雷、115、123、139、光鸭、蓝奏云、蓝奏云优享版
-        · 短视频与图集：抖音、小红书、哔哩哔哩、微博、快手、X、Instagram、TikTok 等
-        · GitHub 仓库、Release 与用户主页；磁力链接与种子文件
+        1. Supported links
+        · Drive shares: Quark, UC, Baidu, Xunlei, 115, 123, 139, GuangYa, Lanzou Cloud, Lanzou Cloud Plus
+        · Short videos and galleries: Douyin, Xiaohongshu, Bilibili, Weibo, Kuaishou, X, Instagram, TikTok and more
+        · GitHub repositories, Releases and user profiles; magnet links and torrent files
 
-        二、下载
-        1. 在「解析」页粘贴链接，打开分享或作品页。
-        2. 点文件右侧的下载键，或多选后「下载所选」。
-        3. 下载页可以暂停、继续、重新获取直链；切到后台后普通文件由系统继续下载。
+        2. Downloading
+        1. Paste a link on the "Resolve" tab to open the share or post.
+        2. Tap the download button next to a file, or select several and tap "Download Selected".
+        3. On the Downloads tab you can pause, resume and refresh direct links; regular files keep downloading in the background.
 
-        三、文件在哪里
-        下载完成的文件在「文件」App →「我的 iPhone」→ Cloudn。
-        也可以在设置里选一个文件夹（如 iCloud 云盘），完成后自动移过去。
+        3. Where files go
+        Finished files are in the Files app → On My iPhone → Cloudn.
+        You can also pick a folder in Settings (like iCloud Drive) and finished files move there automatically.
 
-        四、常见问题
-        · 直链过期（HTTP 403 / 404）：长按任务，选「重新获取直链并继续」。
-        · 夸克未登录只能下载约 50MB 以内的文件，登录后不限大小。
-        · m3u8 与分轨视频会在下载完成后自动合并为 MP4。
+        4. FAQ
+        · Expired direct link (HTTP 403 / 404): long-press the task and choose "Refresh Direct Link and Resume".
+        · Without signing in, Quark only allows files up to about 50MB; signed in there's no size limit.
+        · m3u8 and separate-track videos are merged into MP4 automatically after downloading.
 
-        登录凭据只保存在本机钥匙串，只发给对应平台。
+        Sign-in credentials are stored only in this device's keychain and sent only to the matching platform.
         """
 
-    // MARK: 批量与嗅探
+    // MARK: Batch and sniffing
 
-    /// 批量任务：前几条已加入下载、一条失败、一条正在解析、其余等待
+    /// Batch job: the first few added to downloads, one failed, one resolving, the rest waiting
     @MainActor
     static func makeBatch() -> BatchJob {
-        let titles = ["城市夜景延时摄影", "龙井村的清晨", "九溪十八涧徒步全程", "南宋御街夜市", "满觉陇的桂花开了",
-                      "西溪湿地划船", "径山寺看日出", "宝石山看日落"]
-        let job = BatchJob(title: "批量下载 \(titles.count) 个", entries: titles.enumerated().map { index, title in
+        let titles = ["City Night Timelapse", "Morning in Longjing Village", "Nine Creeks Full Hike", "Imperial Street Night Market", "Osmanthus in Manjuelong",
+                      "Boating in Xixi Wetland", "Sunrise at Jingshan Temple", "Sunset from Baoshi Hill"]
+        let job = BatchJob(title: "Batch download of \(titles.count)", entries: titles.enumerated().map { index, title in
             (title: title, url: "https://www.bilibili.com/video/BV1xK4y1Z7a\(index)")
         })
-        job.setDemoStates([.added(1), .added(3), .added(1), .failed("作品已删除或仅作者可见"), .parsing], running: true)
+        job.setDemoStates([.added(1), .added(3), .added(1), .failed("The post was deleted or is visible only to the author"), .parsing], running: true)
         return job
     }
 
-    /// 网页嗅探：本机服务上的一个演示视频页，放好已探测的结果
+    /// Web sniffer: a demo video page on the local service, with the detected results already in place
     @MainActor
     static func makeSniffer() -> SnifferBrowser {
         let port = server.port
@@ -576,9 +576,9 @@ enum ScreenshotMode {
     }
 }
 
-// MARK: - 演示网盘
+// MARK: - Demo drive
 
-/// 网盘分享 / 转存 / 我的网盘的演示数据。分享页的几种出错状态按截图页面给出
+/// Demo data for drive shares / saving / My Drive. The share page's error states depend on the screenshot screen
 struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
     let platform: SharePlatform
     let screen: ScreenshotMode.Screen
@@ -588,7 +588,7 @@ struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
         let fid: String
         let name: String
         let size: Int64
-        /// 下载页里这个文件的状态（分享页行尾据此显示已下载 / 暂停 / 失败）
+        /// This file's status on the Downloads page (the share page's row end shows downloaded / paused / failed from it)
         let status: DownloadStatus
         var received: Int64 = 0
         var error: String?
@@ -596,13 +596,13 @@ struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
 
     private static let mb: Int64 = 1024 * 1024
 
-    /// 「设计素材合集」根目录里已经下载过的几个文件
+    /// Files in the "Design Assets" root that were already downloaded
     static let designFiles: [DesignFile] = [
-        DesignFile(fid: "f1", name: "图标集 v3.zip", size: 48 * mb, status: .completed),
-        DesignFile(fid: "f2", name: "品牌手册.pdf", size: 12 * mb + 400_000, status: .completed),
-        DesignFile(fid: "f3", name: "海报模板.psd", size: 286 * mb, status: .completed),
-        DesignFile(fid: "f4", name: "样机素材.zip", size: 412 * mb, status: .paused, received: 120 * mb),
-        DesignFile(fid: "f5", name: "字体包.zip", size: 96 * mb, status: .failed, error: "HTTP 404：文件不存在或直链已过期"),
+        DesignFile(fid: "f1", name: "Icon Set v3.zip", size: 48 * mb, status: .completed),
+        DesignFile(fid: "f2", name: "Brand Guidelines.pdf", size: 12 * mb + 400_000, status: .completed),
+        DesignFile(fid: "f3", name: "Poster Template.psd", size: 286 * mb, status: .completed),
+        DesignFile(fid: "f4", name: "Mockups.zip", size: 412 * mb, status: .paused, received: 120 * mb),
+        DesignFile(fid: "f5", name: "Fonts.zip", size: 96 * mb, status: .failed, error: "HTTP 404: the file doesn't exist or the direct link expired"),
     ]
 
     private static func stamp(_ daysAgo: Double) -> String {
@@ -615,16 +615,16 @@ struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
         try await Task.sleep(for: .milliseconds(500))
         switch screen {
         case .sharePassword where (pwd ?? "").isEmpty:
-            throw CloudnError("此\(platform.displayName)分享需要提取码，请填写后重新解析")
+            throw CloudnError("This \(platform.displayName) share needs an access code; enter it and resolve again")
         case .shareExpired:
-            throw CloudnError("\(platform.displayName)分享已过期或已被分享者取消")
+            throw CloudnError("The \(platform.displayName) share has expired or was cancelled by the sharer")
         default:
             break
         }
         let title = switch screen {
-        case .sharePassword: "期末复习资料"
-        case .shareGuest: "纪录片合集"
-        default: "设计素材合集"
+        case .sharePassword: "Final Exam Notes"
+        case .shareGuest: "Documentary Collection"
+        default: "Design Assets"
         }
         return ShareSession(platform: platform, shareId: share.shareId, stoken: "demo", title: title)
     }
@@ -633,29 +633,29 @@ struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
         try await Task.sleep(for: .milliseconds(300))
         let mb = Self.mb
         switch session.title {
-        case "纪录片合集":
+        case "Documentary Collection":
             return [
-                ShareFile(fid: "d1", name: "河西走廊", size: 0, isDirectory: true, modified: Self.stamp(12)),
-                ShareFile(fid: "d2", name: "航拍中国 第四季", size: 0, isDirectory: true, modified: Self.stamp(30)),
-                ShareFile(fid: "v1", name: "如果国宝会说话 第1集.mp4", size: 412 * mb, isDirectory: false, modified: Self.stamp(40)),
-                ShareFile(fid: "v2", name: "如果国宝会说话 第2集.mp4", size: 398 * mb, isDirectory: false, modified: Self.stamp(40)),
-                ShareFile(fid: "v3", name: "字幕合集.zip", size: 3 * mb, isDirectory: false, modified: Self.stamp(41)),
+                ShareFile(fid: "d1", name: "Hexi Corridor", size: 0, isDirectory: true, modified: Self.stamp(12)),
+                ShareFile(fid: "d2", name: "Aerial China Season 4", size: 0, isDirectory: true, modified: Self.stamp(30)),
+                ShareFile(fid: "v1", name: "If Treasures Could Talk Ep 1.mp4", size: 412 * mb, isDirectory: false, modified: Self.stamp(40)),
+                ShareFile(fid: "v2", name: "If Treasures Could Talk Ep 2.mp4", size: 398 * mb, isDirectory: false, modified: Self.stamp(40)),
+                ShareFile(fid: "v3", name: "Subtitles.zip", size: 3 * mb, isDirectory: false, modified: Self.stamp(41)),
             ]
-        case "期末复习资料":
+        case "Final Exam Notes":
             return [
-                ShareFile(fid: "p1", name: "高等数学 重点整理.pdf", size: 18 * mb, isDirectory: false, modified: Self.stamp(3)),
-                ShareFile(fid: "p2", name: "线性代数 习题答案.pdf", size: 9 * mb, isDirectory: false, modified: Self.stamp(3)),
+                ShareFile(fid: "p1", name: "Calculus Key Points.pdf", size: 18 * mb, isDirectory: false, modified: Self.stamp(3)),
+                ShareFile(fid: "p2", name: "Linear Algebra Answers.pdf", size: 9 * mb, isDirectory: false, modified: Self.stamp(3)),
             ]
         default:
             return [
-                ShareFile(fid: "d1", name: "源文件", size: 0, isDirectory: true, modified: Self.stamp(6)),
-                ShareFile(fid: "d2", name: "灵感参考", size: 0, isDirectory: true, modified: Self.stamp(8)),
+                ShareFile(fid: "d1", name: "Source Files", size: 0, isDirectory: true, modified: Self.stamp(6)),
+                ShareFile(fid: "d2", name: "Inspiration", size: 0, isDirectory: true, modified: Self.stamp(8)),
             ] + Self.designFiles.map {
                 ShareFile(fid: $0.fid, name: $0.name, size: $0.size, isDirectory: false, parentId: "0", modified: Self.stamp(6))
             } + [
-                ShareFile(fid: "f6", name: "封面预览.jpg", size: 2 * mb + 310_000, isDirectory: false, modified: Self.stamp(6)),
-                ShareFile(fid: "f7", name: "使用说明.txt", size: 4_200, isDirectory: false, modified: Self.stamp(6)),
-                ShareFile(fid: "f8", name: "品牌宣传片.mp4", size: 1_240 * mb, isDirectory: false, modified: Self.stamp(7)),
+                ShareFile(fid: "f6", name: "Cover Preview.jpg", size: 2 * mb + 310_000, isDirectory: false, modified: Self.stamp(6)),
+                ShareFile(fid: "f7", name: "Readme.txt", size: 4_200, isDirectory: false, modified: Self.stamp(6)),
+                ShareFile(fid: "f8", name: "Brand Film.mp4", size: 1_240 * mb, isDirectory: false, modified: Self.stamp(7)),
             ]
         }
     }
@@ -666,14 +666,14 @@ struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
         return DownloadLink(fileName: file.name, url: url, size: file.size, headers: [:])
     }
 
-    // MARK: 转存
+    // MARK: Save to drive
 
     var rootFolderId: String { "0" }
 
     func listFolders(_ parentId: String) async throws -> [ShareFile] {
         try await Task.sleep(for: .milliseconds(300))
         guard parentId == rootFolderId else { return [] }
-        return ["来自分享", "工作", "学习资料", "照片备份", "电影"].enumerated().map {
+        return ["From Shares", "Work", "Study", "Photo Backup", "Movies"].enumerated().map {
             ShareFile(fid: "m\($0.offset)", name: $0.element, size: 0, isDirectory: true, parentId: parentId)
         }
     }
@@ -682,7 +682,7 @@ struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
         try await Task.sleep(for: .seconds(1))
     }
 
-    // MARK: 我的网盘
+    // MARK: My Drive
 
     var driveRootId: String { "0" }
 
@@ -691,15 +691,15 @@ struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
         guard folderId == driveRootId else { return [] }
         let mb = Self.mb
         return [
-            ShareFile(fid: "m0", name: "来自分享", size: 0, isDirectory: true, modified: Self.stamp(0.2)),
-            ShareFile(fid: "m1", name: "工作", size: 0, isDirectory: true, modified: Self.stamp(2)),
-            ShareFile(fid: "m2", name: "学习资料", size: 0, isDirectory: true, modified: Self.stamp(9)),
-            ShareFile(fid: "m3", name: "照片备份", size: 0, isDirectory: true, modified: Self.stamp(15)),
-            ShareFile(fid: "m4", name: "电影", size: 0, isDirectory: true, modified: Self.stamp(40)),
-            ShareFile(fid: "x1", name: "年度总结.key", size: 64 * mb, isDirectory: false, modified: Self.stamp(1)),
-            ShareFile(fid: "x2", name: "家庭合影.heic", size: 3 * mb + 200_000, isDirectory: false, modified: Self.stamp(4)),
+            ShareFile(fid: "m0", name: "From Shares", size: 0, isDirectory: true, modified: Self.stamp(0.2)),
+            ShareFile(fid: "m1", name: "Work", size: 0, isDirectory: true, modified: Self.stamp(2)),
+            ShareFile(fid: "m2", name: "Study", size: 0, isDirectory: true, modified: Self.stamp(9)),
+            ShareFile(fid: "m3", name: "Photo Backup", size: 0, isDirectory: true, modified: Self.stamp(15)),
+            ShareFile(fid: "m4", name: "Movies", size: 0, isDirectory: true, modified: Self.stamp(40)),
+            ShareFile(fid: "x1", name: "Year in Review.key", size: 64 * mb, isDirectory: false, modified: Self.stamp(1)),
+            ShareFile(fid: "x2", name: "Family Photo.heic", size: 3 * mb + 200_000, isDirectory: false, modified: Self.stamp(4)),
             ShareFile(fid: "x3", name: "Cloudn-1.4.0.ipa", size: 18 * mb + 300_000, isDirectory: false, modified: Self.stamp(6)),
-            ShareFile(fid: "x4", name: "旅行 vlog 初剪.mov", size: 2_840 * mb, isDirectory: false, modified: Self.stamp(20)),
+            ShareFile(fid: "x4", name: "Travel vlog rough cut.mov", size: 2_840 * mb, isDirectory: false, modified: Self.stamp(20)),
         ]
     }
 
@@ -713,9 +713,9 @@ struct DemoShareService: ShareResolver, ShareSaver, DriveManager {
     }
 }
 
-// MARK: - 根视图
+// MARK: - Root view
 
-/// 截图模式的根视图：与 RootView 相同的三个标签页，直接停在指定页面；不弹首次须知、更新提示
+/// Root view in screenshot mode: the same three tabs as RootView, landing directly on the given screen; no first-run notice or update prompt
 struct ScreenshotRootView: View {
     let screen: ScreenshotMode.Screen
     @Environment(AppModel.self) private var model
@@ -762,16 +762,16 @@ struct ScreenshotRootView: View {
     private var resolveTab: some View {
         switch screen {
         case .video, .videoAdded:
-            if let result = ScreenshotMode.demoResult { PushedStack(rootTitle: "解析") { VideoResultView(result: result) } }
+            if let result = ScreenshotMode.demoResult { PushedStack(rootTitle: "Resolve") { VideoResultView(result: result) } }
         case .videoBili:
-            if let result = ScreenshotMode.biliResult { PushedStack(rootTitle: "解析") { VideoResultView(result: result) } }
+            if let result = ScreenshotMode.biliResult { PushedStack(rootTitle: "Resolve") { VideoResultView(result: result) } }
         case .collection:
-            if let result = ScreenshotMode.collectionResult { PushedStack(rootTitle: "解析") { VideoResultView(result: result) } }
+            if let result = ScreenshotMode.collectionResult { PushedStack(rootTitle: "Resolve") { VideoResultView(result: result) } }
         case .detect:
             ResolveView(demoInput: ScreenshotMode.demoLink)
         default:
             if screen.isShare, let shareModel {
-                PushedStack(rootTitle: "解析") { ShareBrowserView(model: shareModel) }
+                PushedStack(rootTitle: "Resolve") { ShareBrowserView(model: shareModel) }
             } else {
                 ResolveView()
             }
@@ -782,10 +782,10 @@ struct ScreenshotRootView: View {
     private var meTab: some View {
         switch screen {
         case .settings:
-            PushedStack(rootTitle: "我的") { SettingsView() }
+            PushedStack(rootTitle: "Me") { SettingsView() }
         case .drive:
             let service = ScreenshotMode.shareService(for: .quark)
-            PushedStack(rootTitle: "我的") {
+            PushedStack(rootTitle: "Me") {
                 if let service {
                     DriveFolderView(platform: .quark, manager: service, folderId: service.driveRootId, title: SharePlatform.quark.displayName,
                                     quota: DriveQuota(used: (1 << 40) * 138 / 100, total: (1 << 40) * 6))
@@ -796,7 +796,7 @@ struct ScreenshotRootView: View {
         }
     }
 
-    /// 停到指定页面后要做的事：打开链接、弹出面板、进入多选等
+    /// What to do after landing on the screen: open a link, show a panel, enter multi-select etc.
     private func setUp() {
         model.selectedTab = screen.tab
         if screen.isShare, shareModel == nil, let share = ShareLinkParser.parse(ScreenshotMode.demoLink) {
@@ -815,7 +815,7 @@ struct ScreenshotRootView: View {
             guard let shareModel else { return }
             Task {
                 await shareModel.open()
-                // 页面自己的 .task 也会打开分享：等列表出来再进入多选 / 弹出转存
+                // The page's own .task also opens the share: wait for the list before entering multi-select / showing save-to-drive
                 for _ in 0..<50 where shareModel.files.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
                 if screen == .shareSelect {
                     shareModel.selecting = true
@@ -834,12 +834,12 @@ struct ScreenshotRootView: View {
                 if screen == .snifferList { browser.showingList = true } else { browser.showingRecorder = true }
             }
         case .videoAdded:
-            // 和点了行尾下载键一样：加入下载，行尾变成进度环，底部出提示
+            // Same as tapping the row-end download button: add to downloads, the row end becomes a progress ring, a toast appears at the bottom
             guard let result = ScreenshotMode.demoResult, let media = result.medias.first else { return }
             Task {
                 try? await Task.sleep(for: .seconds(2.5))
                 model.downloads.enqueue(media: media, result: result)
-                model.show("已加入下载")
+                model.show("Added to downloads")
             }
         default:
             break
@@ -847,7 +847,7 @@ struct ScreenshotRootView: View {
     }
 }
 
-/// 已经推入一层的导航栈：页面带返回键，和从上一页点进来时一样
+/// A navigation stack already one level deep: the page has a back button, same as when tapped from the previous page
 private struct PushedStack<Destination: View>: View {
     let rootTitle: String
     @ViewBuilder let destination: () -> Destination
@@ -863,9 +863,9 @@ private struct PushedStack<Destination: View>: View {
     }
 }
 
-// MARK: - 生成的配图
+// MARK: - Generated artwork
 
-/// 截图用的配图：渐变天空、太阳、几层山和水面，按调色板生成，不依赖网络和资源文件
+/// Artwork for screenshots: gradient sky, sun, layers of hills and water, generated from a palette with no network or asset files
 private enum Artwork {
     struct Palette {
         let skyTop: UInt32
@@ -900,12 +900,12 @@ private enum Artwork {
             let space = CGColorSpaceCreateDeviceRGB()
             let horizon = h * 0.74
 
-            // 天空
+            // Sky
             if let sky = CGGradient(colorsSpace: space, colors: [color(p.skyTop).cgColor, color(p.skyBottom).cgColor] as CFArray,
                                     locations: [0, 1]) {
                 cg.drawLinearGradient(sky, start: .zero, end: CGPoint(x: 0, y: horizon), options: [.drawsAfterEndLocation])
             }
-            // 太阳与一圈柔光
+            // Sun with a soft glow
             let r = min(w, h) * 0.085
             let center = CGPoint(x: w * p.sunX, y: h * 0.3)
             if let glow = CGGradient(colorsSpace: space, colors: [color(p.sun, alpha: 0.55).cgColor, color(p.sun, alpha: 0).cgColor] as CFArray,
@@ -915,7 +915,7 @@ private enum Artwork {
             cg.setFillColor(color(p.sun).cgColor)
             cg.fillEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
 
-            // 远近几层山
+            // Layers of hills, far to near
             for (i, hex) in p.hills.enumerated() {
                 let layer = CGFloat(i)
                 let base = h * (0.5 + 0.075 * layer)
@@ -939,7 +939,7 @@ private enum Artwork {
                 path.fill()
             }
 
-            // 水面：倒影色渐深，几道浅色波纹
+            // Water: reflection color deepening, a few light ripples
             if let water = CGGradient(colorsSpace: space, colors: [color(p.water).cgColor, color(p.hills.last ?? p.water).cgColor] as CFArray,
                                       locations: [0, 1]) {
                 cg.saveGState()
@@ -959,17 +959,17 @@ private enum Artwork {
     }
 }
 
-// MARK: - 本机限速下载服务
+// MARK: - Local rate-limited download service
 
-/// 只监听 127.0.0.1 的极简 HTTP 服务：`/<任意>?size=总字节&rate=每秒字节`，支持 Range，按速率慢慢回零字节。
-/// 让下载页的「下载中」任务真的在跑（进度、速度、速度曲线都是真的），又不访问外网
+/// Minimal HTTP service listening only on 127.0.0.1: `/<anything>?size=total bytes&rate=bytes per second`, supports Range, slowly returns zero bytes at the rate.
+/// Makes the Downloads page's "downloading" tasks really run (progress, speed and the speed graph are all real) without going online
 final class DemoDownloadServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "Cloudn.ScreenshotMode.server")
     private var listener: NWListener?
-    /// 监听成功后的端口；0 表示没起来
+    /// Port after listening succeeds; 0 means it didn't start
     private(set) var port: UInt16 = 0
 
-    /// 同步等到监听就绪（最多 3 秒），返回是否成功
+    /// Wait synchronously until listening is ready (up to 3 seconds), returning whether it succeeded
     func start() -> Bool {
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
@@ -1020,7 +1020,7 @@ final class DemoDownloadServer: @unchecked Sendable {
         let query = URLComponents(string: "http://127.0.0.1" + target)?.queryItems ?? []
         func number(_ name: String) -> Int64? { query.first { $0.name == name }?.value.flatMap { Int64($0) } }
         if target.hasPrefix("/watch") {
-            // 网页嗅探的演示页面
+            // Demo page for the web sniffer
             let body = Data(Self.watchPage.utf8)
             let header = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
             connection.send(content: Data(header.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
@@ -1056,11 +1056,11 @@ final class DemoDownloadServer: @unchecked Sendable {
         })
     }
 
-    /// 网页嗅探截图用的视频页：只有画面与文字，不含真的媒体（嗅探结果由截图模式直接放进去）
+    /// Video page for web sniffer screenshots: only visuals and text, no real media (the sniff results are put in directly by screenshot mode)
     private static let watchPage = """
         <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>山间晨雾 · 4K 延时 - 影集</title>
+        <title>Mountain Mist · 4K Timelapse - Reels</title>
         <style>
         body{margin:0;font-family:-apple-system,"PingFang SC",sans-serif;background:#111;color:#eee}
         header{display:flex;align-items:center;gap:10px;padding:12px 16px;background:#1b1b1f}
@@ -1075,16 +1075,16 @@ final class DemoDownloadServer: @unchecked Sendable {
         .rel{display:flex;gap:10px;margin-top:14px}.rel div{width:120px;aspect-ratio:16/9;border-radius:6px;background:linear-gradient(135deg,#45605a,#a9bac0)}
         .rel p{flex:1;color:#ddd;font-size:14px}
         </style></head><body>
-        <header><b>影集</b><span>登录</span></header>
+        <header><b>Reels</b><span>Sign In</span></header>
         <div class="player"><div class="bar"><i></i></div></div>
-        <main><h1>山间晨雾 · 4K 延时</h1><p>12.8 万次播放 · 3 天前</p>
-        <div class="tags"><em>延时摄影</em><em>风光</em><em>4K</em></div>
-        <div class="rel"><div></div><p>云海日出：黄山光明顶</p></div>
-        <div class="rel"><div></div><p>城市夜景延时摄影</p></div>
+        <main><h1>Mountain Mist · 4K Timelapse</h1><p>128K views · 3 days ago</p>
+        <div class="tags"><em>Timelapse</em><em>Landscape</em><em>4K</em></div>
+        <div class="rel"><div></div><p>Sunrise over a sea of clouds: Huangshan Bright Summit</p></div>
+        <div class="rel"><div></div><p>City Night Timelapse</p></div>
         </main></body></html>
         """
 
-    /// 每 0.1 秒发一小块；速度带一点起伏，速度曲线不是一条直线
+    /// Sends a small chunk every 0.1 seconds; speed fluctuates a little so the speed graph isn't a flat line
     private func pump(_ connection: NWConnection, remaining: Int64, rate: Int64, tick: Int) {
         guard remaining > 0 else {
             connection.send(content: nil, contentContext: .finalMessage, isComplete: true,

@@ -6,6 +6,7 @@ Cloudn.xcodeproj/project.pbxproj
 Cloudn/App/AppDelegate.swift
 Cloudn/App/AppModel.swift
 Cloudn/App/CloudnApp.swift
+Cloudn/App/ScreenshotMode.swift
 Cloudn/Services/AccountStore.swift
 Cloudn/Services/AppSettings.swift
 Cloudn/Services/AuthBackup.swift
@@ -236,6 +237,7 @@ CloudnKit/Tests/CloudnKitTests/GitHubTests.swift
 CloudnKit/Tests/CloudnKitTests/GlobalDriveTests.swift
 CloudnKit/Tests/CloudnKitTests/HLSVariantsTests.swift
 CloudnKit/Tests/CloudnKitTests/LanzouTests.swift
+CloudnKit/Tests/CloudnKitTests/LinkParserTests.swift
 CloudnKit/Tests/CloudnKitTests/LiveDriveTests.swift
 CloudnKit/Tests/CloudnKitTests/LiveParseTests.swift
 CloudnKit/Tests/CloudnKitTests/LivePhotoParsingTests.swift

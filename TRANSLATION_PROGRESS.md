@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**300 / 302 files done · 8527 / 8744 source lines (97.5%)**
+**302 / 302 files done · 8744 / 8744 source lines (100.0%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -16,7 +16,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/App/AppDelegate.swift` | 4 | 0 | ✅ done |
 | `Cloudn/App/AppModel.swift` | 61 | 0 | ✅ done |
 | `Cloudn/App/CloudnApp.swift` | 14 | 0 | ✅ done |
-| `Cloudn/App/ScreenshotMode.swift` | 212 | 212 | ⬜ todo |
+| `Cloudn/App/ScreenshotMode.swift` | 212 | 0 | ✅ done |
 | `Cloudn/Services/AccountStore.swift` | 112 | 1 | ✅ done |
 | `Cloudn/Services/AppSettings.swift` | 50 | 0 | ✅ done |
 | `Cloudn/Services/AuthBackup.swift` | 10 | 0 | ✅ done |
@@ -247,7 +247,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Tests/CloudnKitTests/GlobalDriveTests.swift` | 18 | 10 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/HLSVariantsTests.swift` | 5 | 3 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/LanzouTests.swift` | 3 | 2 | ✅ done |
-| `CloudnKit/Tests/CloudnKitTests/LinkParserTests.swift` | 5 | 5 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/LinkParserTests.swift` | 5 | 5 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/LiveDriveTests.swift` | 25 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/LiveParseTests.swift` | 19 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/LivePhotoParsingTests.swift` | 12 | 7 | ✅ done |

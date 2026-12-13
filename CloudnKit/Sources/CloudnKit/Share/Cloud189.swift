@@ -118,7 +118,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
     // MARK: Link detection and credentials
 
     private static let linkRx = Rx(#"(?:^|[/.])cloud\.189\.cn/(?:t/|web/share\?(?:[^#\s]*&)?code=|(?:web/)?share\.html#/t/)([A-Za-z0-9]+)"#, ignoreCase: true)
-    private static let inlinePwdRx = Rx(#"(?:访问码|提取码|密码)\s*[：:]\s*([A-Za-z0-9]{4,8})"#)
+    private static let inlinePwdRx = Rx(#"(?:访问码|提取码|密码|access code|password)\s*[：:]\s*([A-Za-z0-9]{4,8})"#, ignoreCase: true)
     private static let queryPwdRx = Rx(#"[?&](?:pwd|accessCode)=([A-Za-z0-9]{4,8})"#, ignoreCase: true)
 
     /// Detect the share id and the link's own access code; nil if not this platform

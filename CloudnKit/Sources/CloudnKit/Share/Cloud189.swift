@@ -1,26 +1,26 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 天翼云盘分享解析：getShareInfoByCodeV2 / checkAccessCode / listShareDir 匿名访问；
-// 取直链要登录：getFileDownloadUrl（带 shareId）再跟随一次 302 拿到真实地址。
-// 账号密码登录参考 OpenList（AGPL-3.0）drivers/189pc：unifyLoginForPC → appConf / encryptConf →
-// RSA 加密账号密码 → loginSubmit → getSessionForPC 换 sessionKey / accessToken / refreshToken；
-// 新设备（-133）走短信二次校验：sendSmsCodeForSecondAuth → submitForSecondAuth，校验后保存 DEVICEID。
-// 登录后的接口走 cloud.189.cn 网页接口（?sessionKey= + AppKey 签名），参考 wes-lin/cloud189-sdk 与
-// OpenList drivers/189_share（power721/alist）、tickstep/cloudpan189-api（Apache-2.0）。
+// Tianyi Cloud share parsing: getShareInfoByCodeV2 / checkAccessCode / listShareDir with anonymous access;
+// direct links need sign-in: getFileDownloadUrl (with shareId), then follow one 302 for the real URL.
+// Password sign-in based on OpenList (AGPL-3.0) drivers/189pc: unifyLoginForPC → appConf / encryptConf →
+// RSA-encrypted account and password → loginSubmit → getSessionForPC for sessionKey / accessToken / refreshToken;
+// new devices (-133) go through SMS second verification: sendSmsCodeForSecondAuth → submitForSecondAuth, saving DEVICEID after verification.
+// Signed-in APIs use cloud.189.cn web APIs (?sessionKey= + AppKey signature), based on wes-lin/cloud189-sdk and
+// OpenList drivers/189_share (power721/alist), tickstep/cloudpan189-api (Apache-2.0).
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
 
-/// 天翼云盘登录凭据。两种形态：
-/// - 应用内账号密码登录：JSON（accessToken / refreshToken / sessionKey / sessionSecret / loginName）；
-/// - 网页登录：189.cn 的 Cookie 串（含 COOKIE_LOGIN_USER），sessionKey 运行时用 getUserBriefInfo 换取。
+/// Tianyi Cloud login credentials, in two forms:
+/// - In-app password sign-in: JSON (accessToken / refreshToken / sessionKey / sessionSecret / loginName);
+/// - Web sign-in: a 189.cn cookie string (with COOKIE_LOGIN_USER); sessionKey is obtained at runtime via getUserBriefInfo.
 public struct Cloud189Credential: Equatable, Sendable {
     public var accessToken: String
     public var refreshToken: String
     public var sessionKey: String
     public var sessionSecret: String
     public var loginName: String
-    /// 网页登录的 Cookie（与令牌互斥）
+    /// Web sign-in cookie (mutually exclusive with tokens)
     public var cookie: String
 
     public init(accessToken: String = "", refreshToken: String = "", sessionKey: String = "", sessionSecret: String = "",
@@ -54,7 +54,7 @@ public struct Cloud189Credential: Equatable, Sendable {
         return Cloud189Credential(cookie: text)
     }
 
-    /// 网页 Cookie 原样保存（应用的网页登录据此判断登录态）；令牌存 JSON
+    /// Web cookies are saved as-is (the app's web sign-in judges login state by them); tokens are stored as JSON
     public var serialized: String {
         if isCookie && accessToken.isEmpty && refreshToken.isEmpty && sessionKey.isEmpty { return cookie }
         var pairs: [(String, OrderedJSON)] = [("accessToken", .string(accessToken)), ("refreshToken", .string(refreshToken)),
@@ -81,30 +81,30 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
     public static let loginURL = "https://cloud.189.cn/web/login.html"
     public static let cookieDomains = ["189.cn"]
 
-    /// 网页登录完成的判据
+    /// Criterion for web sign-in completion
     public static func looksLoggedIn(cookie: String) -> Bool { cookie.contains("COOKIE_LOGIN_USER=") }
 
     static let webURL = "https://cloud.189.cn"
     static let apiURL = "https://api.cloud.189.cn"
     static let authURL = "https://open.e.189.cn"
     static let uploadURL = "https://upload.cloud.189.cn"
-    /// 官方 PC 端 appId：登录与换取 session 必须用同一个（OpenList 189pc）
+    /// Official PC appId: sign-in and session exchange must use the same one (OpenList 189pc)
     static let appId = "9317140619"
     static let clientType = "10020"
     static let version = "7.2.4.0"
     static let pcClient = "TELEPC"
     static let channelId = "web_cloud.189.cn"
     static let returnURL = "https://m.cloud.189.cn/zhuanti/2020/loginErrorPc/index.html"
-    /// 网页 /api/open/ 接口签名用的 AppKey（cloud189-sdk signatureAppKey）
+    /// AppKey for signing web /api/open/ APIs (cloud189-sdk signatureAppKey)
     static let webAppKey = "600100422"
     static let userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    static let expired = CloudnError("天翼云盘登录已失效，请到「我的」页重新登录", code: 401)
+    static let expired = CloudnError("Tianyi Cloud login expired; sign in again on the \"Me\" tab", code: 401)
 
     actor State {
-        /// 网页 Cookie → sessionKey（getUserBriefInfo 换来，只放内存）
+        /// Web cookie → sessionKey (from getUserBriefInfo, kept in memory only)
         var webKeys: [String: String] = [:]
-        /// sessionKey → 上传用的 RSA 公钥
+        /// sessionKey → RSA public key for uploads
         var rsaKeys: [String: (key: Cloud189UploadKey, until: Date)] = [:]
         func webKey(_ raw: String) -> String? { webKeys[raw] }
         func setWebKey(_ raw: String, _ key: String?) { webKeys[raw] = key }
@@ -115,31 +115,31 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         func setRSAKey(_ session: String, _ key: Cloud189UploadKey, until: Date) { rsaKeys[session] = (key, until) }
     }
 
-    // MARK: 链接识别与凭据
+    // MARK: Link detection and credentials
 
     private static let linkRx = Rx(#"(?:^|[/.])cloud\.189\.cn/(?:t/|web/share\?(?:[^#\s]*&)?code=|(?:web/)?share\.html#/t/)([A-Za-z0-9]+)"#, ignoreCase: true)
     private static let inlinePwdRx = Rx(#"(?:访问码|提取码|密码)\s*[：:]\s*([A-Za-z0-9]{4,8})"#)
     private static let queryPwdRx = Rx(#"[?&](?:pwd|accessCode)=([A-Za-z0-9]{4,8})"#, ignoreCase: true)
 
-    /// 从链接识别分享 id 与链接自带的访问码；不是本平台返回 nil
+    /// Detect the share id and the link's own access code; nil if not this platform
     static func shareTarget(_ url: String) -> (id: String, pwd: String?)? {
         let decoded = url.removingPercentEncoding ?? url
         guard let code = linkRx.first(in: decoded) ?? linkRx.first(in: url) else { return nil }
         return (code, inlinePwdRx.first(in: decoded) ?? queryPwdRx.first(in: decoded))
     }
 
-    /// 凭据统一成保存的形态
+    /// Normalize credentials to the saved form
     static func normalizeCredential(_ raw: String) -> String {
         Cloud189Credential.parse(raw)?.serialized ?? raw.trimmed
     }
 
-    /// 校验凭据，返回昵称；无效返回 nil
+    /// Validate credentials and return the nickname; nil if invalid
     static func validate(cookie: String) async -> String? {
         guard let cred = Cloud189Credential.parse(cookie) else { return nil }
         return await accountName(cred, client: .shared)
     }
 
-    /// 能换到 sessionKey 即有效：昵称取 getUserBriefInfo，取不到用登录名
+    /// Valid if a sessionKey can be obtained: nickname from getUserBriefInfo, or the login name if unavailable
     static func accountName(_ cred: Cloud189Credential, client: HTTPClient) async -> String? {
         if cred.isCookie {
             guard let info = try? await briefInfo(cookie: cred.cookie, sessionKey: "", client: client),
@@ -150,20 +150,20 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
            info["res_code"].string == "0" || !info["sessionKey"].string.isEmpty {
             return displayName(info, fallback: cred.loginName)
         }
-        // sessionKey 失效：只用 accessToken 续一次 session（不消耗 refreshToken）
+        // sessionKey expired: renew the session once with just the accessToken (without consuming the refreshToken)
         guard !cred.accessToken.isEmpty, let renewed = try? await sessionForPC(accessToken: cred.accessToken, client: client) else { return nil }
         let info = try? await briefInfo(cookie: "", sessionKey: renewed.sessionKey, client: client)
         return info.map { displayName($0, fallback: renewed.loginName.nilIfBlank ?? cred.loginName) }
-            ?? (renewed.loginName.nilIfBlank ?? cred.loginName.nilIfBlank ?? "天翼云盘用户")
+            ?? (renewed.loginName.nilIfBlank ?? cred.loginName.nilIfBlank ?? "Tianyi Cloud user")
     }
 
     static func displayName(_ info: JSON, fallback: String) -> String {
-        info.string("nickname", "nickName", "userAccount", "loginName").nilIfBlank ?? fallback.nilIfBlank ?? "天翼云盘用户"
+        info.string("nickname", "nickName", "userAccount", "loginName").nilIfBlank ?? fallback.nilIfBlank ?? "Tianyi Cloud user"
     }
 
-    // MARK: 分享
+    // MARK: Sharing
 
-    /// 会话里带的分享参数（存在 ShareSession.stoken）
+    /// Share params carried in the session (stored in ShareSession.stoken)
     struct ShareMeta: Equatable {
         var shareId: String
         var shareMode: String
@@ -198,15 +198,15 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         let info = try await shareGet("/api/open/share/getShareInfoByCodeV2.action", [("shareCode", code)], code: code)
         var shareId = Self.idString(info["shareId"])
         if shareId.isEmpty {
-            guard !access.isEmpty else { throw CloudnError("此天翼云盘分享需要访问码，请填写后重新解析") }
+            guard !access.isEmpty else { throw CloudnError("This Tianyi Cloud share needs an access code; enter it and resolve again") }
             let check = try await shareGet("/api/open/share/checkAccessCode.action", [("shareCode", code), ("accessCode", access)], code: code)
             shareId = Self.idString(check["shareId"])
-            guard !shareId.isEmpty else { throw CloudnError("天翼云盘访问码错误，请检查后重新解析") }
+            guard !shareId.isEmpty else { throw CloudnError("Wrong Tianyi Cloud access code; check it and resolve again") }
         }
         let meta = Self.shareMeta(info, shareId: shareId, accessCode: access)
-        guard !meta.fileId.isEmpty else { throw CloudnError("天翼云盘分享信息为空，链接可能已失效") }
+        guard !meta.fileId.isEmpty else { throw CloudnError("The Tianyi Cloud share info is empty; the link may have expired") }
         return ShareSession(platform: .cloud189, shareId: code, stoken: meta.encoded,
-                            title: meta.fileName.nilIfBlank ?? "天翼云盘分享", rootId: meta.fileId)
+                            title: meta.fileName.nilIfBlank ?? "Tianyi Cloud share", rootId: meta.fileId)
     }
 
     static func shareMeta(_ info: JSON, shareId: String, accessCode: String) -> ShareMeta {
@@ -215,16 +215,16 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
                   fileSize: info["fileSize"].int64)
     }
 
-    /// id 字段可能是数字（超过 2^53 的长整数）或字符串
+    /// id fields may be numbers (long integers above 2^53) or strings
     static func idString(_ j: JSON) -> String {
         let s = j.string
         return s == "0" ? "" : s
     }
 
     public func list(_ session: ShareSession, dirId: String) async throws -> [ShareFile] {
-        guard let meta = ShareMeta.decode(session.stoken) else { throw CloudnError("天翼云盘分享会话已失效，请重新解析") }
+        guard let meta = ShareMeta.decode(session.stoken) else { throw CloudnError("The Tianyi Cloud share session expired; resolve again") }
         let dir = dirId.isEmpty ? meta.fileId : dirId
-        // 单文件分享：根目录就是这个文件
+        // Single-file share: the root is that file
         if !meta.isFolder && dir == meta.fileId {
             return [ShareFile(fid: meta.fileId, name: meta.fileName, size: meta.fileSize, isDirectory: false, parentId: "")]
         }
@@ -246,7 +246,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
          ("orderBy", "filename"), ("descending", "false"), ("accessCode", meta.accessCode)]
     }
 
-    /// fileListAO.folderList / fileList → 文件列表（文件夹在前）与总数
+    /// fileListAO.folderList / fileList → file list (folders first) and total
     static func parseFileList(_ json: JSON, parent: String) -> (files: [ShareFile], count: Int) {
         let ao = json["fileListAO"]
         let folders = ao["folderList"].array.map {
@@ -261,20 +261,20 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         return (all, max(ao["count"].int, all.count))
     }
 
-    /// 189 的文件名里单引号有时被转义成 \'
+    /// Single quotes in 189 file names are sometimes escaped as \'
     static func unescapeName(_ name: String) -> String { name.replacingOccurrences(of: "\\'", with: "'") }
 
-    /// 分享的直链：登录后 getFileDownloadUrl（dt=1 + shareId）→ 跟随 302
+    /// Share direct link: signed-in getFileDownloadUrl (dt=1 + shareId) → follow the 302
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹不能直接下载") }
-        guard let meta = ShareMeta.decode(session.stoken) else { throw CloudnError("天翼云盘分享会话已失效，请重新解析") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
+        guard let meta = ShareMeta.decode(session.stoken) else { throw CloudnError("The Tianyi Cloud share session expired; resolve again") }
         let json = try await web("/api/open/file/getFileDownloadUrl.action", params: [("fileId", file.fid), ("dt", "1"), ("shareId", meta.shareId)])
         return try await downloadLink(json, name: file.name, size: file.size)
     }
 
     func downloadLink(_ json: JSON, name: String, size: Int64) async throws -> DownloadLink {
         guard let raw = json.string("fileDownloadUrl", "downloadUrl", "url").nilIfBlank else {
-            throw CloudnError("天翼云盘没有返回下载地址，可尝试先转存到自己的网盘")
+            throw CloudnError("Tianyi Cloud returned no download URL; try saving it to your own drive first")
         }
         let url = await resolveRedirect(Self.cleanDownloadURL(raw))
         return DownloadLink(fileName: name, url: url, size: size, headers: ["User-Agent": Self.userAgent])
@@ -287,7 +287,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         return url
     }
 
-    /// 下载地址会 302 到 CDN：只取 1 字节、不跟随跳转，拿到 Location
+    /// The download URL 302s to the CDN: take only 1 byte without following the redirect to get Location
     private func resolveRedirect(_ url: String) async -> String {
         let req = HTTPRequest(url: url, headers: [("User-Agent", Self.userAgent), ("Range", "bytes=0-0")], followRedirects: false, timeout: 15)
         guard let r = try? await client.send(req), [301, 302, 303, 307, 308].contains(r.status),
@@ -299,7 +299,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         let url = Self.webURL + path + "?" + Self.query(params + [("noCache", String(Double.random(in: 0..<1)))])
         let r = try await client.send(HTTPRequest(url: url, headers: shareHeaders(code)))
         guard let json = r.json, json.isObject else {
-            throw CloudnError(r.isSuccess ? "天翼云盘返回了无法识别的内容" : "天翼云盘请求失败（HTTP \(r.status)）")
+            throw CloudnError(r.isSuccess ? "Tianyi Cloud returned unrecognized content" : "Tianyi Cloud request failed (HTTP \(r.status))")
         }
         if let err = Self.shareError(json) ?? Self.apiError(json, status: r.status) { throw err }
         return json
@@ -309,19 +309,19 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         let code = json["res_code"].string.nilIfBlank ?? json["errorCode"].string
         switch code {
         case "", "0": return nil
-        case "ShareNotFound", "ShareInfoNotFound", "ShareNotFoundOrCancel", "ShareDirNotFound": return CloudnError("天翼云盘分享不存在或已被取消")
-        case "ShareExpiredError", "ShareExpire", "ShareOverdue": return CloudnError("天翼云盘分享已过期")
-        case "ShareAuditWaiting": return CloudnError("天翼云盘分享正在审核中，请稍后再试")
-        case "ShareAuditNotPass", "ShareAuditNotPassed": return CloudnError("天翼云盘分享未通过审核")
-        case "ShareAccessCodeError", "AccessCodeError", "ShareAccessCodeInvalid": return CloudnError("天翼云盘访问码错误，请检查后重新解析")
-        case "FileNotFound": return CloudnError("天翼云盘分享的文件已被删除")
+        case "ShareNotFound", "ShareInfoNotFound", "ShareNotFoundOrCancel", "ShareDirNotFound": return CloudnError("The Tianyi Cloud share doesn't exist or was cancelled")
+        case "ShareExpiredError", "ShareExpire", "ShareOverdue": return CloudnError("The Tianyi Cloud share has expired")
+        case "ShareAuditWaiting": return CloudnError("The Tianyi Cloud share is under review; try again later")
+        case "ShareAuditNotPass", "ShareAuditNotPassed": return CloudnError("The Tianyi Cloud share didn't pass review")
+        case "ShareAccessCodeError", "AccessCodeError", "ShareAccessCodeInvalid": return CloudnError("Wrong Tianyi Cloud access code; check it and resolve again")
+        case "FileNotFound": return CloudnError("The Tianyi Cloud shared file was deleted")
         default: return nil
         }
     }
 
-    // MARK: 登录态请求
+    // MARK: Signed-in requests
 
-    /// 一次请求的身份：保存的凭据串 + 解析结果 + 当前 sessionKey
+    /// Identity for one request: the saved credential string + parse result + current sessionKey
     struct Auth {
         let raw: String
         let cred: Cloud189Credential
@@ -330,7 +330,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
 
     func session() async throws -> Auth {
         guard let raw = await credentials.cookie(for: .cloud189)?.nilIfBlank, let cred = Cloud189Credential.parse(raw) else {
-            throw CloudnError("天翼云盘需要登录后才能下载，请到「我的」页登录天翼云盘")
+            throw CloudnError("Tianyi Cloud requires signing in to download; sign in to Tianyi Cloud on the \"Me\" tab")
         }
         if cred.isCookie {
             if let key = await state.webKey(raw) { return Auth(raw: raw, cred: cred, sessionKey: key) }
@@ -340,7 +340,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         return try await renewSession(Auth(raw: raw, cred: cred, sessionKey: ""))
     }
 
-    /// sessionKey 失效：网页 Cookie 重新换一次；令牌用 accessToken 续 session，不行再用 refreshToken（并发合并成一次）
+    /// sessionKey expired: web cookies re-exchange once; tokens renew the session with accessToken, then refreshToken if that fails (concurrent calls merged into one)
     func renewSession(_ auth: Auth) async throws -> Auth {
         if auth.cred.isCookie {
             await state.setWebKey(auth.raw, nil)
@@ -382,13 +382,13 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         return next
     }
 
-    /// 客户端公共参数（OpenList clientSuffix）
+    /// Common client params (OpenList clientSuffix)
     static func clientSuffix() -> [(String, String)] {
         [("clientType", pcClient), ("version", version), ("channelId", channelId),
          ("rand", "\(Int.random(in: 0..<100_000))_\(Int64.random(in: 0..<10_000_000_000))")]
     }
 
-    /// getSessionForPC：accessToken（续期）或 redirectURL（登录）换 sessionKey
+    /// getSessionForPC: accessToken (renewal) or redirectURL (sign-in) for sessionKey
     static func sessionForPC(accessToken: String = "", redirectURL: String = "", client: HTTPClient) async throws -> Cloud189Credential {
         var params = clientSuffix() + [("returnType", "JSON")]
         if !accessToken.isEmpty { params += [("appId", appId), ("accessToken", accessToken)] }
@@ -397,17 +397,17 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
                               headers: [("Accept", "application/json;charset=UTF-8"), ("User-Agent", userAgent),
                                         ("X-Request-ID", UUID().uuidString.lowercased())])
         let r = try await client.send(req)
-        guard let json = r.json, json.isObject else { throw CloudnError("天翼云盘登录失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Tianyi Cloud sign-in failed (HTTP \(r.status))") }
         let key = json["sessionKey"].string
         guard !key.isEmpty else {
             let msg = json.string("res_message", "errorMsg", "message", "msg")
-            throw CloudnError(msg.isEmpty ? "天翼云盘登录失败" : "天翼云盘登录失败：\(msg)")
+            throw CloudnError(msg.isEmpty ? "Tianyi Cloud sign-in failed" : "Tianyi Cloud sign-in failed: \(msg)")
         }
         return Cloud189Credential(accessToken: json["accessToken"].string, refreshToken: json["refreshToken"].string,
                                   sessionKey: key, sessionSecret: json["sessionSecret"].string, loginName: json["loginName"].string)
     }
 
-    /// open.e.189.cn refreshToken.do（失败也是 HTTP 200，看 result / accessToken）
+    /// open.e.189.cn refreshToken.do (failures are also HTTP 200; check result / accessToken)
     static func refreshToken(_ token: String, client: HTTPClient) async throws -> (accessToken: String, refreshToken: String) {
         let req = HTTPRequest.postForm(authURL + "/api/oauth2/refreshToken.do",
                                        [("clientId", appId), ("refreshToken", token), ("grantType", "refresh_token"), ("format", "json")],
@@ -417,7 +417,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         return (access, json["refreshToken"].string)
     }
 
-    /// 账号简要信息（含网页 sessionKey 与昵称）：Cookie 或 sessionKey 二选一
+    /// Brief account info (including the web sessionKey and nickname): either cookie or sessionKey
     static func briefInfo(cookie: String, sessionKey: String, client: HTTPClient) async throws -> JSON {
         var lastError: Error = expired
         for path in ["/api/portal/v2/getUserBriefInfo.action", "/v2/getUserBriefInfo.action"] {
@@ -439,7 +439,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         throw lastError
     }
 
-    /// cloud.189.cn 网页接口：参数 + sessionKey；/api/open/ 下的接口加 AppKey 签名（Sign-Type 1，md5(排序后的参数 + AppKey + Timestamp)）
+    /// cloud.189.cn web APIs: params + sessionKey; APIs under /api/open/ add an AppKey signature (Sign-Type 1, md5(sorted params + AppKey + Timestamp))
     static func webRequest(_ path: String, method: String = "GET", params: [(String, String)], sessionKey: String, cookie: String,
                            timestamp: String = String(Int64(Date().timeIntervalSince1970 * 1000))) -> HTTPRequest {
         var headers: [(String, String)] = [("Accept", "application/json;charset=UTF-8"), ("User-Agent", userAgent),
@@ -458,13 +458,13 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         return req
     }
 
-    /// cloud189-sdk getSignature：「键=值」按字典序排序后用 & 连接，取 md5
+    /// cloud189-sdk getSignature: "key=value" sorted lexicographically, joined with &, then md5
     static func sign(_ params: [(String, String)]) -> String {
         let pairs = params.map { "\($0.0)=\($0.1)" }.sorted { Array($0.utf16).lexicographicallyPrecedes(Array($1.utf16)) }
         return Crypto.md5Hex(pairs.joined(separator: "&"))
     }
 
-    /// 查询串：值按 RFC 3986 编码
+    /// Query string: values encoded per RFC 3986
     static func query(_ params: [(String, String)]) -> String {
         params.map { "\($0.0)=\(encode($0.1))" }.joined(separator: "&")
     }
@@ -477,30 +477,30 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
 
     static func encode(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? s }
 
-    /// JS encodeURIComponent（上传时文件名先这样编码再放进加密参数）
+    /// JS encodeURIComponent (file names are encoded like this before going into the encrypted params when uploading)
     static func encodeURIComponent(_ s: String) -> String {
         var set = unreserved
         set.insert(charactersIn: "!*'()")
         return s.addingPercentEncoding(withAllowedCharacters: set) ?? s
     }
 
-    /// 接口错误：res_code 非 0、errorCode、errorVO.errorCode；HTTP 失败兜底
+    /// API errors: non-zero res_code, errorCode, errorVO.errorCode; HTTP failure as fallback
     static func apiError(_ json: JSON, status: Int) -> CloudnError? {
         let resCode = json["res_code"].string
         let code = (resCode.isEmpty || resCode == "0") ? (json["errorCode"].string.nilIfBlank ?? json["errorVO"]["errorCode"].string) : resCode
         if code.isEmpty {
-            return (200..<300).contains(status) || status == 0 ? nil : CloudnError("天翼云盘请求失败（HTTP \(status)）", code: status)
+            return (200..<300).contains(status) || status == 0 ? nil : CloudnError("Tianyi Cloud request failed (HTTP \(status))", code: status)
         }
         let message = json.string("res_message", "errorMsg", "message", "msg").nilIfBlank ?? json["errorVO"]["errorMsg"].string
         switch code {
         case "InvalidSessionKey", "UserInvalidOpenToken", "InvalidAccessToken", "NotLogin", "UserNotLogin": return expired
-        case "FileAlreadyExists", "FolderAlreadyExists", "FileAlreadyExist": return CloudnError("目标位置已有同名文件")
-        case "FileNotFound", "FolderNotFound": return CloudnError("文件不存在或已被删除")
-        case "InsufficientStorageSpace": return CloudnError("天翼云盘空间不足")
-        case "ShareCreateOverload": return CloudnError("今日分享次数已达上限，请明天再试")
-        case "PermissionDenied", "NoPermission": return CloudnError("没有权限执行此操作")
-        case "UserDayFlowOverLimited": return CloudnError("天翼云盘今日上传流量已用完")
-        default: return CloudnError(message.isEmpty ? "天翼云盘请求失败（\(code)）" : "天翼云盘：\(message)")
+        case "FileAlreadyExists", "FolderAlreadyExists", "FileAlreadyExist": return CloudnError("A file with the same name already exists at the destination")
+        case "FileNotFound", "FolderNotFound": return CloudnError("The file doesn't exist or was deleted")
+        case "InsufficientStorageSpace": return CloudnError("Not enough Tianyi Cloud storage")
+        case "ShareCreateOverload": return CloudnError("Today's share limit is reached; try again tomorrow")
+        case "PermissionDenied", "NoPermission": return CloudnError("No permission for this operation")
+        case "UserDayFlowOverLimited": return CloudnError("Tianyi Cloud's upload traffic for today is used up")
+        default: return CloudnError(message.isEmpty ? "Tianyi Cloud request failed (\(code))" : "Tianyi Cloud: \(message)")
         }
     }
 
@@ -508,7 +508,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
         ["InvalidSessionKey", "userSessionBO is null", "UserInvalidOpenToken", "InvalidAccessToken", "NotLogin"].contains { text.contains($0) }
     }
 
-    /// 登录态的网页接口请求：sessionKey 失效时续一次再重试
+    /// Signed-in web API request: renew once and retry when the sessionKey expires
     func web(_ path: String, method: String = "GET", params: [(String, String)]) async throws -> JSON {
         var auth = try await session()
         for attempt in 0..<2 {
@@ -518,7 +518,7 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
                 continue
             }
             guard let json = r.json, json.isObject else {
-                throw CloudnError(r.isSuccess ? "天翼云盘返回了无法识别的内容" : "天翼云盘请求失败（HTTP \(r.status)）")
+                throw CloudnError(r.isSuccess ? "Tianyi Cloud returned unrecognized content" : "Tianyi Cloud request failed (HTTP \(r.status))")
             }
             if let err = Self.apiError(json, status: r.status) { throw err }
             return json
@@ -527,23 +527,23 @@ public final class Cloud189Resolver: ShareResolver, @unchecked Sendable {
     }
 }
 
-/// 天翼云盘账号密码登录（OpenList drivers/189pc loginByPassword）。
-/// 新设备登录时 loginSubmit 返回 -133（设备二次校验）：保留这次登录的参数，
-/// 到「短信验证码」页 sendSmsCodeForSecondAuth 发码、submitForSecondAuth 提交（OpenList secondDeviceAuth）。
-/// 校验通过后服务端下发 DEVICEID Cookie，按账号存下来，下次登录带上就不再要求短信。
+/// Tianyi Cloud password sign-in (OpenList drivers/189pc loginByPassword).
+/// On a new device loginSubmit returns -133 (device second verification): keep this sign-in's params,
+/// and on the "SMS Code" page sendSmsCodeForSecondAuth sends the code, submitForSecondAuth submits it (OpenList secondDeviceAuth).
+/// After verification the server issues a DEVICEID cookie, saved per account; sending it next time skips SMS.
 struct Cloud189Login: PasswordLogin {
     let client: HTTPClient
-    var accountHint: String { "手机号 / 邮箱" }
+    var accountHint: String { "Phone / email" }
     var supportsSMS: Bool { true }
 
     typealias R = Cloud189Resolver
 
-    /// 设备二次校验返回码
+    /// Return code for device second verification
     static let secondAuthResult = -133
-    /// 二次校验参数的有效期（lt 过期后只能重新用密码登录）
+    /// Validity of second-verification params (after lt expires, only password sign-in again works)
     static let secondAuthTTL: TimeInterval = 10 * 60
 
-    /// 登录页参数：请求头 lt / REQID、表单 paramId、老页面才有的 captchaToken、后续请求的 Referer
+    /// Login page params: lt / REQID request headers, paramId form field, captchaToken (old pages only), and the Referer for later requests
     struct LoginParams: Equatable {
         var lt: String
         var reqId: String
@@ -552,7 +552,7 @@ struct Cloud189Login: PasswordLogin {
         var referer: String
     }
 
-    /// 登录过程的 Cookie（open.e.189.cn 用会话 Cookie 关联 lt）；DEVICEID 只发给 e.189.cn
+    /// Cookies during sign-in (open.e.189.cn ties lt to session cookies); DEVICEID is only sent to e.189.cn
     final class Jar: @unchecked Sendable {
         private let lock = NSLock()
         private var stored: [(name: String, value: String)] = []
@@ -579,7 +579,7 @@ struct Cloud189Login: PasswordLogin {
             }
         }
 
-        /// 会话 Cookie（不含 DEVICEID）
+        /// Session cookies (without DEVICEID)
         var header: String { pairs.map { "\($0.name)=\($0.value)" }.joined(separator: "; ") }
 
         func header(for url: String) -> String {
@@ -592,18 +592,18 @@ struct Cloud189Login: PasswordLogin {
 
     static let deviceCookie = "DEVICEID"
 
-    /// 设备二次校验需要沿用的登录现场（全部放进 SMSChallenge.state）
+    /// Sign-in context to carry over for device second verification (all put into SMSChallenge.state)
     struct SecondAuth: Equatable {
         var account: String
         var lt: String
         var reqId: String
         var paramId: String
         var referer: String
-        /// RSA 加密后的账号（带 pre 前缀）
+        /// RSA-encrypted account (with the pre prefix)
         var userName: String
         var pubKey: String
         var pre: String
-        /// loginSubmit -133 返回的（加密 / 打码）手机号，原样回传
+        /// The (encrypted / masked) phone number returned by loginSubmit -133, passed back unchanged
         var mobile: String
         var cookie: String
         var deviceId: String
@@ -635,7 +635,7 @@ struct Cloud189Login: PasswordLogin {
         var jar: Jar { Jar(header: cookie, deviceId: deviceId) }
     }
 
-    /// 密码登录遇到 -133 时暂存现场，等用户到「短信验证码」页获取验证码（provider 每次现取，只能放静态区）
+    /// When password sign-in hits -133, stash the context until the user gets a code on the "SMS Code" page (the provider is created fresh each time, so it must live in static storage)
     final class Pending: @unchecked Sendable {
         private let lock = NSLock()
         private var value: (auth: SecondAuth, at: Date)?
@@ -650,9 +650,9 @@ struct Cloud189Login: PasswordLogin {
 
     static let pending = Pending()
 
-    // MARK: 设备标识
+    // MARK: Device identity
 
-    /// user-finger：10 位数字，首位非 0（OpenList getUserFinger），按安装固定
+    /// user-finger: 10 digits, first non-zero (OpenList getUserFinger), fixed per install
     static var finger: String {
         let digits = DeviceFingerprint.hex("cloud189.finger", length: 16).compactMap(\.hexDigitValue).map(String.init).joined().prefix(10)
         guard let first = digits.first else { return "1000000000" }
@@ -663,7 +663,7 @@ struct Cloud189Login: PasswordLogin {
         "cloudn.cloud189.deviceId." + Crypto.md5Hex(account.trimmed.lowercased())
     }
 
-    /// 通过短信校验后服务端下发的 DEVICEID（按账号保存）
+    /// DEVICEID issued by the server after SMS verification (saved per account)
     static func savedDeviceId(_ account: String) -> String { UserDefaults.standard.string(forKey: deviceKey(account)) ?? "" }
 
     static func saveDeviceId(_ id: String, account: String) {
@@ -671,31 +671,31 @@ struct Cloud189Login: PasswordLogin {
         UserDefaults.standard.set(id, forKey: deviceKey(account))
     }
 
-    // MARK: 账号密码
+    // MARK: Account and password
 
     func login(account: String, password: String) async throws -> String {
         let account = account.trimmed
-        guard !account.isEmpty, !password.isEmpty else { throw CloudnError("请输入天翼云盘账号和密码") }
+        guard !account.isEmpty, !password.isEmpty else { throw CloudnError("Enter your Tianyi Cloud account and password") }
         let jar = Jar(deviceId: Self.savedDeviceId(account))
         let finger = Self.finger
         var params = try await loginParams(jar: jar, finger: finger)
 
-        // RSA 公钥（与前缀 {NRP} 等）
+        // RSA public key (and prefixes like {NRP})
         let conf = try await postJSON(R.authURL + "/api/logbox/config/encryptConf.do", [("appId", R.appId)], params: nil, jar: jar, finger: "")
         let pubKey = conf["data"]["pubKey"].string
         let pre = conf["data"]["pre"].string
         guard !pubKey.isEmpty, let user = Cloud189RSA.encryptHex(account, publicKey: pubKey),
-              let pass = Cloud189RSA.encryptHex(password, publicKey: pubKey) else { throw CloudnError("天翼云盘登录失败：获取加密公钥失败") }
+              let pass = Cloud189RSA.encryptHex(password, publicKey: pubKey) else { throw CloudnError("Tianyi Cloud sign-in failed: couldn't get the encryption public key") }
         let rsaUser = pre + user
         let rsaPass = pre + pass
 
-        // 需要图形验证码时让用户改用网页登录（应用内没有图形验证码界面）
+        // When an image CAPTCHA is required, have the user switch to web sign-in (the app has no image CAPTCHA UI)
         let needURL = R.authURL + "/api/logbox/oauth2/needcaptcha.do"
         let need = try await client.send(.postForm(needURL, [("appKey", R.appId), ("accountType", "02"), ("userName", rsaUser)],
                                                    headers: headers(params, jar: jar, finger: finger, url: needURL)))
         jar.merge(need.cookies)
         if need.text.trimmed != "0" && !need.text.trimmed.isEmpty {
-            throw CloudnError("天翼云盘要求输入图形验证码，请改用网页登录")
+            throw CloudnError("Tianyi Cloud requires an image CAPTCHA; use web sign-in instead")
         }
         if params.paramId.isEmpty { params.paramId = try await paramId(params, jar: jar, finger: finger) }
 
@@ -708,40 +708,40 @@ struct Cloud189Login: PasswordLogin {
         let result = try await postJSON(R.authURL + "/api/logbox/oauth2/loginSubmit.do", form, params: params, jar: jar, finger: finger)
         Self.saveDeviceId(jar.deviceId, account: account)
 
-        // 新设备：保留现场，引导到「短信验证码」页完成校验
+        // New device: keep the context and guide to the "SMS Code" page to complete verification
         if result["result"].int == Self.secondAuthResult, let mobile = result["mobile"].string.nilIfBlank {
             Self.pending.set(SecondAuth(account: account, lt: params.lt, reqId: params.reqId, paramId: params.paramId,
                                         referer: params.referer, userName: rsaUser, pubKey: pubKey, pre: pre, mobile: mobile,
                                         cookie: jar.header, deviceId: jar.deviceId, finger: finger))
-            throw CloudnError("天翼云盘要求验证新设备：请切换到「短信验证码」，获取验证码后登录")
+            throw CloudnError("Tianyi Cloud needs to verify the new device: switch to \"SMS Code\", get a code, then sign in")
         }
         if let err = Self.loginError(result) { throw err }
         Self.pending.set(nil)
         return try await R.sessionForPC(redirectURL: result["toUrl"].string, client: client).serialized
     }
 
-    /// loginSubmit 的结果 → 错误（成功返回 nil）
+    /// loginSubmit result → error (nil on success)
     static func loginError(_ json: JSON) -> CloudnError? {
         let result = json["result"].int
         let msg = json.string("msg", "message")
-        if result == secondAuthResult { return CloudnError("天翼云盘要求短信验证新设备，请改用网页登录") }
+        if result == secondAuthResult { return CloudnError("Tianyi Cloud requires SMS to verify the new device; use web sign-in instead") }
         if result == 0 && !json["toUrl"].string.isEmpty { return nil }
-        if msg.contains("验证码") { return CloudnError("天翼云盘要求输入验证码，请改用网页登录") }
-        return CloudnError(msg.isEmpty ? "天翼云盘登录失败" : "天翼云盘登录失败：\(msg)")
+        if msg.contains("验证码") { return CloudnError("Tianyi Cloud requires a verification code; use web sign-in instead") }
+        return CloudnError(msg.isEmpty ? "Tianyi Cloud sign-in failed" : "Tianyi Cloud sign-in failed: \(msg)")
     }
 
-    // MARK: 短信验证码（新设备二次校验）
+    // MARK: SMS code (new device second verification)
 
     func sendSMS(phone: String) async throws -> SMSChallenge {
         guard let auth = Self.pending.get() else {
-            throw CloudnError("天翼云盘的短信验证码用于验证新设备：请先用「账号密码」登录，提示验证新设备后再回来获取验证码")
+            throw CloudnError("Tianyi Cloud's SMS code is for verifying a new device: sign in with \"Password\" first, and come back for a code when asked to verify the new device")
         }
         let jar = auth.jar
         let req = Self.sendSMSRequest(auth, cookie: jar.header(for: Self.sendSMSURL))
         let r = try await client.send(req)
         jar.merge(r.cookies)
-        guard let json = r.json, json.isObject else { throw CloudnError("天翼云盘发送验证码失败（HTTP \(r.status)）") }
-        if let err = Self.smsError(json, action: "发送验证码") { throw err }
+        guard let json = r.json, json.isObject else { throw CloudnError("Tianyi Cloud failed to send the verification code (HTTP \(r.status))") }
+        if let err = Self.smsError(json, action: "send the verification code") { throw err }
         var next = auth
         next.cookie = jar.header
         next.deviceId = jar.deviceId
@@ -751,20 +751,20 @@ struct Cloud189Login: PasswordLogin {
 
     func loginSMS(_ challenge: SMSChallenge, code: String) async throws -> String {
         let code = code.trimmed
-        guard !code.isEmpty else { throw CloudnError("请输入短信验证码") }
-        guard let auth = SecondAuth(state: challenge.state) else { throw CloudnError("验证码已失效，请重新获取") }
-        guard let epd = Cloud189RSA.encryptHex(code, publicKey: auth.pubKey) else { throw CloudnError("天翼云盘登录失败：加密验证码失败") }
+        guard !code.isEmpty else { throw CloudnError("Enter the SMS code") }
+        guard let auth = SecondAuth(state: challenge.state) else { throw CloudnError("The verification code expired; request a new one") }
+        guard let epd = Cloud189RSA.encryptHex(code, publicKey: auth.pubKey) else { throw CloudnError("Tianyi Cloud sign-in failed: couldn't encrypt the verification code") }
         let jar = auth.jar
         let req = Self.submitSMSRequest(auth, epd: auth.pre + epd, cookie: jar.header(for: Self.submitSMSURL))
         let r = try await client.send(req)
         jar.merge(r.cookies)
-        // 校验通过后下发 DEVICEID：存下来，下次密码登录就不再要求短信
+        // DEVICEID is issued after verification: save it so the next password sign-in won't require SMS
         Self.saveDeviceId(jar.deviceId, account: auth.account)
-        guard let json = r.json, json.isObject else { throw CloudnError("天翼云盘验证失败（HTTP \(r.status)）") }
-        if let err = Self.smsError(json, action: "验证") { throw err }
+        guard let json = r.json, json.isObject else { throw CloudnError("Tianyi Cloud verification failed (HTTP \(r.status))") }
+        if let err = Self.smsError(json, action: "verify") { throw err }
         guard let toUrl = json["toUrl"].string.nilIfBlank else {
             let msg = json.string("msg", "message")
-            throw CloudnError(msg.isEmpty ? "天翼云盘验证失败，请重新用账号密码登录" : "天翼云盘验证失败：\(msg)")
+            throw CloudnError(msg.isEmpty ? "Tianyi Cloud verification failed; sign in with your password again" : "Tianyi Cloud verification failed: \(msg)")
         }
         Self.pending.set(nil)
         return try await R.sessionForPC(redirectURL: toUrl, client: client).serialized
@@ -773,13 +773,13 @@ struct Cloud189Login: PasswordLogin {
     static let sendSMSURL = R.authURL + "/api/logbox/oauth2/sendSmsCodeForSecondAuth.do"
     static let submitSMSURL = R.authURL + "/api/logbox/oauth2/submitForSecondAuth.do"
 
-    /// sendSmsCodeForSecondAuth：mobile 用 -133 返回的值，验证码发到账号绑定的手机
+    /// sendSmsCodeForSecondAuth: mobile uses the value returned with -133; the code goes to the account's bound phone
     static func sendSMSRequest(_ auth: SecondAuth, cookie: String) -> HTTPRequest {
         .postForm(sendSMSURL, [("mobile", auth.mobile), ("appKey", R.appId)],
                   headers: loginHeaders(auth.params, finger: auth.finger, cookie: cookie))
     }
 
-    /// submitForSecondAuth：没有单独的验证码字段，验证码用登录公钥加密后放在 epd
+    /// submitForSecondAuth: there's no separate code field; the code is encrypted with the login public key and put in epd
     static func submitSMSRequest(_ auth: SecondAuth, epd: String, cookie: String) -> HTTPRequest {
         .postForm(submitSMSURL, [
             ("mobile", auth.mobile), ("appKey", R.appId), ("userName", auth.userName), ("epd", epd), ("accountType", "02"),
@@ -787,28 +787,28 @@ struct Cloud189Login: PasswordLogin {
         ], headers: loginHeaders(auth.params, finger: auth.finger, cookie: cookie))
     }
 
-    /// 发码 / 提交的结果：result 非 0 即失败
+    /// Result of sending / submitting: non-zero result means failure
     static func smsError(_ json: JSON, action: String) -> CloudnError? {
         let result = json["result"].string
         guard !result.isEmpty, result != "0" else { return nil }
         let msg = json.string("msg", "message")
-        if msg.contains("图形") || msg.lowercased().contains("captcha") { return CloudnError("天翼云盘要求输入图形验证码，请改用网页登录") }
+        if msg.contains("图形") || msg.lowercased().contains("captcha") { return CloudnError("Tianyi Cloud requires an image CAPTCHA; use web sign-in instead") }
         if msg.contains("过期") || msg.contains("失效") || msg.contains("超时") {
             pending.set(nil)
-            return CloudnError("天翼云盘登录已超时，请重新用账号密码登录后再获取验证码")
+            return CloudnError("Tianyi Cloud sign-in timed out; sign in with your password again, then get the code")
         }
-        return CloudnError(msg.isEmpty ? "天翼云盘\(action)失败（\(result)）" : "天翼云盘\(action)失败：\(msg)")
+        return CloudnError(msg.isEmpty ? "Tianyi Cloud failed to \(action) (\(result))" : "Tianyi Cloud failed to \(action): \(msg)")
     }
 
-    /// 打码手机号（如 138****8000）直接展示；加密串不展示
+    /// Masked phone numbers (like 138****8000) are shown directly; encrypted strings aren't
     static func sentMessage(mobile: String) -> String {
         if mobile.count <= 16, mobile.contains("*"), mobile.allSatisfy({ $0.isNumber || $0 == "*" }) {
-            return "验证码已发送到 \(mobile)，用于验证新设备"
+            return "Verification code sent to \(mobile) to verify the new device"
         }
-        return "验证码已发送到账号绑定的手机，用于验证新设备"
+        return "Verification code sent to the account's bound phone to verify the new device"
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
     static func loginHeaders(_ p: LoginParams?, finger: String, cookie: String) -> [(String, String)] {
         var h: [(String, String)] = [("Accept", "application/json;charset=UTF-8"), ("User-Agent", R.userAgent)]
@@ -827,11 +827,11 @@ struct Cloud189Login: PasswordLogin {
     private func postJSON(_ url: String, _ form: [(String, String)], params: LoginParams?, jar: Jar, finger: String) async throws -> JSON {
         let r = try await client.send(.postForm(url, form, headers: headers(params, jar: jar, finger: finger, url: url)))
         jar.merge(r.cookies)
-        guard let json = r.json, json.isObject else { throw CloudnError("天翼云盘登录失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Tianyi Cloud sign-in failed (HTTP \(r.status))") }
         return json
     }
 
-    /// unifyLoginForPC 一路跳转到 logbox 登录页（手动跟随，收集 Cookie）
+    /// Follow unifyLoginForPC's redirects to the logbox login page (manually, collecting cookies)
     private func loginParams(jar: Jar, finger: String) async throws -> LoginParams {
         var url = R.webURL + "/api/portal/unifyLoginForPC.action?" + R.query([
             ("appId", R.appId), ("clientType", R.clientType), ("returnURL", R.returnURL),
@@ -848,11 +848,11 @@ struct Cloud189Login: PasswordLogin {
             body = r.text
             break
         }
-        guard let params = Self.parseLoginParams(finalURL: url, page: body) else { throw CloudnError("天翼云盘登录失败：获取登录参数失败") }
+        guard let params = Self.parseLoginParams(finalURL: url, page: body) else { throw CloudnError("Tianyi Cloud sign-in failed: couldn't get login params") }
         return params
     }
 
-    /// 新登录页把 lt / reqId 放在跳转地址上（paramId 另取），老页面写在页内变量里
+    /// The new login page puts lt / reqId in the redirect URL (paramId fetched separately); old pages write them in page variables
     static func parseLoginParams(finalURL: String, page: String) -> LoginParams? {
         if let comps = URLComponents(string: finalURL) {
             let items = comps.queryItems ?? []
@@ -870,21 +870,21 @@ struct Cloud189Login: PasswordLogin {
                            captchaToken: Rx(#"'captchaToken' value='(.+?)'"#).first(in: page) ?? "", referer: referer)
     }
 
-    /// 新登录页的 paramId 由 appConf.do 下发
+    /// The new login page's paramId is issued by appConf.do
     private func paramId(_ p: LoginParams, jar: Jar, finger: String) async throws -> String {
         let json = try await postJSON(R.authURL + "/api/logbox/oauth2/appConf.do", [("version", "2.0"), ("appKey", R.appId)],
                                       params: p, jar: jar, finger: finger)
         guard let id = json["data"]["paramId"].string.nilIfBlank else {
             let msg = json.string("msg", "message")
-            throw CloudnError(msg.isEmpty ? "天翼云盘登录失败：获取登录参数失败" : "天翼云盘登录失败：\(msg)")
+            throw CloudnError(msg.isEmpty ? "Tianyi Cloud sign-in failed: couldn't get login params" : "Tianyi Cloud sign-in failed: \(msg)")
         }
         return id
     }
 }
 
-// MARK: - RSA（PKCS#1 v1.5 公钥加密）
+// MARK: - RSA (PKCS#1 v1.5 public-key encryption)
 
-/// 天翼云盘登录与上传签名用的 RSA 公钥加密：公钥为 base64 的 SubjectPublicKeyInfo（或 PKCS#1 RSAPublicKey）
+/// RSA public-key encryption for Tianyi Cloud sign-in and upload signing: the public key is a base64 SubjectPublicKeyInfo (or PKCS#1 RSAPublicKey)
 enum Cloud189RSA {
     struct PublicKey: Equatable {
         let modulus: BigUInt
@@ -899,10 +899,10 @@ enum Cloud189RSA {
         return parse(der: Array(data))
     }
 
-    /// DER：SEQUENCE { SEQUENCE { 算法 }, BIT STRING { SEQUENCE { INTEGER n, INTEGER e } } }
+    /// DER: SEQUENCE { SEQUENCE { algorithm }, BIT STRING { SEQUENCE { INTEGER n, INTEGER e } } }
     static func parse(der: [UInt8]) -> PublicKey? {
         guard let outer = tlv(der, at: 0), outer.tag == 0x30 else { return nil }
-        // 直接是 RSAPublicKey
+        // Directly an RSAPublicKey
         if let first = tlv(der, at: outer.start), first.tag == 0x02 { return rsaKey(der, from: outer.start) }
         var pos = outer.start
         while pos < outer.end, let item = tlv(der, at: pos) {
@@ -924,7 +924,7 @@ enum Cloud189RSA {
         return PublicKey(modulus: BigUInt(bytes: nBytes), exponent: BigUInt(bytes: Array(bytes[e.start..<e.end])), size: nBytes.count)
     }
 
-    /// 读一个 TLV：返回标签与内容的起止下标
+    /// Read one TLV: returns the tag and the content's start/end indexes
     private static func tlv(_ b: [UInt8], at pos: Int) -> (tag: UInt8, start: Int, end: Int)? {
         guard pos + 1 < b.count else { return nil }
         let tag = b[pos]
@@ -941,7 +941,7 @@ enum Cloud189RSA {
         return (tag, start, start + len)
     }
 
-    /// EM = 00 02 PS(非零随机) 00 M，再做 m^e mod n
+    /// EM = 00 02 PS(non-zero random) 00 M, then m^e mod n
     static func encrypt(_ message: [UInt8], key: PublicKey) -> [UInt8]? {
         let k = key.size
         guard message.count <= k - 11 else { return nil }
@@ -952,7 +952,7 @@ enum Cloud189RSA {
         return BigUInt(bytes: em).power(key.exponent, modulus: key.modulus).bytes(length: k)
     }
 
-    /// 加密后转大写十六进制（登录的 userName / password）
+    /// Encrypt then convert to uppercase hex (the sign-in userName / password)
     static func encryptHex(_ text: String, publicKey: String) -> String? {
         guard let key = parse(publicKey), let out = encrypt(Array(text.utf8), key: key) else { return nil }
         return Crypto.hex(out).uppercased()

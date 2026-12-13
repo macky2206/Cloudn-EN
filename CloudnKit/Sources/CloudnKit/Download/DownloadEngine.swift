@@ -1,21 +1,21 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 音视频分轨合并（iOS 端用 AVFoundation 实现）：输入视频轨、音轨文件，输出合并后的文件
+/// Merging separate audio/video tracks (implemented with AVFoundation on iOS): takes video and audio track files, outputs the merged file
 public typealias TrackMerger = @Sendable (_ video: URL, _ audio: URL, _ output: URL) async throws -> Void
 
-/// 下载引擎：任务排队与并发控制、断点续传、任务表持久化。
+/// Download engine: task queueing and concurrency control, resuming, task table persistence.
 ///
-/// - 工作目录 `workDirectory/<id>/` 存放未完成数据；完成后移动到 `downloadsDirectory/<folder>/<文件名>`。
-/// - 设置项通过闭包读取，修改后对下一个开始的任务即时生效。
+/// - The work folder `workDirectory/<id>/` holds unfinished data; when done it moves to `downloadsDirectory/<folder>/<file name>`.
+/// - Settings are read via closures, so changes take effect for the next task that starts.
 public actor DownloadEngine {
     public nonisolated let downloadsDirectory: URL
-    /// BT 元数据缓存（解析页取到的种子信息，开始下载时直接用）
+    /// BT metadata cache (torrent info fetched on the resolve page, used directly when the download starts)
     public nonisolated let torrentCacheDirectory: URL
     private let torrentNetwork: TorrentNetwork
     private let workDirectory: URL
     private let stateFile: URL
-    /// 上一版任务表：每次覆盖前留一份，任务表写坏了启动时从它恢复
+    /// Previous task table: a copy is kept before each overwrite; if the task table gets corrupted, it's restored from this at launch
     private let backupFile: URL
     private let settings: @Sendable () -> DownloadSettings
     private var merger: TrackMerger?
@@ -26,36 +26,36 @@ public actor DownloadEngine {
     private var runners: [UUID: Task<Void, Never>] = [:]
     private var progress: [UUID: TransferProgress] = [:]
     private var lastBytes: [UUID: (Int64, Date)] = [:]
-    /// 后台会话里各分片已收到、但还没写回数据文件的字节数（只用于显示进度）
+    /// Bytes each segment has received in the background session but not yet written back to the data file (for showing progress only)
     private var backgroundBytes: [UUID: [Int: Int64]] = [:]
-    /// 上次因后台进度推送列表的时间：十几段同时回报时每秒可能几十次，推送限流到每 0.5 秒一次
+    /// Last time the list was pushed due to background progress: with a dozen segments reporting at once it could be dozens per second, so pushes are throttled to once every 0.5 seconds
     private var lastBackgroundPush = Date.distantPast
     private var observers: [UUID: AsyncStream<[DownloadItem]>.Continuation] = [:]
     private var ticker: Task<Void, Never>?
     private var lastSave = Date.distantPast
-    /// 应用即将被挂起：暂停的任务不应让排队任务顶上来
+    /// The app is about to be suspended: pausing tasks shouldn't let queued tasks take their place
     private var suspended = false
-    /// 每次开始运行分配一个编号；旧的运行（已被暂停 / 换链取消）结束时不能改动新一轮的状态
+    /// Each run start gets a number; an old run (paused / cancelled for a link change) ending mustn't change the new run's state
     private var runIds: [UUID: UUID] = [:]
-    /// 回调还没配置好时完成的任务（后台会话唤醒时可能先于 configure 到达），配置后补发
+    /// Tasks completed before callbacks are configured (background session wake-ups may arrive before configure); delivered after configuration
     private var pendingFinished: [DownloadItem] = []
-    /// 每个任务最近一次开始的运行：新一轮先等旧一轮（已取消）彻底退出，两轮不会同时写同一批文件
+    /// The most recently started run of each task: a new run waits for the old (cancelled) one to fully exit, so two runs never write the same files at once
     private var lastRunner: [UUID: Task<Void, Never>] = [:]
-    /// 应用在后台（或被系统在后台拉起）：不开前台下载，排队的单文件任务探测后交给系统后台会话
+    /// The app is in the background (or launched in the background by the system): no foreground downloads; queued single-file tasks are probed and handed to the system background session
     private var backgroundMode = false
-    /// 把分片交给系统后台会话（由应用设置）
+    /// Hands segments to the system background session (set by the app)
     private var backgroundSubmitter: (@Sendable ([BackgroundChunkJob]) -> Void)?
-    /// 正在为交给后台而探测的任务
+    /// Tasks being probed for handing to the background
     private var handingOff = Set<UUID>()
-    /// 这次在后台已失败过的任务：不再交给后台会话，等回到前台由前台引擎处理（免得反复失败反复交）
+    /// Tasks that already failed in the background this time: not handed to the background session again, left for the foreground engine on return (avoids repeated fail-and-hand-off)
     private var handOffBlocked = Set<UUID>()
-    /// 交给后台会话时每段的大小上限：下完一段写回一段，失败或被取消只丢这一段
+    /// Size limit per piece when handing to the background session: each piece is written back when done, and a failure or cancellation only loses that piece
     private var handOffPieceSize: Int64 = 32 * 1024 * 1024
     private let limiter: RateLimiter
     private let streamer: StreamingSession
     private let client: HTTPClient
 
-    /// launchedInBackground：系统为投递后台会话事件在后台拉起了应用，这时不开前台下载（马上会被挂起）
+    /// launchedInBackground: the system launched the app in the background to deliver background session events; no foreground downloads now (it'll be suspended soon)
     public init(baseDirectory: URL, downloadsDirectory: URL, client: HTTPClient = .shared,
                 torrentNetwork: TorrentNetwork = TorrentNetworks.system, launchedInBackground: Bool = false,
                 settings: @escaping @Sendable () -> DownloadSettings) {
@@ -79,8 +79,8 @@ public actor DownloadEngine {
         try? fm.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
         let hadState = fm.fileExists(atPath: state.path) || fm.fileExists(atPath: backup.path)
         if let saved = Self.loadItems(state: state, backup: backup) {
-            // 上次进程被杀时仍在运行的任务恢复成暂停，由用户决定是否继续（直链可能已过期）；
-            // 已交给系统后台会话的任务保持运行，等会话把结果送回来（或由 reconcileBackground 退回前台）
+            // Tasks still running when the process was last killed are restored as paused, letting the user decide whether to continue (direct links may have expired);
+            // tasks handed to the system background session stay running until the session delivers results (or reconcileBackground returns them to the foreground)
             let restored = saved.map { item in
                 var copy = item
                 if (copy.status == .running && !copy.backgrounded) || copy.status == .merging { copy.status = .paused }
@@ -95,11 +95,11 @@ public actor DownloadEngine {
                 Self.removeOrphanWork(in: workDir, keeping: [])
             }
         }
-        // 任务表在却完全读不出来时不清理工作目录：里面可能还有能找回的数据
+        // When the task table exists but can't be read at all, don't clean the work folder: it may still have recoverable data
     }
 
-    /// 读任务表：逐条解码，坏掉的记录跳过（记日志），不让一条坏记录清空整个列表；主文件读不出时用上一版备份。
-    /// 有损坏时原样留一份 downloads.damaged.json 供排查；改用备份时删掉坏的主文件，免得下次保存把它当成「上一版」盖掉好的备份
+    /// Read the task table: decode record by record, skipping (and logging) broken ones, so one bad record doesn't wipe the whole list; fall back to the previous backup when the main file can't be read.
+    /// When damaged, keep an untouched downloads.damaged.json for troubleshooting; when switching to the backup, delete the broken main file so the next save doesn't treat it as the "previous version" and overwrite the good backup
     static func loadItems(state: URL, backup: URL) -> [DownloadItem]? {
         let fm = FileManager.default
         let damaged = state.deletingLastPathComponent().appendingPathComponent("downloads.damaged.json")
@@ -107,23 +107,23 @@ public actor DownloadEngine {
         if let data = try? Data(contentsOf: state) {
             if let decoded = decodeItems(data), !(decoded.items.isEmpty && decoded.skipped > 0) {
                 if decoded.skipped > 0 {
-                    Log.error("任务表里有 \(decoded.skipped) 条记录无法读取，已跳过")
+                    Log.error("\(decoded.skipped) records in the task table couldn't be read and were skipped")
                     try? data.write(to: damaged, options: .atomic)
                 }
                 return decoded.items
             }
-            Log.error("任务表无法读取，尝试从备份恢复")
+            Log.error("The task table couldn't be read; trying to restore from backup")
             try? data.write(to: damaged, options: .atomic)
             mainDamaged = true
         }
         guard let data = try? Data(contentsOf: backup), let decoded = decodeItems(data) else { return nil }
-        if decoded.skipped > 0 { Log.error("任务表备份里有 \(decoded.skipped) 条记录无法读取，已跳过") }
+        if decoded.skipped > 0 { Log.error("\(decoded.skipped) records in the task table backup couldn't be read and were skipped") }
         if mainDamaged { try? fm.removeItem(at: state) }
-        Log.info("已从备份恢复任务表：\(decoded.items.count) 个任务")
+        Log.info("Restored the task table from backup: \(decoded.items.count) tasks")
         return decoded.items
     }
 
-    /// 解码任务表：不是 JSON 数组时返回 nil；数组里解码失败的记录跳过并计数
+    /// Decode the task table: nil if it isn't a JSON array; records in the array that fail to decode are skipped and counted
     static func decodeItems(_ data: Data) -> (items: [DownloadItem], skipped: Int)? {
         guard let list = try? JSONDecoder().decode([LossyItem].self, from: data) else { return nil }
         let decoded = list.compactMap(\.item)
@@ -137,13 +137,13 @@ public actor DownloadEngine {
         }
     }
 
-    /// 删除工作目录里没有任务引用的 `<id>` 目录（任务被删时进程刚好被杀等留下的）
+    /// Delete `<id>` folders in the work folder that no task references (left behind when the process was killed just as a task was deleted, etc.)
     static func removeOrphanWork(in directory: URL, keeping ids: Set<UUID>) {
         let fm = FileManager.default
         guard let entries = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
         for entry in entries {
             guard let id = UUID(uuidString: entry.lastPathComponent), !ids.contains(id) else { continue }
-            Log.info("清理残留的下载数据：\(entry.lastPathComponent)")
+            Log.info("Cleaning up leftover download data: \(entry.lastPathComponent)")
             try? fm.removeItem(at: entry)
         }
     }
@@ -160,7 +160,7 @@ public actor DownloadEngine {
         }
     }
 
-    // MARK: 观察
+    // MARK: Observing
 
     public func updates() -> AsyncStream<[DownloadItem]> {
         let id = UUID()
@@ -181,7 +181,7 @@ public actor DownloadEngine {
         for c in observers.values { c.yield(items) }
     }
 
-    // MARK: 操作
+    // MARK: Operations
 
     @discardableResult
     public func enqueue(_ request: DownloadRequest) -> UUID {
@@ -196,7 +196,7 @@ public actor DownloadEngine {
         pause([id])
     }
 
-    /// 批量暂停：只落盘、发布一次
+    /// Batch pause: persist and publish only once
     public func pause(_ ids: [UUID]) {
         var touched = false
         for id in ids {
@@ -219,7 +219,7 @@ public actor DownloadEngine {
         resume([id])
     }
 
-    /// 批量继续（暂停的与失败的）：只落盘、发布一次
+    /// Batch resume (paused and failed): persist and publish only once
     public func resume(_ ids: [UUID]) {
         suspended = false
         var touched = false
@@ -235,7 +235,7 @@ public actor DownloadEngine {
         schedule()
     }
 
-    /// 用新直链重新开始（直链过期后重新解析得到）
+    /// Restart with a new direct link (obtained by re-resolving after the link expired)
     public func restart(_ id: UUID, with request: DownloadRequest) {
         guard let i = index(id) else { return }
         runners[id]?.cancel()
@@ -258,8 +258,8 @@ public actor DownloadEngine {
         schedule()
     }
 
-    /// 换一条新直链继续下载（同一文件重新取链，已下载的分片保留）。kind 不为空时一并替换（分轨视频的音轨直链也会过期）。
-    /// 续传前会探测新直链的大小：和已下载部分的总长度对不上（已不是同一个文件）时丢掉已下的分片重新下载
+    /// Continue downloading with a new direct link (link re-fetched for the same file, downloaded segments kept). When kind is non-nil it's replaced too (the audio link of separate-track videos expires as well).
+    /// Before resuming, the new link's size is probed: if it doesn't match the total length of the downloaded part (no longer the same file), downloaded segments are dropped and it redownloads
     public func replaceLink(_ id: UUID, url: String, headers: [String: String], kind: DownloadKind? = nil) {
         guard let i = index(id), items[i].status != .completed else { return }
         runners[id]?.cancel()
@@ -269,7 +269,7 @@ public actor DownloadEngine {
         leaveBackground(i)
         handOffBlocked.remove(id)
         if let kind, !Self.sameKind(kind, items[i].request.kind) {
-            // 类型变了（如直链变成 m3u8）：已下的数据对不上，从头开始
+            // The type changed (like the direct link becoming m3u8): the downloaded data doesn't match, start over
             try? FileManager.default.removeItem(at: workDir(id))
             items[i].chunks = []
             items[i].receivedBytes = 0
@@ -282,7 +282,7 @@ public actor DownloadEngine {
         items[i].request.url = url
         items[i].request.headers = headers
         if let kind { items[i].request.kind = kind }
-        // 其他账号的旧直链多半也过期了，换链后只用新链
+        // Other accounts' old direct links have most likely expired too; only use the new link after switching
         items[i].request.mirrors = nil
         items[i].status = .queued
         items[i].errorMessage = nil
@@ -290,7 +290,7 @@ public actor DownloadEngine {
         schedule()
     }
 
-    /// 同一类下载（直链 / m3u8 / 分轨 / BT）；分轨的音轨直链换了不算换类
+    /// Same kind of download (direct link / m3u8 / separate tracks / BT); a changed audio link for separate tracks doesn't count as a kind change
     static func sameKind(_ a: DownloadKind, _ b: DownloadKind) -> Bool {
         switch (a, b) {
         case (.file, .file), (.hls, .hls), (.dash, .dash), (.torrent, .torrent): return true
@@ -302,7 +302,7 @@ public actor DownloadEngine {
         remove([id], deleteFile: deleteFile)
     }
 
-    /// 批量删除：只落盘、发布一次
+    /// Batch delete: persist and publish only once
     public func remove(_ ids: [UUID], deleteFile: Bool) {
         let targets = Set(ids)
         guard items.contains(where: { targets.contains($0.id) }) else { return }
@@ -331,7 +331,7 @@ public actor DownloadEngine {
         pause(items.filter(\.status.isActive).map(\.id))
     }
 
-    /// 全部继续：暂停的与失败的都重新排队
+    /// Resume all: requeue both paused and failed
     public func resumeAll() {
         resume(items.filter { $0.status == .paused || $0.status == .failed }.map(\.id))
     }
@@ -345,11 +345,11 @@ public actor DownloadEngine {
         item.outputPath.map { downloadsDirectory.appendingPathComponent($0) }
     }
 
-    // MARK: 调度
+    // MARK: Scheduling
 
     private func schedule() {
         if backgroundMode {
-            // 在后台：不开前台下载（很快会被挂起），排队的单文件任务交给系统后台会话
+            // In the background: no foreground downloads (it'll be suspended soon); queued single-file tasks go to the system background session
             handOffQueued()
             ensureTicker()
             return
@@ -357,7 +357,7 @@ public actor DownloadEngine {
         guard !suspended else { return }
         let limit = max(1, settings().maxConcurrentTasks)
         var running = items.filter { $0.status == .running || $0.status == .merging }.count
-        // 队列按创建时间先进先出
+        // The queue is first in, first out by creation time
         for item in items.reversed() where item.status == .queued {
             guard running < limit else { break }
             start(item.id)
@@ -368,21 +368,21 @@ public actor DownloadEngine {
 
     private func start(_ id: UUID) {
         guard let i = index(id) else { return }
-        Log.info("开始下载：\(items[i].request.fileName)（\(items[i].request.source)）\(items[i].request.url)")
+        Log.info("Starting download: \(items[i].request.fileName) (\(items[i].request.source)) \(items[i].request.url)")
         items[i].status = .running
         let item = items[i]
-        // 每一轮用新的进度盒：上一轮被取消的连接可能还有回调在途，不能和这一轮记到同一个盒子里
+        // Each run uses a new progress box: cancelled connections from the previous run may still have callbacks in flight and mustn't record into this run's box
         let box = TransferProgress(chunks: item.chunks, total: item.totalBytes)
         progress[id] = box
         lastBytes[id] = (box.received, Date())
-        // 「运行中」重启后一律恢复成暂停，不必为它单独落盘
+        // "Running" is always restored as paused after a restart, so it doesn't need its own persist
         changed()
         let config = settings()
         let run = UUID()
         runIds[id] = run
         let previous = lastRunner[id]
         let runner = Task { [weak self] in
-            // 上一轮（已被暂停 / 换链取消）可能还在收尾（如转封装、拼接）：等它彻底退出再开始，免得两轮写同一批文件
+            // The previous run (paused / cancelled for a link change) may still be wrapping up (like remuxing, concatenating): wait for it to fully exit before starting, so the two runs don't write the same files
             await previous?.value
             guard let self, !Task.isCancelled else { return }
             do {
@@ -390,7 +390,7 @@ public actor DownloadEngine {
                 if Task.isCancelled { return }
                 await self.finish(id, output: output, run: run)
             } catch is CancellationError {
-                // 暂停/删除：状态已由调用方设置
+                // Pause/delete: the state was already set by the caller
             } catch {
                 if Task.isCancelled { return }
                 await self.fail(id, error, run: run)
@@ -400,9 +400,9 @@ public actor DownloadEngine {
         lastRunner[id] = runner
     }
 
-    /// 开始前估算还要占用的存储空间（未知返回 0，不检查）：
-    /// 普通文件为剩余字节；m3u8 拼接后还要转封装、分轨还要合并，按两倍估
-    /// 预估大小来自解析结果（码率 × 时长等），可能离谱地大：× 2 溢出时按最大值算（反正空间肯定不够）
+    /// Estimate the storage still needed before starting (returns 0 if unknown, no check):
+    /// regular files use the remaining bytes; m3u8 needs remuxing after concatenation and separate tracks need merging, so estimate double
+    /// The estimated size comes from the parse result (bitrate × duration etc.) and may be absurdly large: on × 2 overflow use the max (space is surely insufficient anyway)
     private static func doubled(_ size: Int64) -> Int64 { size > Int64.max / 2 ? Int64.max : size * 2 }
 
     static func estimatedSpace(kind: DownloadKind, expected: Int64, total: Int64, received: Int64, phase: Int = 0) -> Int64 {
@@ -423,7 +423,7 @@ public actor DownloadEngine {
         let fm = FileManager.default
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let request = item.request
-        // 大小已知时先看空间够不够，不够直接失败（不必下到一半才写满）
+        // With a known size, check space first and fail right away if insufficient (instead of filling up halfway)
         try DiskSpace.ensure(needed: Self.estimatedSpace(kind: request.kind, expected: request.expectedSize, total: item.totalBytes,
                                                          received: item.receivedBytes, phase: item.phase), at: dir)
         limiter.setLimit(config.speedLimit)
@@ -434,10 +434,10 @@ public actor DownloadEngine {
             var transfer = RangeTransfer(url: request.url, headers: request.headers, destination: target, progress: box,
                                          connections: connections, retryCount: config.retryCount, streamer: streamer,
                                          mirrors: request.mirrors ?? [])
-            // 续传已有分片前核对一次大小（换过直链时新链接可能已不是同一个文件）
+            // Check the size once before resuming existing segments (after a link change the new link may not be the same file)
             transfer.verifyExisting = true
             try await transfer.run()
-            // 分享列表给了大小、收到的却远小于它：多半是服务器回应异常（如只回了 1 字节），别当成下载完成
+            // The share list gave a size but far less was received: most likely an abnormal server response (like only 1 byte), don't treat it as done
             if let message = Self.sizeMismatch(expected: request.expectedSize, actual: Self.size(of: target) ?? 0) {
                 throw TransferError(message)
             }
@@ -446,33 +446,33 @@ public actor DownloadEngine {
             let result = try await HLSTransfer(url: request.url, headers: request.headers, workDir: dir.appendingPathComponent("hls"),
                                                progress: box, connections: connections, retryCount: config.retryCount,
                                                client: client, limiter: limiter).run()
-            // 每一轮用自己的输出文件：暂停后旧一轮即使还没停下，也不会和新一轮写同一个文件
+            // Each run uses its own output file: even if the old run hasn't stopped after pausing, it won't write the same file as the new run
             let output = dir.appendingPathComponent("merged-\(run.uuidString.prefix(8)).mp4")
-            // TS：相册 / 文件 App 多数播不了，转封装成 MP4（独立音轨也是 TS 时一并合入）；转封装失败退回原 .ts
+            // TS: Photos / Files mostly can't play it, so remux to MP4 (merging a separate audio track that's also TS); fall back to the original .ts if remuxing fails
             if result.video.pathExtension == "ts" {
                 let video = result.video
                 let tsAudio: URL? = result.audio?.pathExtension == "ts" ? result.audio : nil
                 let tsSize = (Self.size(of: video) ?? 0) + (tsAudio.flatMap { Self.size(of: $0) } ?? 0)
                 if let message = DiskSpace.shortage(needed: tsSize, available: DiskSpace.available(at: dir)) {
-                    Log.error("空间不够转封装 MP4，保留原 TS：\(message)")
+                    Log.error("Not enough space to remux to MP4; keeping the original TS: \(message)")
                     return video
                 }
                 await markMerging(item.id, run: run)
                 do {
                     try await Self.remuxCancellable(video: video, audio: tsAudio, to: output)
-                    // 转好了就删掉 TS，不和 MP4 同时占着空间
+                    // Delete the TS once converted, so it doesn't take space alongside the MP4
                     try? fm.removeItem(at: video)
                     if let tsAudio { try? fm.removeItem(at: tsAudio) }
                     return output
                 } catch {
                     try? fm.removeItem(at: output)
-                    // 暂停 / 删除：不能退回 TS 当成完成
+                    // Pause / delete: can't fall back to the TS as done
                     if error is CancellationError || Task.isCancelled { throw CancellationError() }
-                    Log.error("TS 转 MP4 失败，保留原 TS：\(error.localizedDescription)")
+                    Log.error("TS to MP4 failed; keeping the original TS: \(error.localizedDescription)")
                     return video
                 }
             }
-            // 独立音轨：两边都是 fMP4 时用 AVFoundation 无损合并
+            // Separate audio track: when both sides are fMP4, merge losslessly with AVFoundation
             guard let audio = result.audio, result.video.pathExtension == "mp4", audio.pathExtension == "mp4",
                   let merger = await currentMerger() else { return result.video }
             await markMerging(item.id, run: run)
@@ -492,14 +492,14 @@ public actor DownloadEngine {
                                         connections: connections, retryCount: config.retryCount, streamer: streamer).run()
                 await advancePhase(item.id, to: 2, box: box)
             }
-            guard let merger = await currentMerger() else { throw TransferError("当前平台不支持音视频合并") }
-            // 每一轮用自己的输出文件（暂停后旧一轮的合并可能还没停下）
+            guard let merger = await currentMerger() else { throw TransferError("Audio/video merging isn't supported on this platform") }
+            // Each run uses its own output file (the old run's merge may not have stopped after pausing)
             let output = dir.appendingPathComponent("merged-\(run.uuidString.prefix(8)).mp4")
             try await merger(video, audio, output)
             try Task.checkCancellation()
             return output
         case .torrent(let files):
-            guard let magnet = MagnetLink.parse(request.url) else { throw TransferError("磁力链接无效") }
+            guard let magnet = MagnetLink.parse(request.url) else { throw TransferError("Invalid magnet link") }
             return try await TorrentTransfer(magnet: magnet, selection: files, workDir: dir, cacheDir: torrentCacheDirectory, progress: box,
                                              network: torrentNetwork, client: client, limiter: limiter,
                                              extraTrackers: config.useExtraTrackers ? TorrentDefaults.publicTrackers : []).run()
@@ -508,7 +508,7 @@ public actor DownloadEngine {
 
     private func currentMerger() -> TrackMerger? { merger }
 
-    /// 转封装放到后台线程；任务被取消（暂停 / 删除）时转封装在下一批数据处停下
+    /// Remuxing runs on a background thread; when the task is cancelled (pause / delete) remuxing stops at the next batch of data
     static func remuxCancellable(video: URL, audio: URL?, to output: URL) async throws {
         let task = Task.detached(priority: .utility) {
             try TSRemuxer.remux(video: video, audio: audio, to: output, shouldCancel: { Task.isCancelled })
@@ -520,7 +520,7 @@ public actor DownloadEngine {
         }
     }
 
-    /// 下载完了、正在转换（转封装 / 合并）：界面显示「处理中」
+    /// Downloaded and converting (remuxing / merging): the UI shows "Processing"
     private func markMerging(_ id: UUID, run: UUID) {
         guard runIds[id] == run, let i = index(id), items[i].status == .running else { return }
         syncProgress(i)
@@ -542,7 +542,7 @@ public actor DownloadEngine {
     }
 
     private func finish(_ id: UUID, output: URL, run: UUID? = nil) async {
-        // 这一轮已被暂停 / 换链 / 重新开始取代：结果作废
+        // This run was superseded by a pause / link change / restart: discard the result
         if let run, runIds[id] != run { return }
         guard let i = index(id) else { return }
         let request = items[i].request
@@ -552,7 +552,7 @@ public actor DownloadEngine {
             name = (name as NSString).deletingPathExtension + ".ts"
         }
         if case .torrent = request.kind {
-            // 种子的产物名由元数据决定（单文件 = 文件名，多文件 = 目录名）
+            // A torrent's output name comes from its metadata (single file = file name, multiple files = folder name)
             name = FileNames.sanitize(output.lastPathComponent)
             if name.isEmpty { name = "download" }
         }
@@ -567,14 +567,14 @@ public actor DownloadEngine {
             syncProgress(i)
             leaveBackground(i)
             items[i].status = .completed
-            Log.info("下载完成：\(request.fileName)")
+            Log.info("Download finished: \(request.fileName)")
             items[i].finishedAt = Date()
             items[i].speed = 0
             let size = Self.size(of: target) ?? items[i].receivedBytes
             items[i].totalBytes = size
             items[i].receivedBytes = size
             items[i].chunks = []
-            // 目录（多文件种子）以 / 结尾，界面据此按文件夹处理
+            // Folders (multi-file torrents) end with /, so the UI treats them as folders
             let isDir = (try? target.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
             let leaf = target.lastPathComponent + (isDir ? "/" : "")
             items[i].outputPath = folder.isEmpty ? leaf : folder + "/" + leaf
@@ -586,7 +586,7 @@ public actor DownloadEngine {
             changed(force: true)
             let done = items[i]
             schedule()
-            // 完成后的收尾（清理临时转存、通知、存相册、移到外部文件夹）不阻塞引擎，也不拖住系统后台会话的回调
+            // Post-completion wrap-up (cleaning temporary saves, notifications, saving to Photos, moving to an external folder) doesn't block the engine or hold up the system background session's callback
             if let onFinished {
                 Task { await onFinished(done) }
             } else {
@@ -605,7 +605,7 @@ public actor DownloadEngine {
         items[i].status = .failed
         items[i].speed = 0
         items[i].errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        Log.error("下载失败：\(items[i].request.fileName)：\(items[i].errorMessage ?? "")（\(items[i].request.url)）")
+        Log.error("Download failed: \(items[i].request.fileName): \(items[i].errorMessage ?? "") (\(items[i].request.url))")
         runners[id] = nil
         runIds[id] = nil
         changed(force: true)
@@ -616,7 +616,7 @@ public actor DownloadEngine {
         schedule()
     }
 
-    /// 文件大小；目录（多文件种子）为其中所有文件之和
+    /// File size; for folders (multi-file torrents) the sum of all files inside
     static func size(of url: URL) -> Int64? {
         let fm = FileManager.default
         var isDir: ObjCBool = false
@@ -643,10 +643,10 @@ public actor DownloadEngine {
         return candidate
     }
 
-    // MARK: 后台下载（系统后台会话）
+    // MARK: Background downloads (system background session)
 
-    /// 交给后台会话前把没下完的分片切成不超过 maxPiece 的小段：原分片缩短为第一段，其余段追加在末尾（已有分片的序号不变）。
-    /// 每段对应一个后台任务，下完一段就写回一段；某段失败或被取消只丢这一段
+    /// Before handing to the background session, cut unfinished segments into pieces of at most maxPiece: the original segment shrinks to the first piece, the rest are appended at the end (existing segment indexes unchanged).
+    /// Each piece is one background task, written back when done; a failed or cancelled piece only loses that piece
     static func splitForHandOff(_ chunks: [DownloadChunk], maxPiece: Int64) -> [DownloadChunk] {
         guard maxPiece > 0 else { return chunks }
         var result = chunks
@@ -666,24 +666,24 @@ public actor DownloadEngine {
         return result
     }
 
-    /// 每个没下完的分片一个后台任务
+    /// One background task per unfinished segment
     static func backgroundJobs(itemId: UUID, chunks: [DownloadChunk], url: String, headers: [String: String]) -> [BackgroundChunkJob] {
         chunks.indices.filter { !chunks[$0].isDone }.map { index in
             let chunk = chunks[index]
-            // 长度未知的流只能整文件重下
+            // Streams of unknown length can only be redownloaded whole
             let offset = chunk.end < 0 ? 0 : chunk.start + chunk.received
             return BackgroundChunkJob(itemId: itemId, chunkIndex: index, url: url, headers: headers, offset: offset, end: chunk.end)
         }
     }
 
-    /// 测试用：调小交给后台时每段的大小
+    /// For tests: shrink the piece size when handing to the background
     func setHandOffPieceSize(_ size: Int64) { handOffPieceSize = size }
 
-    /// 第 i 个任务改由后台会话下载：分片切小、标记为后台下载，返回要提交的任务
+    /// Task i switches to background session download: segments cut smaller, marked as background download, returning the tasks to submit
     private func moveToBackground(_ i: Int) -> [BackgroundChunkJob] {
         let id = items[i].id
         let request = items[i].request
-        // 对并发敏感的平台（百度、115 默认最多 2 条连接，或用户按来源限成 ≤ 2 条）不再切小：后台会话没法限制单个任务的并发数
+        // Concurrency-sensitive platforms (Baidu, 115 default to at most 2 connections, or the user limits a source to ≤ 2) aren't cut smaller: the background session can't limit a single task's concurrency
         let config = settings()
         let cap = config.connectionsBySource[request.source] ?? DownloadSettings.defaultCaps[request.source] ?? Int.max
         let maxPiece = cap <= 2 ? Int64.max : handOffPieceSize
@@ -695,8 +695,8 @@ public actor DownloadEngine {
         return Self.backgroundJobs(itemId: id, chunks: chunks, url: request.url, headers: request.headers)
     }
 
-    /// 应用退到后台：把运行中的单文件任务里没下完的分片交给系统后台会话，前台连接随即取消。
-    /// m3u8 / 分轨任务不交出；还在探测阶段（没有分片计划）的任务留在前台。
+    /// The app went to the background: hand unfinished segments of running single-file tasks to the system background session, cancelling the foreground connections.
+    /// m3u8 / separate-track tasks aren't handed off; tasks still probing (no segment plan) stay in the foreground.
     public func handOffToBackground() -> [BackgroundChunkJob] {
         var jobs: [BackgroundChunkJob] = []
         for i in items.indices where items[i].status == .running && !items[i].backgrounded {
@@ -710,20 +710,20 @@ public actor DownloadEngine {
             jobs += moveToBackground(i)
         }
         if !jobs.isEmpty {
-            Log.info("交给后台会话：\(Set(jobs.map(\.itemId)).count) 个任务、\(jobs.count) 段")
+            Log.info("Handed to the background session: \(Set(jobs.map(\.itemId)).count) tasks, \(jobs.count) pieces")
             changed(force: true)
         }
         return jobs
     }
 
-    /// 设置提交后台任务的方式（应用把它接到系统后台会话）
+    /// Set how background tasks are submitted (the app connects it to the system background session)
     public func setBackgroundSubmitter(_ submit: @escaping @Sendable ([BackgroundChunkJob]) -> Void) {
         backgroundSubmitter = submit
         if backgroundMode { schedule() }
     }
 
-    /// 应用进入后台：运行中的单文件任务交给后台会话（返回要提交的任务）；之后不再开前台下载，
-    /// 排队的单文件任务探测大小后经 setBackgroundSubmitter 设置的回调陆续交给后台会话
+    /// The app entered the background: running single-file tasks go to the background session (returns tasks to submit); no more foreground downloads after that,
+    /// and queued single-file tasks are probed for size and handed to the background session one by one via the callback set by setBackgroundSubmitter
     public func enterBackground() -> [BackgroundChunkJob] {
         backgroundMode = true
         let jobs = handOffToBackground()
@@ -731,8 +731,8 @@ public actor DownloadEngine {
         return jobs
     }
 
-    /// 回到前台：交给后台会话的任务收回前台（已写回的分片保留），多连接、限速重新生效。
-    /// 返回收回的任务，调用方据此撤掉它们在后台会话里的任务
+    /// Back to the foreground: tasks handed to the background session are reclaimed (written-back segments kept), and multiple connections and speed limits take effect again.
+    /// Returns the reclaimed tasks so the caller can cancel their tasks in the background session
     @discardableResult
     public func enterForeground() -> [UUID] {
         guard backgroundMode else { return [] }
@@ -745,14 +745,14 @@ public actor DownloadEngine {
             reclaimed.append(items[i].id)
         }
         if !reclaimed.isEmpty {
-            Log.info("回到前台：\(reclaimed.count) 个后台下载收回前台继续")
+            Log.info("Back to the foreground: \(reclaimed.count) background downloads reclaimed to continue in the foreground")
             changed(force: true)
         }
         schedule()
         return reclaimed
     }
 
-    /// 在后台时把排队的单文件任务交给后台会话：先探测大小、规划分片（同时最多探测 4 个），再按段提交
+    /// In the background, hand queued single-file tasks to the background session: probe size and plan segments first (at most 4 probes at once), then submit by piece
     private func handOffQueued() {
         guard backgroundMode, let submit = backgroundSubmitter else { return }
         let candidates = items.reversed().filter { item in
@@ -784,7 +784,7 @@ public actor DownloadEngine {
         }
     }
 
-    /// 为交给后台会话准备分片计划：已有计划（之前下过一部分）直接用，否则探测大小、建数据文件
+    /// Prepare a segment plan for handing to the background session: use an existing plan (partly downloaded before) directly, otherwise probe the size and create the data file
     private nonisolated func preparePlan(_ item: DownloadItem, config: DownloadSettings) async throws -> (chunks: [DownloadChunk], total: Int64) {
         let dir = workDir(item.id)
         let target = dir.appendingPathComponent("data")
@@ -804,7 +804,7 @@ public actor DownloadEngine {
         return (box.chunks, box.total)
     }
 
-    /// 探测完成：任务仍在排队且应用仍在后台时改由后台会话下载，返回要提交的任务；已回到前台则只记下分片计划、交给前台
+    /// Probe done: if the task is still queued and the app still in the background, switch to background session download and return the tasks to submit; if back in the foreground, just record the segment plan and leave it to the foreground
     private func adoptBackgroundPlan(_ id: UUID, chunks: [DownloadChunk], total: Int64) -> [BackgroundChunkJob] {
         handingOff.remove(id)
         guard let i = index(id), items[i].status == .queued else { return [] }
@@ -820,40 +820,40 @@ public actor DownloadEngine {
         items[i].status = .running
         let jobs = moveToBackground(i)
         lastBytes[id] = (items[i].receivedBytes, Date())
-        Log.info("排队任务交给后台会话：\(items[i].request.fileName)，\(jobs.count) 段")
+        Log.info("Queued task handed to the background session: \(items[i].request.fileName), \(jobs.count) pieces")
         changed(force: true)
         ensureTicker()
         return jobs
     }
 
-    /// 探测失败：这次后台期间不再尝试，回到前台由前台引擎处理（重试、重新取链）
+    /// Probe failed: don't try again during this background period; the foreground engine handles it on return (retry, re-fetch the link)
     private func handOffFailed(_ id: UUID, _ error: Error) {
         handingOff.remove(id)
         handOffBlocked.insert(id)
-        Log.info("排队任务没能交给后台会话，回到前台再下载：\(error.localizedDescription)")
+        Log.info("Queued task couldn't be handed to the background session; will download in the foreground: \(error.localizedDescription)")
         if !backgroundMode { schedule() }
     }
 
-    /// 系统后台会话下完一段：按偏移写回数据文件，全部分段完成后收尾。
-    /// end 为这一段的终点（旧版本调用方不传）：用来认出旧一轮交出的、已对不上当前计划的任务。
-    /// 返回 false 表示这份数据不可用（状态码不对、长度不足），调用方应按失败处理。
+    /// The system background session finished a piece: write it back into the data file at its offset, and wrap up once all pieces are done.
+    /// end is this piece's end (not passed by older callers): used to recognize tasks handed off by an old run that no longer match the current plan.
+    /// Returns false when the data is unusable (wrong status code, too short), and the caller should treat it as a failure.
     @discardableResult
     public func applyBackgroundChunk(itemId: UUID, chunkIndex: Int, offset: Int64, end: Int64? = nil, status: Int, file: URL) async -> Bool {
         defer { try? FileManager.default.removeItem(at: file) }
-        // 任务已被删除 / 退回前台（前台连接可能正在写同一段）：这份数据作废，但不算失败。
-        // 暂停的任务没有连接在写，暂停前已下完、刚送到的段照样写回，继续时不用重下
+        // The task was deleted / returned to the foreground (a foreground connection may be writing the same piece): this data is void, but not a failure.
+        // Paused tasks have no connection writing, so pieces finished before pausing that just arrived are still written back and needn't be redownloaded on resume
         guard let i = index(itemId), chunkIndex < items[i].chunks.count else { return true }
         let inBackground = items[i].backgrounded && items[i].status == .running
         let pausedIdle = items[i].status == .paused && runners[itemId] == nil
         guard inBackground || pausedIdle else { return true }
         var chunk = items[i].chunks[chunkIndex]
         if chunk.isDone { return true }
-        // 旧一轮交出的任务（中间退回过前台、计划变了）：接不上已落盘的位置或覆盖不到分片终点的，作废但不算失败
+        // Tasks handed off by an old run (returned to the foreground in between, plan changed): ones that can't join the persisted position or don't reach the segment end are void, but not a failure
         if chunk.end >= 0 {
             if offset > chunk.start + chunk.received { return true }
             if let end, end >= 0, end < chunk.end { return true }
         } else if offset != 0 || (end ?? -1) >= 0 {
-            // 长度未知的流只能整文件下载：不是从 0 开始的整文件结果对不上
+            // Streams of unknown length can only download whole: a whole-file result not starting at 0 doesn't fit
             return true
         }
         let fm = FileManager.default
@@ -868,7 +868,7 @@ public actor DownloadEngine {
                 chunk = DownloadChunk(start: 0, end: size - 1, received: size)
                 items[i].totalBytes = size
             } else {
-                // 服务端忽略 Range 返回了整文件：只有从 0 开始的分片还能用
+                // The server ignored Range and returned the whole file: only a segment starting at 0 can still use it
                 guard status == 206 || (status == 200 && offset == 0) else { return false }
                 let expected = chunk.end - offset + 1
                 guard expected > 0, size >= expected else { return false }
@@ -890,15 +890,15 @@ public actor DownloadEngine {
         return true
     }
 
-    /// 后台会话的下载进度（只用于显示；数据写回前不改分片计划，失败时前台才能从正确位置续传）
+    /// Background session download progress (display only; the segment plan isn't changed before data is written back, so the foreground can resume from the right position on failure)
     public func backgroundProgress(itemId: UUID, chunkIndex: Int, offset: Int64, written: Int64) {
         guard let i = index(itemId), items[i].backgrounded, chunkIndex < items[i].chunks.count else { return }
         let chunk = items[i].chunks[chunkIndex]
-        // 偏移之前已落盘的部分已计入 chunk.received，这里只记新增
+        // The part persisted before the offset is already counted in chunk.received; only record the new bytes here
         let alreadyOnDisk = chunk.end < 0 ? 0 : offset - chunk.start - chunk.received
         backgroundBytes[itemId, default: [:]][chunkIndex] = max(0, written + alreadyOnDisk)
         syncProgress(i)
-        // 推送限流（分段写回 / 失败时 applyBackgroundChunk、backgroundChunkFailed 会立即推送，计时器也会定时刷新）
+        // Push throttling (applyBackgroundChunk and backgroundChunkFailed push immediately on write-back / failure, and the timer refreshes periodically)
         let now = Date()
         guard now.timeIntervalSince(lastBackgroundPush) >= Self.backgroundPushInterval else {
             ensureTicker()
@@ -910,19 +910,19 @@ public actor DownloadEngine {
 
     static let backgroundPushInterval: TimeInterval = 0.5
 
-    /// 后台分片失败：任务退回前台引擎，从已写回数据文件的位置续传（已写回的段保留）。
-    /// 应用还在后台时先排队，回到前台再开始（不再交给后台会话，免得反复失败）
+    /// A background segment failed: the task returns to the foreground engine and resumes from the position written back to the data file (written pieces kept).
+    /// While the app is still in the background, queue it first and start on return to the foreground (not handed to the background session again, to avoid repeated failures)
     public func backgroundChunkFailed(itemId: UUID) {
         guard let i = index(itemId), items[i].backgrounded else { return }
-        Log.error("后台分片失败，退回前台：\(items[i].request.fileName)")
+        Log.error("Background segment failed; returning to the foreground: \(items[i].request.fileName)")
         returnFromBackground(i, block: true)
     }
 
-    /// 启动时核对：标记为后台下载、但系统会话里已没有对应任务的（例如被用户强制退出），退回前台
+    /// Check at launch: tasks marked as background downloads with no matching task left in the system session (e.g. the user force-quit) return to the foreground
     public func reconcileBackground(activeItemIds: Set<UUID>) {
         for item in items where item.backgrounded && !activeItemIds.contains(item.id) {
             guard let i = index(item.id) else { continue }
-            Log.info("后台会话里已没有该任务，退回前台：\(item.request.fileName)")
+            Log.info("The background session no longer has this task; returning to the foreground: \(item.request.fileName)")
             returnFromBackground(i, block: false)
         }
     }
@@ -935,7 +935,7 @@ public actor DownloadEngine {
         schedule()
     }
 
-    /// 完成的文件已被移到应用外的文件夹：记录去向，任务不再指向下载目录里的文件
+    /// The finished file was moved to a folder outside the app: record where it went, and the task no longer points to a file in the downloads folder
     public func markExported(_ id: UUID, to location: String) {
         guard let i = index(id), items[i].status == .completed else { return }
         items[i].outputPath = nil
@@ -943,28 +943,28 @@ public actor DownloadEngine {
         changed(force: true)
     }
 
-    /// 应用即将被挂起：暂停仍在前台下载的任务（m3u8 / 分轨等无法交给后台会话的），返回它们的 id 供回到前台时继续
+    /// The app is about to be suspended: pause tasks still downloading in the foreground (m3u8 / separate tracks etc. that can't go to the background session), returning their ids to resume on return to the foreground
     public func pauseForegroundForSuspension() -> [UUID] {
-        // 先挂起调度，暂停时排队的任务不会顶上来（挂起期间跑不完，下次启动还会变成「暂停」）
+        // Suspend scheduling first, so queued tasks don't take over when these pause (they couldn't finish while suspended and would become "paused" at next launch anyway)
         suspended = true
         let ids = items.filter { $0.status == .running && !$0.backgrounded }.map(\.id)
         pause(ids)
         return ids
     }
 
-    /// 当前仍由后台会话负责的任务
+    /// Tasks currently handled by the background session
     public func backgroundedItemIds() -> Set<UUID> {
         Set(items.filter(\.backgrounded).map(\.id))
     }
 
-    /// 回到前台：恢复调度（被挂起前暂停的任务由调用方另行继续）
+    /// Back to the foreground: resume scheduling (tasks paused before suspension are resumed separately by the caller)
     public func endSuspension() {
         guard suspended else { return }
         suspended = false
         schedule()
     }
 
-    /// 结束后台状态：丢弃在途进度，进度盒按已落盘的分片计划重建
+    /// End the background state: discard in-flight progress and rebuild progress boxes from the persisted segment plans
     private func leaveBackground(_ i: Int) {
         guard items[i].backgrounded else { return }
         let id = items[i].id
@@ -974,7 +974,7 @@ public actor DownloadEngine {
         items[i].receivedBytes = items[i].chunks.reduce(0) { $0 + $1.received }
     }
 
-    /// 把 source 的前 length 字节写入 dest 的 offset 处（1MB 一块，不整体读入内存）
+    /// Write the first length bytes of source into dest at offset (1MB at a time, not reading it whole into memory)
     static func copy(_ source: URL, into dest: URL, at offset: Int64, length: Int64) throws {
         let fm = FileManager.default
         if !fm.fileExists(atPath: dest.path) { _ = fm.createFile(atPath: dest.path, contents: nil) }
@@ -986,14 +986,14 @@ public actor DownloadEngine {
         var remaining = length
         while remaining > 0 {
             guard let data = try input.read(upToCount: Int(min(remaining, 1 << 20))), !data.isEmpty else {
-                throw TransferError("后台分片数据不完整")
+                throw TransferError("Background segment data is incomplete")
             }
             try output.write(contentsOf: data)
             remaining -= Int64(data.count)
         }
     }
 
-    // MARK: 进度
+    // MARK: Progress
 
     private func ensureTicker() {
         guard ticker == nil else { return }
@@ -1006,10 +1006,10 @@ public actor DownloadEngine {
         }
     }
 
-    /// 刷新进度与速度；没有活动任务时停止计时器
+    /// Refresh progress and speed; stop the timer when no task is active
     private func tick() -> Bool {
         let now = Date()
-        // 限速改动对进行中的任务即时生效
+        // Speed limit changes take effect immediately for tasks in progress
         limiter.setLimit(settings().speedLimit)
         var active = false
         for i in items.indices where items[i].status == .running || items[i].status == .merging {
@@ -1027,7 +1027,7 @@ public actor DownloadEngine {
         }
         if active {
             changed()
-            // 「同时下载任务」调大后，排队中的任务不用等别的任务结束才开始
+            // After raising "Concurrent Downloads", queued tasks don't have to wait for others to finish before starting
             let running = items.filter { $0.status == .running || $0.status == .merging }.count
             if !suspended, running < max(1, settings().maxConcurrentTasks), items.contains(where: { $0.status == .queued }) {
                 schedule()
@@ -1040,7 +1040,7 @@ public actor DownloadEngine {
 
     private func syncProgress(_ i: Int) {
         if items[i].backgrounded {
-            // 后台下载中：分片计划以已写回数据文件的为准，进度另加上会话里在途的字节
+            // Downloading in the background: the segment plan follows what's been written back to the data file, plus in-flight bytes in the session for progress
             let extra = backgroundBytes[items[i].id]?.values.reduce(0, +) ?? 0
             items[i].receivedBytes = items[i].chunks.reduce(0) { $0 + $1.received } + extra
             return
@@ -1074,7 +1074,7 @@ public actor DownloadEngine {
     private func save() {
         guard let data = try? JSONEncoder().encode(items) else { return }
         let fm = FileManager.default
-        // 覆盖前把上一版留作备份：新文件万一写坏（或写到一半没空间），启动时还能从备份恢复
+        // Keep the previous version as a backup before overwriting: if the new file gets corrupted (or space runs out mid-write), it can still be restored from the backup at launch
         if fm.fileExists(atPath: stateFile.path) {
             try? fm.removeItem(at: backupFile)
             try? fm.moveItem(at: stateFile, to: backupFile)
@@ -1086,28 +1086,28 @@ public actor DownloadEngine {
     private nonisolated func workDir(_ id: UUID) -> URL { workDirectory.appendingPathComponent(id.uuidString, isDirectory: true) }
 }
 
-// MARK: 导入本地文件
+// MARK: Importing local files
 
 extension DownloadEngine {
-    /// 实际大小远小于分享列表里的大小（不到一半）时的错误说明；大小未知或很小的文件不检查
+    /// Error message when the actual size is far smaller than the size in the share list (under half); files of unknown or very small size aren't checked
     static func sizeMismatch(expected: Int64, actual: Int64) -> String? {
         guard expected > 64 * 1024, actual < expected / 2 else { return nil }
-        return "下载不完整：只收到 \(ByteFormat.string(actual))，应为 \(ByteFormat.string(expected))，请重试"
+        return "Download incomplete: only \(ByteFormat.string(actual)) received, expected \(ByteFormat.string(expected)); retry"
     }
 
-    /// 把应用里已经生成好的本地文件（如网页嗅探录制的视频流）登记为一条已完成的下载：
-    /// 文件移入下载目录（按 request 的文件名 / 文件夹，重名自动编号），走正常的完成回调（通知、存相册等）。
-    /// 移动失败时不留下任务记录，错误抛给调用方。
+    /// Register a local file the app already produced (like a stream recorded by the web sniffer) as a completed download:
+    /// the file moves into the downloads folder (by the request's file name / folder, auto-numbered on name conflicts) and goes through the normal completion callback (notification, save to Photos, etc.).
+    /// If moving fails, no task record is left and the error is thrown to the caller.
     @discardableResult
     public func importFinishedFile(_ file: URL, request: DownloadRequest) async throws -> DownloadItem {
         var item = DownloadItem(request: request)
-        // 不是 queued：调度器不会去下载它
+        // Not queued: the scheduler won't download it
         item.status = .merging
         items.insert(item, at: 0)
         await finish(item.id, output: file)
-        guard let i = index(item.id) else { throw CloudnError("保存失败") }
+        guard let i = index(item.id) else { throw CloudnError("Save failed") }
         if items[i].status == .completed { return items[i] }
-        let message = items[i].errorMessage ?? "保存失败"
+        let message = items[i].errorMessage ?? "Save failed"
         items.remove(at: i)
         changed(force: true)
         throw CloudnError(message)

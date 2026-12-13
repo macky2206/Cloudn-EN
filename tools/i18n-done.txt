@@ -68,6 +68,7 @@ Cloudn/Views/Settings/AccentPicker.swift
 Cloudn/Views/Settings/DownloadSettingsViews.swift
 Cloudn/Views/Settings/NetworkProxyView.swift
 Cloudn/Views/Settings/SettingsView.swift
+CloudnKit/Sources/CloudnKit/Download/DownloadEngine.swift
 CloudnKit/Sources/CloudnKit/Download/DownloadModels.swift
 CloudnKit/Sources/CloudnKit/Download/HLSTransfer.swift
 CloudnKit/Sources/CloudnKit/Download/MSESegments.swift
@@ -83,6 +84,7 @@ CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift
 CloudnKit/Sources/CloudnKit/Share/Baidu.swift
 CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift
 CloudnKit/Sources/CloudnKit/Share/C139.swift
+CloudnKit/Sources/CloudnKit/Share/Cloud189.swift
 CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift
 CloudnKit/Sources/CloudnKit/Share/CtFile.swift
 CloudnKit/Sources/CloudnKit/Share/DriveManager.swift

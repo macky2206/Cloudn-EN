@@ -11,11 +11,11 @@ struct CloudnWidgetBundle: WidgetBundle {
     }
 }
 
-/// 与主应用「纸与陶土」一致的几种颜色（小组件拿不到主应用的设计令牌，这里各写一份）
+/// A few colors matching the main app's "paper and clay" (widgets can't access the main app's design tokens, so each keeps its own copy)
 private enum Palette {
     static let clay = dynamic(0xB4532F, 0xE08A66)
     static let success = dynamic(0x3F7D52, 0x7FB38E)
-    /// 灵动岛始终是黑底，用深色那一套
+    /// The Dynamic Island is always black, so use the dark set
     static let clayOnBlack = Color(hex: 0xE08A66)
 
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
@@ -33,18 +33,18 @@ private extension Color {
     init(hex: UInt32) { self.init(uiColor: UIColor(hex: hex)) }
 }
 
-/// 下载进度：锁屏横幅 + 灵动岛
+/// Download progress: Lock Screen banner + Dynamic Island
 struct DownloadLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: DownloadActivityAttributes.self) { context in
-            // 不自定义底色：锁屏会把浅色底渲染成发黄的玻璃、浅灰字看不清。用系统底色 + 语义文字颜色
+            // No custom background: the Lock Screen renders light backgrounds as yellowish glass with unreadable light gray text. Use the system background + semantic text colors
             LockScreenView(state: context.state, stale: context.isStale)
                 .padding(16)
-                // 点按打开下载页
+                // Tap to open the Downloads page
                 .widgetURL(DownloadLiveActivity.downloadsURL)
         } dynamicIsland: { context in
             let state = context.state
-            // 过了过期时间还没收到新进度（应用在后台拿不到运行时间）：进度变淡，提示未更新
+            // Past the stale date without new progress (the app gets no run time in the background): progress fades with a not-updated hint
             let stale = context.isStale && state.active > 0
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -52,13 +52,13 @@ struct DownloadLiveActivity: Widget {
                         Ring(fraction: state.fraction, done: state.active == 0, paused: state.isPaused, failed: state.isFailed,
                              tint: state.islandTint, size: 26)
                             .opacity(stale ? 0.5 : 1)
-                        Text(state.active > 0 ? "\(state.active) 个" : (state.isFailed ? "失败" : (state.isPaused ? "已暂停" : "完成")))
+                        Text(state.active > 0 ? "\(state.active)" : (state.isFailed ? "Failed" : (state.isPaused ? "Paused" : "Done")))
                             .font(.subheadline.weight(.semibold))
                     }
                     .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    // 剩余时间最有用：知道就放上面，速度在下面
+                    // Time remaining is most useful: shown on top when known, speed below
                     VStack(alignment: .trailing, spacing: 2) {
                         if let eta = state.etaText, !stale {
                             Text(eta).font(.subheadline.weight(.medium)).monospacedDigit()
@@ -72,7 +72,7 @@ struct DownloadLiveActivity: Widget {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(state.title).font(.footnote).lineLimit(1).foregroundStyle(.secondary)
                         if stale {
-                            Text("进度未更新，打开应用查看").font(.caption2).foregroundStyle(.secondary)
+                            Text("Progress not updated; open the app to check").font(.caption2).foregroundStyle(.secondary)
                         } else if !state.note.isEmpty {
                             Text(state.note).font(.caption2).foregroundStyle(.secondary)
                         }
@@ -83,7 +83,7 @@ struct DownloadLiveActivity: Widget {
                     .padding(.horizontal, 4)
                 }
             } compactLeading: {
-                // 紧贴胶囊圆角的左边缘会被裁到一点：往里收一些、圆环略小
+                // The left edge right against the capsule's rounded corner gets clipped a little: inset a bit and make the ring slightly smaller
                 Ring(fraction: state.fraction, done: state.active == 0, paused: state.isPaused, failed: state.isFailed,
                      tint: state.islandTint, size: 16)
                     .opacity(stale ? 0.5 : 1)
@@ -113,53 +113,53 @@ struct DownloadLiveActivity: Widget {
 }
 
 extension DownloadActivityAttributes.ContentState {
-    /// 没有进行中的任务，剩下的是失败的（没有暂停的）
+    /// No tasks in progress; what remains has failed (none paused)
     var isFailed: Bool { active == 0 && (failed ?? 0) > 0 }
 
-    /// 没有进行中的任务、但不是全部完成（被暂停；旧版本的状态里失败也算在这里）
+    /// No tasks in progress but not all done (paused; in older versions' state, failures also count here)
     var isPaused: Bool { active == 0 && !note.isEmpty && !isFailed }
 
-    /// 剩余时间（与应用下载页的说法一致）：有速度、知道剩余大小时才有
+    /// Time remaining (same wording as the app's Downloads page): only with a speed and a known remaining size
     var etaText: String? {
         guard active > 0, speed > 0, let remaining, remaining > 0 else { return nil }
         let seconds = Double(remaining) / Double(speed)
-        if seconds < 10 { return "马上就好" }
-        if seconds < 60 { return "不到 1 分钟" }
-        if seconds < 3600 { return "还剩约 \(Int((seconds / 60).rounded())) 分钟" }
-        if seconds > 86400 * 2 { return "还要很久" }
+        if seconds < 10 { return "Almost done" }
+        if seconds < 60 { return "Less than 1 min left" }
+        if seconds < 3600 { return "About \(Int((seconds / 60).rounded())) min left" }
+        if seconds > 86400 * 2 { return "A long time left" }
         let h = Int(seconds / 3600)
         let m = Int((seconds - Double(h) * 3600) / 60)
-        return m > 0 ? "还剩约 \(h) 小时 \(m) 分" : "还剩约 \(h) 小时"
+        return m > 0 ? "About \(h) h \(m) min left" : "About \(h) h left"
     }
 
-    /// 主题色的浅色 / 深色两份；没设过（默认陶土色）为 nil
+    /// Light / dark versions of the theme color; nil if never set (default clay)
     private var accentColors: (light: UIColor, dark: UIColor)? {
         let parts = (accent ?? "").split(separator: ",").compactMap { UInt32($0, radix: 16) }
         guard parts.count == 2 else { return nil }
         return (UIColor(hex: parts[0]), UIColor(hex: parts[1]))
     }
 
-    /// 锁屏上的强调色：跟随应用的主题色
+    /// Accent color on the Lock Screen: follows the app's theme color
     var lockTint: Color {
         guard let colors = accentColors else { return Palette.clay }
         return Color(UIColor { $0.userInterfaceStyle == .dark ? colors.dark : colors.light })
     }
 
-    /// 灵动岛始终是黑底：用主题色的深色版
+    /// The Dynamic Island is always black: use the dark version of the theme color
     var islandTint: Color {
         accentColors.map { Color(uiColor: $0.dark) } ?? Palette.clayOnBlack
     }
 
-    /// 灵动岛右侧：知道进度显示百分比，否则显示速度，再不然显示任务数
+    /// Dynamic Island right side: percentage if progress is known, otherwise speed, otherwise task count
     var compactText: String {
-        if active == 0 { return isFailed ? "失败" : (isPaused ? "暂停" : "完成") }
+        if active == 0 { return isFailed ? "Failed" : (isPaused ? "Paused" : "Done") }
         if fraction >= 0 { return "\(Int(fraction * 100))%" }
         if speed > 0 { return ByteCountFormatter.string(fromByteCount: speed, countStyle: .file) }
-        return "\(active) 个"
+        return "\(active)"
     }
 }
 
-/// 圆环进度；完成后变成对勾、暂停显示暂停符号、失败显示叹号；进度未知时只画底环（不画假的进度）
+/// Progress ring; becomes a checkmark when done, a pause symbol when paused, an exclamation mark on failure; with unknown progress only the base ring is drawn (no fake progress)
 private struct Ring: View {
     let fraction: Double
     let done: Bool
@@ -191,7 +191,7 @@ private struct Ring: View {
     }
 }
 
-/// 细进度条
+/// Thin progress bar
 private struct Bar: View {
     let fraction: Double
     let tint: Color
@@ -210,15 +210,15 @@ private struct Bar: View {
 
 private struct LockScreenView: View {
     let state: DownloadActivityAttributes.ContentState
-    /// 过了过期时间还没收到新进度（应用在后台）
+    /// Past the stale date without new progress (the app is in the background)
     var stale = false
 
     private var dimmed: Bool { stale && state.active > 0 }
 
     private var headline: String {
-        if state.active > 0 { return "正在下载 \(state.active) 个文件" }
-        if state.isFailed { return "下载失败" }
-        return state.isPaused ? "下载已暂停" : "下载完成"
+        if state.active > 0 { return state.active == 1 ? "Downloading 1 file" : "Downloading \(state.active) files" }
+        if state.isFailed { return "Download failed" }
+        return state.isPaused ? "Download paused" : "Download complete"
     }
 
     var body: some View {
@@ -233,7 +233,7 @@ private struct LockScreenView: View {
                         Text(state.title).font(.footnote).lineLimit(1).foregroundStyle(.secondary)
                     }
                     if dimmed {
-                        Text("进度未更新，打开应用查看").font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                        Text("Progress not updated; open the app to check").font(.caption).lineLimit(1).foregroundStyle(.secondary)
                     } else if !state.note.isEmpty {
                         Text(state.note).font(.caption).lineLimit(1).foregroundStyle(.secondary)
                     }
@@ -254,7 +254,7 @@ private struct LockScreenView: View {
                     .opacity(dimmed ? 0.5 : 1)
             }
             if state.finished > 0 {
-                Text("已完成 \(state.finished) 个").font(.caption2).foregroundStyle(.secondary)
+                Text("\(state.finished) done").font(.caption2).foregroundStyle(.secondary)
             }
         }
     }

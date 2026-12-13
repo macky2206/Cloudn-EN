@@ -1,18 +1,18 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-// MARK: 专栏 / 长图文 opus 的完整正文
+// MARK: Full text of articles / long image-text opus posts
 //
-// 动态详情接口（x/polymer/web-dynamic/v1/detail）对专栏、长图文只给 opus.summary（截断、末尾带「…」）
-// 和头一两张图，完整内容要另取：
-// - opus 详情 x/polymer/web-dynamic/v1/opus/detail?id=<opus/动态 id>：modules 里
-//   MODULE_TYPE_TITLE（标题）、MODULE_TYPE_AUTHOR（作者）、MODULE_TYPE_TOP（图文动态的顶部图集）、
-//   MODULE_TYPE_CONTENT（module_content.paragraphs：para_type 1 文字 / 2 图片 / 3 分割线 / 4 引用 /
-//   5 列表 / 6 链接卡片 / 7 代码 / 8 标题）
-// - 专栏 x/article/view?id=<cvid>：dyn_id_str 指向对应 opus；没有时用 opus.content.paragraphs，
-//   再不行用 content（旧版是 HTML，新版编辑器是 {"ops":[…]} 的 Quill delta）+ origin_image_urls
+// The dynamic detail API (x/polymer/web-dynamic/v1/detail) only gives opus.summary (truncated, ending with "…") for articles and long posts,
+// plus the first one or two images; the full content has to be fetched separately:
+// - opus detail x/polymer/web-dynamic/v1/opus/detail?id=<opus/dynamic id>: in modules,
+//   MODULE_TYPE_TITLE (title), MODULE_TYPE_AUTHOR (author), MODULE_TYPE_TOP (top gallery of image posts),
+//   MODULE_TYPE_CONTENT (module_content.paragraphs: para_type 1 text / 2 image / 3 divider / 4 quote /
+//   5 list / 6 link card / 7 code / 8 heading)
+// - article x/article/view?id=<cvid>: dyn_id_str points to the matching opus; without it use opus.content.paragraphs,
+//   failing that content (HTML in the old version; the new editor uses a {"ops":[…]} Quill delta) + origin_image_urls
 
-/// 整理好的完整图文
+/// Organized full image-text post
 struct BiliOpusArticle: Equatable, Sendable {
     var title = ""
     var author = ""
@@ -29,7 +29,7 @@ extension BilibiliParser {
     static let articleViewURL = "https://api.bilibili.com/x/article/view"
     static let opusFeatures = "onlyfansVote,onlyfansAssetsV2,decorationCard,htmlNewStyle,ugcDelete,editable,opusPrivateVisible,tribeeEdit,avatarAutoTheme,avatarTypeOpus"
 
-    /// 带 buvid 指纹的请求头（匿名访问不带会被 -352 风控）
+    /// Request headers with the buvid fingerprint (anonymous access without it hits -352 risk control)
     static func fingerprintedHeaders(_ cookie: String, referer: String) async -> [String: String] {
         var requestCookie = cookie
         if let ids = await buvid() {
@@ -41,7 +41,7 @@ extension BilibiliParser {
         return headers
     }
 
-    /// WBI 签名后的查询串；拿不到密钥就不签（接口多数情况下仍可用）
+    /// WBI-signed query string; unsigned if keys can't be obtained (the API mostly still works)
     static func signedQuery(_ params: [String: String], headers: [String: String]) async -> String {
         if let key = await BilibiliWbi.cache.mixinKey(headers: headers) {
             return BilibiliWbi.sign(params, mixinKey: key, timestamp: Int(Date().timeIntervalSince1970))
@@ -49,26 +49,26 @@ extension BilibiliParser {
         return params.keys.sorted().map { "\($0)=\(BilibiliWbi.encode(params[$0] ?? ""))" }.joined(separator: "&")
     }
 
-    /// opus 详情 → 完整图文；失败返回 nil（调用方退回动态摘要）
+    /// opus detail → full post; nil on failure (caller falls back to the dynamic summary)
     static func fetchOpusArticle(id: String, headers: [String: String]) async -> BiliOpusArticle? {
         let params = ["id": id, "timezone_offset": "-480", "features": opusFeatures]
         let query = await signedQuery(params, headers: headers)
-        guard let json = try? await VideoHTTP.getJSON("\(opusDetailURL)?\(query)", headers: headers, what: "B站图文详情"),
+        guard let json = try? await VideoHTTP.getJSON("\(opusDetailURL)?\(query)", headers: headers, what: "Bilibili post detail"),
               json["code"].int == 0 else { return nil }
         let article = opusArticle(json["data"]["item"])
         return article.isEmpty ? nil : article
     }
 
-    /// 专栏 cv 号 → 完整图文
+    /// Article cv number → full post
     static func fetchCVArticle(cvid: String, headers: [String: String]) async throws -> BiliOpusArticle {
         let params = ["id": cvid, "gaia_source": "main_web", "web_location": "333.976"]
         let query = await signedQuery(params, headers: headers)
-        let json = try await VideoHTTP.getJSON("\(articleViewURL)?\(query)", headers: headers, what: "B站专栏")
+        let json = try await VideoHTTP.getJSON("\(articleViewURL)?\(query)", headers: headers, what: "Bilibili article")
         guard json["code"].int == 0, json["data"].isObject else {
             throw articleError(code: json["code"].int, message: json["message"].string)
         }
         let data = json["data"]
-        // 已迁移到 opus 的专栏，opus 详情的段落结构最完整
+        // For articles migrated to opus, the opus detail has the most complete paragraph structure
         let dynID = data["dyn_id_str"].string
         if !dynID.isEmpty, dynID != "0", var full = await fetchOpusArticle(id: dynID, headers: headers) {
             if full.title.isEmpty { full.title = data["title"].string }
@@ -79,22 +79,22 @@ extension BilibiliParser {
 
     static func articleError(code: Int, message: String) -> VideoParseError {
         switch code {
-        case -352: return VideoParseError(.blocked, "B站专栏接口触发风控（-352），请稍后重试")
-        case -404, 404: return VideoParseError(.notFound, "B站专栏不存在或已删除")
-        default: return VideoParseError(.unknown, "B站专栏接口返回 code=\(code) \(message)")
+        case -352: return VideoParseError(.blocked, "The Bilibili article API triggered risk control (-352); try again later")
+        case -404, 404: return VideoParseError(.notFound, "The Bilibili article doesn't exist or was deleted")
+        default: return VideoParseError(.unknown, "The Bilibili article API returned code=\(code) \(message)")
         }
     }
 
-    /// bilibili.com/read/cvNNN（及 read/mobile?id=、read/native?id=）
+    /// bilibili.com/read/cvNNN (and read/mobile?id=, read/native?id=)
     func parseArticle(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let cvid = link.id.isEmpty ? (Rx(#"cv(\d+)"#, ignoreCase: true).first(in: link.url) ?? "") : link.id
-        guard !cvid.isEmpty else { throw VideoParseError(.unsupported, "没有识别出B站专栏 ID") }
+        guard !cvid.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a Bilibili article ID") }
         let headers = await Self.fingerprintedHeaders(cookie, referer: "https://www.bilibili.com/read/cv\(cvid)")
         let article: BiliOpusArticle
         do {
             article = try await Self.fetchCVArticle(cvid: cvid, headers: headers)
         } catch {
-            // 专栏页现在多半 302 到 /opus/<id>：接口不通时顺着跳转拿 opus id
+            // Article pages now mostly 302 to /opus/<id>: when the API fails, follow the redirect to get the opus id
             guard let next = try? await VideoHTTP.expandRedirect("https://www.bilibili.com/read/cv\(cvid)",
                                                                  headers: ["User-Agent": VideoHTTP.uaChrome]),
                   let opusID = Rx(#"/opus/(\d{10,20})"#).first(in: next),
@@ -105,7 +105,7 @@ extension BilibiliParser {
     }
 
     static func articleResult(_ article: BiliOpusArticle, id: String, url: String, cookie: String) throws -> VideoParseResult {
-        guard !article.pics.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !article.pics.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         let title = article.title.isEmpty ? String(article.text.prefix(40)) : article.title
         let base = FileNames.base(title, fallback: "bilibili_\(id)")
         let medias = dynamicMedias(article.pics, base: base, headers: headers(cookie))
@@ -114,9 +114,9 @@ extension BilibiliParser {
                                 url: url, medias: medias)
     }
 
-    // MARK: 解析（纯函数，便于测试）
+    // MARK: Parsing (pure functions, for testing)
 
-    /// opus 详情的 data.item → 完整图文
+    /// opus detail data.item → full post
     static func opusArticle(_ item: JSON) -> BiliOpusArticle {
         var article = BiliOpusArticle()
         var top: [BiliDynamicPic] = []
@@ -145,7 +145,7 @@ extension BilibiliParser {
         return article
     }
 
-    /// x/article/view 的 data（没有可用的 opus 时）→ 完整图文
+    /// x/article/view data (when no usable opus) → full post
     static func cvArticle(_ data: JSON) -> BiliOpusArticle {
         var article = BiliOpusArticle()
         article.title = data["title"].string.trimmed
@@ -180,7 +180,7 @@ extension BilibiliParser {
         return article
     }
 
-    /// opus 段落 → 文本（段落间换行）+ 按出现顺序的图片
+    /// opus paragraphs → text (newline between paragraphs) + images in order of appearance
     static func renderParagraphs(_ paragraphs: [JSON]) -> (text: String, pics: [BiliDynamicPic]) {
         var lines: [String] = []
         var pics: [BiliDynamicPic] = []
@@ -214,7 +214,7 @@ extension BilibiliParser {
                 let code = para["code"]["content"].string
                 if !code.trimmed.isEmpty { lines.append(code) }
             default:
-                // 1 正文、8 标题，以及以后新增的带文字段落
+                // 1 body, 8 heading, and future paragraph types with text
                 let nodes = para["text"]["nodes"].isArray ? para["text"]["nodes"] : para["heading"]["nodes"]
                 let text = nodesText(nodes)
                 if !text.trimmed.isEmpty { lines.append(text) }
@@ -244,7 +244,7 @@ extension BilibiliParser {
         return ""
     }
 
-    /// 新版专栏编辑器的 Quill delta：字符串 insert 是文字，native-image / image 是图片
+    /// The new article editor's Quill delta: string inserts are text, native-image / image are images
     static func renderDelta(_ ops: [JSON]) -> (text: String, pics: [BiliDynamicPic]) {
         var text = ""
         var pics: [BiliDynamicPic] = []
@@ -262,14 +262,14 @@ extension BilibiliParser {
         return (normalizeText(text), pics)
     }
 
-    /// 旧版专栏的 HTML 正文：块级标签换行、去标签；图片取 data-src / src
+    /// Old article HTML body: block tags become newlines, tags stripped; images from data-src / src
     static func renderHTML(_ html: String) -> (text: String, pics: [BiliDynamicPic]) {
         var pics: [BiliDynamicPic] = []
         for m in Rx(#"<img\b[^>]*>"#, ignoreCase: true).allMatches(in: html) {
             let tag = m[0]
             let url = Rx(#"\bdata-src\s*=\s*["']([^"']+)["']"#, ignoreCase: true).first(in: tag)
                 ?? Rx(#"\bsrc\s*=\s*["']([^"']+)["']"#, ignoreCase: true).first(in: tag) ?? ""
-            // 表情、分割线等小图标不算正文图片
+            // Small icons like emoji and dividers don't count as body images
             if !url.isEmpty, !url.contains("/bfs/emote/"), !tag.contains("cut-off") { pics.append(BiliDynamicPic(url: url, liveURL: "")) }
         }
         var s = Rx(#"<(script|style)\b.*?</\1>"#, ignoreCase: true, dotAll: true).replacing(in: html, with: "")
@@ -283,7 +283,7 @@ extension BilibiliParser {
         return (normalizeText(s), pics)
     }
 
-    /// 行尾空白去掉、空行去掉（段落间一个换行，与 opus 段落拼接一致），首尾 trim
+    /// Trailing whitespace and blank lines removed (one newline between paragraphs, consistent with opus paragraph joining), trimmed at both ends
     static func normalizeText(_ s: String) -> String {
         let lines = s.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false)
             .map { line -> String in
@@ -298,7 +298,7 @@ extension BilibiliParser {
         BiliDynamicPic(url: json["url"].string.nilIfBlank ?? json["src"].string, liveURL: json["live_url"].string)
     }
 
-    /// https、去掉 `@1256w_….webp` 之类的缩略图后缀（取原图），按地址去重并丢掉空地址
+    /// https, remove thumbnail suffixes like `@1256w_….webp` (get the original), dedupe by URL and drop empty URLs
     static func dedupePics(_ pics: [BiliDynamicPic]) -> [BiliDynamicPic] {
         var seen = Set<String>()
         var out: [BiliDynamicPic] = []

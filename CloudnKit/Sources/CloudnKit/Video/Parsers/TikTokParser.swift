@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 tiktok 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) tiktok parser.
 import Foundation
 
-/// TikTok：抓 `/@_/video/<id>` 网页里的 `__UNIVERSAL_DATA_FOR_REHYDRATION__`（webapp.video-detail）。
-/// 遇到 WAF 的 SHA256 工作量证明页先解题写 Cookie 再重试（做法同 yt-dlp）。
-/// HTTPClient 关闭了自动 Cookie，这里手工维护 Cookie 罐；下载视频也要带上这些 Cookie 与 Referer。
+/// TikTok: scrape `__UNIVERSAL_DATA_FOR_REHYDRATION__` (webapp.video-detail) from the `/@_/video/<id>` page.
+/// On a WAF SHA256 proof-of-work page, solve it, write the cookie and retry (same as yt-dlp).
+/// HTTPClient has automatic cookies off, so the cookie jar is maintained by hand here; downloading the video also needs these cookies and the Referer.
 struct TikTokParser: VideoParser {
     let platform = VideoPlatform.tiktok
 
@@ -20,28 +20,28 @@ struct TikTokParser: VideoParser {
         let url: String
         let quality: String
         var size: Int64 = -1
-        /// 同一视频的其余清晰度（从高到低，不含 url 本身）
+        /// The same video's other qualities (high to low, excluding url itself)
         var alternatives: [OverseasVariants.Option] = []
     }
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id.isEmpty ? (Self.itemID(from: link.url) ?? "") : link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 TikTok 作品 ID") }
-        // 图文也请求 /video/ 页面：/photo/ 页面里没有 webapp.video-detail
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a TikTok post ID in the link") }
+        // Photo posts also request the /video/ page: /photo/ pages have no webapp.video-detail
         let (html, jar) = try await fetchPage("https://www.tiktok.com/@_/video/\(id)", cookie: cookie)
         guard let scope = Self.universalData(html) else {
-            throw VideoParseError(.blocked, "TikTok 返回了验证页面，无法取得作品数据，请稍后重试")
+            throw VideoParseError(.blocked, "TikTok returned a verification page and the post data couldn't be obtained; try again later")
         }
         let item = try Self.extractItem(scope)
         let itemID = item.string("id", "aweme_id")
         if !itemID.isEmpty && itemID != id {
-            throw VideoParseError(.unknown, "TikTok 返回的作品与链接不一致")
+            throw VideoParseError(.unknown, "The post TikTok returned doesn't match the link")
         }
         let list = try Self.medias(item)
         return build(link, id: id, item: item, list: list, cookie: jar)
     }
 
-    /// 取作品页：手工跟随重定向以收集每一跳的 Set-Cookie；没拿到数据时尝试解 WAF 挑战，最多 3 次
+    /// Get the post page: follow redirects by hand to collect each hop's Set-Cookie; without data, try solving the WAF challenge, up to 3 times
     private func fetchPage(_ url: String, cookie: String) async throws -> (String, String) {
         var jar = cookie
         var html = ""
@@ -58,12 +58,12 @@ struct TikTokParser: VideoParser {
                 current = VideoHTTP.absolutize(base: current, loc)
                 if Self.isLoginURL(current) { throw OverseasHTTP.loginRequired("TikTok") }
                 if current.lowercased().contains("notfound") {
-                    throw VideoParseError(.unknown, "TikTok 页面不可用，可能是地区限制：所在网络无法访问 TikTok，可在设置里配置网络代理")
+                    throw VideoParseError(.unknown, "The TikTok page is unavailable, possibly due to region restrictions: your network can't reach TikTok; you can configure a network proxy in Settings")
                 }
             }
             guard let r = response else { break }
             if Self.isLoginURL(r.url) { throw OverseasHTTP.loginRequired("TikTok") }
-            try VideoHTTP.requireSuccess(r, "TikTok 作品页")
+            try VideoHTTP.requireSuccess(r, "TikTok post page")
             html = r.text
             if Self.universalData(html) != nil { return (html, jar) }
             if let cookies = Self.solveChallenge(html) {
@@ -102,9 +102,9 @@ struct TikTokParser: VideoParser {
                                 url: url, medias: medias)
     }
 
-    // MARK: 账号校验
+    // MARK: Account validation
 
-    /// 网页端 passport 账号信息接口：登录后 message=success、data 里有 username / screen_name
+    /// Web passport account info API: after login, message=success with username / screen_name in data
     static let accountInfoURL = "https://www.tiktok.com/passport/web/account/info/?aid=1459&app_name=tiktok_web&device_platform=web_pc"
 
     static func validate(cookie: String) async -> String? {
@@ -118,7 +118,7 @@ struct TikTokParser: VideoParser {
         }
     }
 
-    /// 只有明确的「会话过期 / 请登录」才算失效；限流、风控等其余错误说不准
+    /// Only an explicit "session expired / please log in" counts as invalid; other errors like rate limiting and risk control are uncertain
     static func probeResult(status: Int, json: JSON?) -> OverseasAccount.Probe {
         if status == 401 { return .invalid }
         guard (200..<300).contains(status), let json, json.isObject else { return .unknown }
@@ -135,7 +135,7 @@ struct TikTokParser: VideoParser {
         return .unknown
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func itemID(from url: String) -> String? {
         Rx(#"/(?:video|photo|v)/(\d+)"#).first(in: url)
@@ -163,19 +163,19 @@ struct TikTokParser: VideoParser {
             .replacingOccurrences(of: "&amp;", with: "&")
     }
 
-    /// webapp.video-detail → itemStruct；按 statusCode 给出可读错误
+    /// webapp.video-detail → itemStruct; readable errors by statusCode
     static func extractItem(_ scope: JSON) throws -> JSON {
         let detail = scope["webapp.video-detail"]
         let item = detail["itemInfo"]["itemStruct"]
         if item.isObject && !(item.dictionary?.isEmpty ?? true) { return item }
         let status = detail["statusCode"].int
-        if status == 10216 || status == 10222 { throw OverseasHTTP.loginRequired("TikTok", reason: "这个 TikTok 内容需要登录或无权访问") }
-        if status == 10204 { throw VideoParseError(.notFound, "TikTok 作品不存在或不可见") }
+        if status == 10216 || status == 10222 { throw OverseasHTTP.loginRequired("TikTok", reason: "This TikTok content requires login or you don't have access") }
+        if status == 10204 { throw VideoParseError(.notFound, "The TikTok post doesn't exist or isn't visible") }
         let msg = detail.string("statusMsg", "statusMessage")
-        throw VideoParseError(.unknown, "TikTok 页面中没有作品详情（status=\(msg.isEmpty ? String(status) : msg)）")
+        throw VideoParseError(.unknown, "No post details in the TikTok page (status=\(msg.isEmpty ? String(status) : msg))")
     }
 
-    /// 作品 → 媒体：图文取每张 displayImage，视频在各码率里取 (分辨率, 码率, 体积) 最大的
+    /// Post → media: photo posts take each displayImage; videos take the largest (resolution, bitrate, size) among bitrates
     static func medias(_ item: JSON) throws -> [Media] {
         let imagePost = item.object("image_post_info", "imagePost")
         if imagePost.isObject && !(imagePost.dictionary?.isEmpty ?? true) {
@@ -183,16 +183,16 @@ struct TikTokParser: VideoParser {
             for image in imagePost["images"].array {
                 let display = firstNonNull(image, ["display_image", "displayImage", "imageURL", "image"])
                 if let url = mediaURLs(display).first {
-                    out.append(Media(kind: .image, url: url, quality: "原图"))
+                    out.append(Media(kind: .image, url: url, quality: "Original"))
                 }
             }
-            if out.isEmpty { throw VideoParseError(.unknown, "TikTok 解析失败：未获取到图文下载地址") }
+            if out.isEmpty { throw VideoParseError(.unknown, "TikTok parse failed: no photo download URLs found") }
             return out
         }
         let video = item["video"]
-        guard video.isObject else { throw VideoParseError(.unknown, "TikTok 解析失败：未获取到视频数据") }
+        guard video.isObject else { throw VideoParseError(.unknown, "TikTok parse failed: no video data found") }
         guard let best = bestVideo(video) else {
-            throw VideoParseError(.unknown, "TikTok 解析失败：未获取到无水印视频下载地址")
+            throw VideoParseError(.unknown, "TikTok parse failed: no watermark-free video download URL found")
         }
         return [best]
     }
@@ -203,8 +203,8 @@ struct TikTokParser: VideoParser {
         return Media(kind: .video, url: best.url, quality: best.quality, size: best.size, alternatives: Array(options.dropFirst()))
     }
 
-    /// 视频的各档清晰度，按 (分辨率, 码率, 体积) 从大到小（同值保持原顺序），第一档即默认下载的那一档。
-    /// 没有码率列表时退回 playAddr / downloadAddr，只有一档
+    /// The video's qualities, by (resolution, bitrate, size) large to small (ties keep original order); the first is the default download.
+    /// Without a bitrate list, fall back to playAddr / downloadAddr, with only one quality
     static func videoOptions(_ video: JSON) -> [OverseasVariants.Option] {
         func label(_ w: Int, _ h: Int, hevc: Bool) -> String {
             let side = (w > 0 && h > 0) ? "\(min(w, h))P" : ""
@@ -231,7 +231,7 @@ struct TikTokParser: VideoParser {
         let play = firstNonNull(video, ["play_addr", "playAddr"])
         if let url = preferredVideoURL(play) {
             let w = firstInt(play, ["width"], fallback: video["width"].int)
-            let h = firstInt(play, ["height"], fallback: video["height"].int)
+            /// String / array / object with url_list → list of direct links (the reference implementation's media_urls)
             return [OverseasVariants.Option(url: url, quality: label(w, h, hevc: false))]
         }
         let download = firstNonNull(video, ["download_addr", "downloadAddr"])
@@ -286,16 +286,16 @@ struct TikTokParser: VideoParser {
         return fallback
     }
 
-    // MARK: WAF 挑战
+    // MARK: WAF challenge
 
-    /// 页面里 `<... id="name" class="value">` 的 class 值
+    /// The class value of `<... id="name" class="value">` in the page
     static func htmlClass(_ html: String, id: String) -> String? {
         guard let tag = Rx(#"<[^>]+\bid=""# + Rx.escape(id) + #""[^>]*>"#).firstMatch(in: html)?.first else { return nil }
         return Rx(#"\bclass="([^"]*)""#).first(in: tag)
     }
 
-    /// 解 SHA256 工作量证明：sha256(base64d(v.a) + str(i)) == base64d(v.c)，i ∈ [0, 1_000_000]。
-    /// 返回要写入的 Cookie（wci 名 → 带答案的挑战 JSON 的 base64；有 rci/rs 时一并返回）
+    /// Solve the SHA256 proof of work: sha256(base64d(v.a) + str(i)) == base64d(v.c), i ∈ [0, 1_000_000].
+    /// Returns cookies to write (wci name → base64 of the challenge JSON with the answer; plus rci/rs when present)
     static func solveChallenge(_ html: String) -> [(String, String)]? {
         guard let encoded = htmlClass(html, id: "cs"), !encoded.isEmpty,
               let cookieName = htmlClass(html, id: "wci"), !cookieName.isEmpty,
@@ -327,12 +327,12 @@ struct TikTokParser: VideoParser {
     }
 }
 
-/// 保序 JSON（挑战回写时要与 Python `json.dumps(separators=(",", ":"))` 输出一致：键序不变、非 ASCII 转义）
+/// Order-preserving JSON (when writing the challenge back, must match Python `json.dumps(separators=(",", ":"))` output: key order unchanged, non-ASCII escaped)
 indirect enum OrderedValue: Equatable {
     case object([String], [String: OrderedValue])
     case array([OrderedValue])
     case string(String)
-    /// 数字 / true / false / null 原样保留
+    /// Numbers / true / false / null kept as-is
     case literal(String)
 
     func member(_ key: String) -> OrderedValue? {
@@ -366,7 +366,7 @@ indirect enum OrderedValue: Equatable {
         }
     }
 
-    /// Python json.dumps（ensure_ascii=True）的字符串转义
+    /// String escaping of Python json.dumps (ensure_ascii=True)
     static func quote(_ s: String) -> String {
         var out = "\""
         for unit in s.utf16 {
@@ -404,7 +404,7 @@ indirect enum OrderedValue: Equatable {
     private struct Parser {
         let chars: [Unicode.Scalar]
         var index = 0
-        /// 嵌套层数上限：数据来自网络，嵌套过深会把递归解析的栈撑爆
+        /// Nesting depth limit: data comes from the network, and overly deep nesting would overflow the recursive parser's stack
         var depth = 0
         static let maxDepth = 256
 

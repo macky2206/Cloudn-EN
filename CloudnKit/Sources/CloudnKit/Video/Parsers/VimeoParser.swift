@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 vimeo 解析。
+// Based on yt-dlp's (Unlicense) vimeo parser.
 import Foundation
 
-/// Vimeo：播放器配置 JSON（`player.vimeo.com/video/{id}/config`，取不到再从播放器页面里抠 `playerConfig = {...}`）。
-/// - 有渐进式 mp4（request.files.progressive）就取最高清的一档；
-/// - 否则取 HLS：默认 CDN 的主播放列表，把 `/sep/video/`（音视频分离）换成 `/video/`（音视频合流），交给 HLS 引擎。
-/// 不公开（unlisted）视频需要链接里的哈希（`vimeo.com/{id}/{hash}` 或 `?h=hash`）。
+/// Vimeo: player config JSON (`player.vimeo.com/video/{id}/config`; if unavailable, extract `playerConfig = {...}` from the player page).
+/// - With progressive mp4 (request.files.progressive), take the highest quality;
+/// - Otherwise HLS: the default CDN's master playlist, with `/sep/video/` (separate audio/video) replaced by `/video/` (muxed), handed to the HLS engine.
+/// Unlisted videos need the hash in the link (`vimeo.com/{id}/{hash}` or `?h=hash`).
 struct VimeoParser: VideoParser {
     let platform = VideoPlatform.vimeo
 
@@ -25,14 +25,14 @@ struct VimeoParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id.isEmpty ? (Self.videoID(from: link.url) ?? "") : link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 Vimeo 视频 ID") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a Vimeo video ID in the link") }
         let hash = Self.unlistedHash(from: link.url)
 
         let config = try await fetchConfig(id: id, hash: hash)
         try Self.checkConfig(config)
         let streams = Self.streams(config)
         guard !streams.isEmpty else {
-            throw VideoParseError(.unsupported, "这个 Vimeo 视频没有可下载的播放地址（可能是直播或付费内容）")
+            throw VideoParseError(.unsupported, "This Vimeo video has no downloadable playback URL (it may be a live stream or paid content)")
         }
 
         let video = config["video"]
@@ -46,7 +46,7 @@ struct VimeoParser: VideoParser {
                                 medias: medias)
     }
 
-    /// 先请求 JSON 配置接口；失败再取播放器页面，从内嵌脚本里抠配置
+    /// Request the JSON config endpoint first; on failure, get the player page and extract the config from the embedded script
     private func fetchConfig(id: String, hash: String) async throws -> JSON {
         let query = hash.isEmpty ? "" : "?h=\(hash)"
         let configURL = "https://player.vimeo.com/video/\(id)/config\(query)"
@@ -63,43 +63,43 @@ struct VimeoParser: VideoParser {
             return json
         }
         switch max(r.status, page.status) {
-        case 404, 410: throw VideoParseError(.notFound, "Vimeo 视频不存在或已删除")
+        case 404, 410: throw VideoParseError(.notFound, "The Vimeo video doesn't exist or was deleted")
         case 401, 403:
             if hash.isEmpty {
-                throw VideoParseError(.unknown, "Vimeo 拒绝了请求（HTTP \(max(r.status, page.status))）：如果是不公开视频，请复制带哈希的完整分享链接")
+                throw VideoParseError(.unknown, "Vimeo refused the request (HTTP \(max(r.status, page.status))): for an unlisted video, copy the full share link with its hash")
             }
-            throw VideoParseError(.blocked, "Vimeo 拒绝了请求（HTTP \(max(r.status, page.status))），所在网络的 IP 可能被限制")
-        case 429: throw VideoParseError(.blocked, "Vimeo 请求过于频繁（HTTP 429），请稍后重试")
-        default: throw VideoParseError(.unknown, "Vimeo 播放器配置获取失败（HTTP \(r.status)）")
+            throw VideoParseError(.blocked, "Vimeo refused the request (HTTP \(max(r.status, page.status))); your network's IP may be restricted")
+        case 429: throw VideoParseError(.blocked, "Too many requests to Vimeo (HTTP 429); try again later")
+        default: throw VideoParseError(.unknown, "Failed to get the Vimeo player config (HTTP \(r.status))")
         }
     }
 
-    static let privacyError = VideoParseError(.unsupported, "该 Vimeo 视频设置了隐私限制，只能在作者指定的网站内嵌播放，无法直接下载")
+    static let privacyError = VideoParseError(.unsupported, "This Vimeo video has privacy restrictions and can only be embedded on sites the author chose; it can't be downloaded directly")
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 仅允许在指定网站内嵌播放的视频：没有白名单站点做 Referer 就拿不到
+    /// Videos only embeddable on specific sites: can't be fetched without a whitelisted site as Referer
     static func isPrivacyBlocked(_ text: String) -> Bool {
         text.contains("Because of its privacy settings, this video cannot be played here")
             || text.contains("privacy settings, this video cannot be played")
     }
 
-    /// 链接里的视频 ID（vimeo.com/123、vimeo.com/channels/x/123、player.vimeo.com/video/123）
+    /// Video ID in the link (vimeo.com/123, vimeo.com/channels/x/123, player.vimeo.com/video/123)
     static func videoID(from url: String) -> String? {
         if let id = Rx(#"player\.vimeo\.com/video/(\d+)"#, ignoreCase: true).first(in: url) { return id }
-        // 合集里的视频：路径里的第一个数字是合集 ID
+        // Videos in an album: the first number in the path is the album ID
         if let id = Rx(#"vimeo\.com/(?:showcase|album)/[^/\s?#]+/video/(\d+)"#, ignoreCase: true).first(in: url) { return id }
         return Rx(#"vimeo\.com/(?:[^\s?#]*?/)??(\d+)(?=[/?#]|$)"#, ignoreCase: true).first(in: url)
     }
 
-    /// 不公开视频的哈希：`vimeo.com/{id}/{hash}` 或查询参数 `h=`
+    /// Unlisted video hash: `vimeo.com/{id}/{hash}` or the `h=` query parameter
     static func unlistedHash(from url: String) -> String {
         if let h = Rx(#"[?&]h=([0-9a-f]+)"#, ignoreCase: true).first(in: url) { return h }
         if let h = Rx(#"vimeo\.com/(?:[^\s?#]*?/)??\d+/([0-9a-f]{10})(?=[/?#]|$)"#, ignoreCase: true).first(in: url) { return h }
         return ""
     }
 
-    /// 播放器页面里的 `window.playerConfig = {...}`（旧页面是 `config = {...}`）
+    /// `window.playerConfig = {...}` in the player page (older pages use `config = {...}`)
     static func playerConfig(in html: String) -> JSON? {
         guard let rx = try? NSRegularExpression(pattern: #"\b(?:playerC|c)onfig\s*=\s*\{"#) else { return nil }
         let ns = html as NSString
@@ -113,31 +113,31 @@ struct VimeoParser: VideoParser {
         return nil
     }
 
-    /// 配置里的错误状态：view 4 = 需要密码，其余带 message 的按原文提示
+    /// Error states in the config: view 4 = password required; others with a message are shown verbatim
     static func checkConfig(_ config: JSON) throws {
         switch config["view"].int {
-        case 4: throw VideoParseError(.unsupported, "这个 Vimeo 视频设置了密码，暂不支持")
+        case 4: throw VideoParseError(.unsupported, "This Vimeo video is password-protected; not supported yet")
         default: break
         }
         if !config["video"].isObject {
             let message = config["message"].string
-            if !message.isEmpty { throw VideoParseError(.unknown, "Vimeo：\(message)") }
-            throw VideoParseError(.unknown, "Vimeo 播放器配置里没有视频信息")
+            if !message.isEmpty { throw VideoParseError(.unknown, "Vimeo: \(message)") }
+            throw VideoParseError(.unknown, "The Vimeo player config has no video info")
         }
         let liveStatus = config["video"]["live_event"]["status"].string
         if liveStatus == "started" || liveStatus == "pending" || liveStatus == "active" {
-            throw VideoParseError(.unsupported, "暂不支持下载 Vimeo 直播")
+            throw VideoParseError(.unsupported, "Downloading Vimeo live streams isn't supported yet")
         }
     }
 
-    /// 可选的各档：有渐进式 mp4 时全部列出（最高清在前），否则只有 bestStream 那一条
+    /// Available qualities: with progressive mp4, list all (highest first); otherwise only bestStream
     static func streams(_ config: JSON) -> [Stream] {
         let progressive = progressiveStreams(config)
         if !progressive.isEmpty { return progressive }
         return bestStream(config).map { [$0] } ?? []
     }
 
-    /// 渐进式 mp4 各档：按 (高度, 码率) 从高到低，同值保持原顺序
+    /// Progressive mp4 qualities: by (height, bitrate) high to low, ties keep original order
     static func progressiveStreams(_ config: JSON) -> [Stream] {
         let files = config["request"]["files"].isObject ? config["request"]["files"] : config["video"]["files"]
         var list: [(index: Int, height: Int, bitrate: Int, file: JSON)] = []
@@ -155,7 +155,7 @@ struct VimeoParser: VideoParser {
         }
     }
 
-    /// 渐进式 mp4 取最高清；没有再取 HLS（默认 CDN 优先，avc_url 优先：只含 H.264，兼容性最好）
+    /// Take the highest progressive mp4; otherwise HLS (default CDN first, avc_url first: H.264 only, best compatibility)
     static func bestStream(_ config: JSON) -> Stream? {
         let files = config["request"]["files"].isObject ? config["request"]["files"] : config["video"]["files"]
         if let best = progressiveStreams(config).first { return best }
@@ -172,20 +172,20 @@ struct VimeoParser: VideoParser {
             guard !raw.isEmpty else { continue }
             return Stream(url: muxedManifest(raw), isHLS: true, quality: "HLS")
         }
-        // 已结束直播的存档源文件
+        // Archived source file of an ended live stream
         let archive = config["video"]["live_event"]["archive"]
         if archive["status"].string == "done", !archive["source_url"].string.isEmpty {
-            return Stream(url: archive["source_url"].string, isHLS: false, quality: "源文件")
+            return Stream(url: archive["source_url"].string, isHLS: false, quality: "Source file")
         }
         return nil
     }
 
-    /// `/sep/video/` 是音视频分离的清单（HLS 引擎只会取视频轨），换成 `/video/` 得到合流清单
+    /// `/sep/video/` is the separate audio/video manifest (the HLS engine only takes the video track); replace with `/video/` for the muxed manifest
     static func muxedManifest(_ url: String) -> String {
         url.replacingOccurrences(of: "/sep/video/", with: "/video/")
     }
 
-    /// 封面：thumbs 里尺寸最大的一张，没有再取 base / thumbnail_url
+    /// Cover: the largest in thumbs; otherwise base / thumbnail_url
     static func thumbnail(_ video: JSON) -> String {
         let thumbs = video["thumbs"]
         var bestKey = -1

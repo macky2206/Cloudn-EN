@@ -6,7 +6,7 @@ protocol VideoParser: Sendable {
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult
 }
 
-/// 识别 → 展开短链 → 取该平台 Cookie → 交给对应解析器
+/// Detect → expand short link → get the platform's cookie → hand to the matching parser
 public final class VideoParseService: Sendable {
     private let credentials: CredentialStore
     private let parsers: [VideoPlatform: VideoParser]
@@ -66,34 +66,34 @@ public final class VideoParseService: Sendable {
     }
 
     public func parse(_ link: DetectedVideoLink) async throws -> VideoParseResult {
-        // 各步耗时写进诊断日志（只记平台和秒数，不记链接）：真机上慢在哪一步一看便知
+        // Each step's time goes into the diagnostic log (only platform and seconds, no links): on a real device you can see at a glance which step is slow
         var steps = ParseSteps(platform: link.platform.displayName)
         do {
             let result = try await parse(link, steps: &steps)
-            Log.info(steps.summary(outcome: "完成"))
+            Log.info(steps.summary(outcome: "finished"))
             return result
         } catch {
-            Log.info(steps.summary(outcome: error is CancellationError ? "取消" : "失败"))
+            Log.info(steps.summary(outcome: error is CancellationError ? "cancelled" : "failed"))
             throw error
         }
     }
 
     private func parse(_ link: DetectedVideoLink, steps: inout ParseSteps) async throws -> VideoParseResult {
-        let resolved = link.isShortLink ? try await steps.measure("展开短链") { try await expand(link) } : link
+        let resolved = link.isShortLink ? try await steps.measure("expand short link") { try await expand(link) } : link
         guard let parser = parsers[resolved.platform] else {
-            throw VideoParseError(.unsupported, "暂不支持解析\(resolved.platform.displayName)")
+            throw VideoParseError(.unsupported, "Resolving \(resolved.platform.displayName) isn't supported yet")
         }
         if let error = Self.unexpandedError(original: link, resolved: resolved) { throw error }
         var cookie = ""
         if let kind = resolved.platform.accountKind { cookie = await credentials.cookie(for: kind) ?? "" }
         let result: VideoParseResult
         do {
-            result = try await steps.measure("解析") { try await parser.parse(resolved, cookie: cookie) }
+            result = try await steps.measure("parse") { try await parser.parse(resolved, cookie: cookie) }
         } catch let error as VideoParseError {
             throw Self.attachExpandedSniffURL(error, original: link, resolved: resolved)
         }
-        // 只给了一个多清晰度 m3u8 的，拆成可挑选的清晰度
-        let medias = await steps.measure("拆分清晰度") { await HLSVariants.expand(result.medias.map { $0.withSecureURLs() }) }
+        // Results with only one multi-quality m3u8 are split into selectable qualities
+        let medias = await steps.measure("split qualities") { await HLSVariants.expand(result.medias.map { $0.withSecureURLs() }) }
         return VideoParseResult(platform: result.platform, title: result.title, author: result.author, avatar: result.avatar,
                                 cover: VideoHTTP.secureURL(result.cover), text: result.text, timestamp: result.timestamp,
                                 url: result.url, medias: medias, notice: result.notice,
@@ -101,30 +101,30 @@ public final class VideoParseService: Sendable {
                                 fileBase: result.fileBase)
     }
 
-    /// 展开后仍是短链（快手的短链由解析器自己展开，除外）：
-    /// 终址变了但认不出 → 指向的是不支持的页面（直播间、活动页…），附上终址供网页嗅探；终址没变 → 展开失败
+    /// Still a short link after expansion (except Kuaishou, whose parser expands its own short links):
+    /// final URL changed but unrecognized → points to an unsupported page (live room, event page…), attach the final URL for web sniffing; final URL unchanged → expansion failed
     static func unexpandedError(original: DetectedVideoLink, resolved: DetectedVideoLink) -> VideoParseError? {
         guard resolved.isShortLink, resolved.platform != .kuaishou else { return nil }
         if resolved.url != original.url {
-            return VideoParseError(.unsupported, "暂不支持这类链接：短链指向的页面不是可解析的\(resolved.platform.displayName)作品，可以用网页嗅探试试",
+            return VideoParseError(.unsupported, "This kind of link isn't supported yet: the short link points to a page that isn't a resolvable \(resolved.platform.displayName) post; try web sniffing",
                                    sniffURL: resolved.url)
         }
-        return VideoParseError(.unsupported, "短链展开失败，请复制完整链接后重试")
+        return VideoParseError(.unsupported, "Failed to expand the short link; copy the full link and retry")
     }
 
-    /// 短链展开出终址后，若具体解析器抛出的错误未携带 sniffURL，补上展开后的地址以免网页嗅探重新跳回短链落地页
+    /// After a short link expands to a final URL, if the specific parser's error has no sniffURL, add the expanded URL so web sniffing doesn't jump back to the short link's landing page
     static func attachExpandedSniffURL(_ error: VideoParseError, original: DetectedVideoLink, resolved: DetectedVideoLink) -> VideoParseError {
         guard error.sniffURL == nil, resolved.url != original.url else { return error }
         return VideoParseError(error.kind, error.detail, sniffURL: resolved.url)
     }
 
-    /// 展开短链（最多 5 跳），终址能重新识别就用新的识别结果
+    /// Expand a short link (up to 5 hops); use the new detection result if the final URL can be recognized again
     private func expand(_ link: DetectedVideoLink) async throws -> DetectedVideoLink {
         var current = link
         let ua: String
         switch link.platform {
         case .douyin, .kuaishou: ua = VideoHTTP.uaIPhone
-        // t.co 对浏览器 UA 回 200 + meta refresh 而不是 301；Threads 分享链同理
+        // t.co returns 200 + meta refresh to browser UAs instead of 301; same for Threads share links
         case .twitter, .threads: ua = "curl/8.5.0"
         default: ua = VideoHTTP.uaChrome
         }
@@ -140,7 +140,7 @@ public final class VideoParseService: Sendable {
     }
 }
 
-/// 一次解析各步的耗时
+/// Time taken by each step of one parse
 struct ParseSteps {
     let platform: String
     private let start = Date()
@@ -156,17 +156,17 @@ struct ParseSteps {
         return try await work()
     }
 
-    /// 「解析抖音完成：展开短链 0.3 秒，解析 2.1 秒，共 2.4 秒」
+    /// "Parse Douyin finished: expand short link 0.3 s, parse 2.1 s, total 2.4 s"
     func summary(outcome: String) -> String {
-        let format = { (seconds: Double) in String(format: "%.1f 秒", seconds) }
-        let detail = parts.map { "\($0.name) \(format($0.seconds))" } + ["共 \(format(Date().timeIntervalSince(start)))"]
-        return "解析\(platform)\(outcome)：" + detail.joined(separator: "，")
+        let format = { (seconds: Double) in String(format: "%.1f s", seconds) }
+        let detail = parts.map { "\($0.name) \(format($0.seconds))" } + ["total \(format(Date().timeIntervalSince(start)))"]
+        return "Parse \(platform) \(outcome): " + detail.joined(separator: ", ")
     }
 }
 
-/// 账号 Cookie 校验（保存登录态前调用），返回昵称；无效返回 nil
+/// Account cookie validation (called before saving login state), returns the nickname; nil if invalid
 public enum AccountValidator {
-    /// 统一凭据的存储形态：123 存裸 JWT，迅雷存序列化后的凭据 JSON，其余为 Cookie 串
+    /// Storage form of unified credentials: 123 stores a bare JWT, Xunlei stores serialized credential JSON, the rest are cookie strings
     public static func normalize(_ kind: AccountKind, _ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         switch kind {
@@ -230,32 +230,32 @@ public enum AccountValidator {
             guard !token.isEmpty else { return nil }
             return await Pan123Resolver(credentials: NoCredentials()).fetchNickname(token: token)
         case .c139:
-            // 139 没有轻量的账号信息接口：登录态字段齐全且能解出手机号即视为有效（取链时服务端再校验）
+            // 139 has no lightweight account info API: considered valid if login fields are complete and a phone number can be decoded (the server validates again when fetching links)
             guard C139Resolver.isValidCookie(cookie), C139Resolver.account(in: cookie) != nil else { return nil }
-            return C139Resolver.displayAccount(in: cookie) ?? "139 网盘用户"
+            return C139Resolver.displayAccount(in: cookie) ?? "139 Drive user"
         case .xunlei:
             guard let cred = XunleiCredential.parse(cookie),
                   await XunleiResolver(credentials: NoCredentials()).validate(cred) else { return nil }
-            // 令牌里带用户 ID：取末四位区分多个账号（同名会被当成同一个账号覆盖）
+            // The token includes a user ID: use its last four digits to tell multiple accounts apart (same names would be overwritten as one account)
             let sub = XunleiCredential.jwtClaim(cred.accessToken, "sub").string
             if sub.count >= 4 {
-                return "迅雷用户 · \(sub.suffix(4))"
+                return "Xunlei user · \(sub.suffix(4))"
             }
-            return "迅雷网盘用户"
+            return "Xunlei Drive user"
         case .guangya:
             guard let cred = GuangYaCredential.parse(cookie) else { return nil }
             if let name = await GuangYaLogin.nickname(cred, client: .shared) { return name }
-            // 访问令牌过期但 refresh_token 仍有效：续期成功即视为有效（解析器取链时会再续期并回写）
+            // Access token expired but refresh_token still valid: considered valid if renewal succeeds (the parser renews again when fetching links and writes back)
             guard let renewed = await GuangYaLogin.refresh(cred, client: .shared) else { return nil }
-            // 应用随后保存的是旧凭据：记下新凭据，解析器读到旧凭据时换上
+            // The app then saves the old credentials: record the new ones, and the parser swaps them in when it reads the old ones
             await CredentialRenewal.shared.recordValidated(.guangya, consumedRefreshToken: cred.refreshToken, renewed: renewed.serialized)
-            return await GuangYaLogin.nickname(renewed, client: .shared) ?? "光鸭云盘用户"
+            return await GuangYaLogin.nickname(renewed, client: .shared) ?? "GuangYa Drive user"
         case .ilanzou:
             guard let cred = ILanzouCredential.parse(cookie) else { return nil }
             return await ILanzouResolver.accountInfo(appToken: cred.appToken, uuid: cred.uuid, client: .shared)?.nickname
         case .lanzou:
             guard let params = await LanzouAccount.loginParams(cookie: cookie) else { return nil }
-            return "蓝奏云用户 \(params.uid)"
+            return "Lanzou user \(params.uid)"
         case .onedrive:
             guard let cred = OAuthCredential.parse(cookie) else { return nil }
             return await OneDriveResolver.accountName(cred)
@@ -274,13 +274,13 @@ public enum AccountValidator {
 }
 
 extension AccountValidator {
-    /// 网络是否通到该平台：有任何 HTTP 响应即算通（用来区分「登录失效」与「没网 / 被墙」）
+    /// Whether the network reaches the platform: any HTTP response counts (to tell "login expired" from "no network / blocked")
     public static func reachable(_ url: String) async -> Bool {
         (try? await HTTPClient.shared.send(HTTPRequest(url: url, method: "HEAD", timeout: 10))) != nil
     }
 }
 
-/// 不提供任何账号的凭证源（校验、测试用）
+/// Credential source that provides no accounts (for validation and tests)
 public struct NoCredentials: CredentialStore {
     public init() {}
     public func cookie(for kind: AccountKind) async -> String? { nil }

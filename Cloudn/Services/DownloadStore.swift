@@ -3,39 +3,39 @@ import CloudnKit
 import Foundation
 import Observation
 
-/// 某个分享的下载情况
+/// Download status of one share
 struct ShareDownloadProgress: Equatable {
     var done: Int
     var total: Int
 }
 
-/// 下载引擎的界面侧镜像。
-/// 引擎每 0.5 秒推一次完整列表；只有真正需要进度的视图读 `items` / `shareFiles`，
-/// 角标、解析页最近记录读的是只在数量变化时才更新的派生值，不会跟着进度一起重绘
+/// UI-side mirror of the download engine.
+/// The engine pushes the full list every 0.5 seconds; only views that really need progress read `items` / `shareFiles`,
+/// while badges and the Resolve page's recent history read derived values that only update when counts change, so they don't redraw with progress
 @MainActor
 @Observable
 final class DownloadStore {
     private(set) var items: [DownloadItem] = []
-    /// 进行中的任务数（标签角标）
+    /// Number of tasks in progress (tab badge)
     private(set) var activeCount = 0
-    /// 「平台|分享 ID」→ 已完成 / 总数（解析页最近记录）
+    /// "platform|share ID" → done / total (Resolve page recent history)
     private(set) var shareProgress: [String: ShareDownloadProgress] = [:]
-    /// 分享链接 → 文件 ID → 该文件最近一次的下载任务（分享页行尾状态）
+    /// Share link → file ID → that file's latest download task (row status on the share page)
     private(set) var shareFiles: [String: [String: DownloadItem]] = [:]
-    /// 按 URL 索引的任务（视频解析结果 / 网页嗅探按行 O(1) 查下载状态）
+    /// Tasks indexed by URL (video results / web sniffing look up download status per row in O(1))
     private(set) var itemsByURL: [String: DownloadItem] = [:]
-    /// 按分组 ID 索引的任务（下载页分组标题卡片 O(1) 取成员）
+    /// Tasks indexed by group ID (Downloads page group header cards get members in O(1))
     private(set) var itemsByGroup: [UUID: [DownloadItem]] = [:]
-    /// 分享链接 → 分享 ID 的解析缓存（链接解析是一串正则，不能每次进度刷新都跑）
+    /// Cache of share link → share ID (link parsing is a series of regexes; can't run it on every progress refresh)
     @ObservationIgnored private var shareIdCache: [String: String] = [:]
-    /// 已收到过引擎的列表
+    /// A list has been received from the engine
     @ObservationIgnored private var received = false
     @ObservationIgnored let engine: DownloadEngine
     @ObservationIgnored private let resolvers: ShareResolvers
     @ObservationIgnored private let videoService: VideoParseService
     @ObservationIgnored private let background: BackgroundTransfers
     @ObservationIgnored private let activity = DownloadActivity()
-    /// 已移到外部文件夹的文件的位置（由 AppModel 提供，依赖设置里的文件夹书签）
+    /// Locations of files moved to an external folder (provided by AppModel; depends on the folder bookmark in Settings)
     @ObservationIgnored var exportedURL: ((DownloadItem) -> URL?)?
 
     init(engine: DownloadEngine, resolvers: ShareResolvers, videoService: VideoParseService, background: BackgroundTransfers) {
@@ -50,12 +50,12 @@ final class DownloadStore {
         }
     }
 
-    /// 切到后台时更新实时活动的说明
+    /// Update the Live Activity text when going to the background
     func enterBackground() { activity.enterBackground(items) }
 
     private func apply(_ list: [DownloadItem]) {
-        // 引擎在排队调度、落盘时也会推送没有变化的列表：内容相同就不赋值，免得列表页白白重绘。
-        // 第一次总要处理（上个进程留下的实时活动要据此结束）
+        // The engine also pushes unchanged lists while scheduling queues and saving: skip assignment when content is the same, so list pages don't redraw for nothing.
+        // The first time is always processed (Live Activities left by the previous process are ended based on it)
         guard list != items || !received else { return }
         received = true
         items = list
@@ -79,18 +79,18 @@ final class DownloadStore {
                 if item.status == .completed { p.done += 1 }
                 progress[key] = p
             }
-            // 同一文件下过多次时：已完成的不被之后失败的那次盖掉
+            // When the same file was downloaded several times: a completed one isn't overridden by a later failed one
             if let old = files[origin.shareURL]?[origin.fileId], old.status == .completed, item.status == .failed { continue }
             files[origin.shareURL, default: [:]][origin.fileId] = item
         }
         if byURL != itemsByURL { itemsByURL = byURL }
         if byGroup != itemsByGroup { itemsByGroup = byGroup }
         if progress != shareProgress { shareProgress = progress }
-        // 每 0.5 秒刷新一次：没变化就不赋值，免得读它的分享页跟着整页重绘
+        // Refreshed every 0.5 seconds: skip assignment when unchanged, so share pages reading it don't redraw entirely
         if files != shareFiles { shareFiles = files }
     }
 
-    /// 「平台|分享 ID」：同一分享的不同写法（带不带提取码、短链参数）归到一起
+    /// "platform|share ID": different forms of the same share (with or without extraction code, short-link parameters) grouped together
     func shareKey(platform: SharePlatform, shareURL: String) -> String? {
         if let id = shareIdCache[shareURL] { return platform.rawValue + "|" + id }
         guard let id = ShareLinkParser.parse(shareURL)?.shareId else { return nil }
@@ -99,7 +99,7 @@ final class DownloadStore {
     }
 
     func enqueue(_ request: DownloadRequest) {
-        // 只有打开了「下载完成通知」才申请通知权限（权限弹窗也会让应用短暂进入 inactive）
+        // Only request notification permission when "Download complete notifications" is on (the permission prompt also briefly makes the app inactive)
         if UserDefaults.standard.bool(forKey: "notifyOnFinish") { Notifier.requestAuthorizationIfNeeded() }
         Task { await engine.enqueue(request) }
     }
@@ -118,24 +118,24 @@ final class DownloadStore {
 
     func enqueue(media: VideoMedia, result: VideoParseResult, folder: String = "", group: DownloadGroup? = nil) {
         let kind: DownloadKind = !media.audioURL.isEmpty ? .dash(audioURL: media.audioURL) : (media.isHLS ? .hls : .file)
-        // 记下作品页与这是第几个媒体：直链过期后重新解析作品页换链
+        // Remember the post page and which media this is: re-parse the post page for new links after direct links expire
         let index = result.medias.firstIndex { $0.id == media.id } ?? 0
         let refresh: RefreshSource? = result.url.isEmpty ? nil : .video(pageURL: result.url, fileName: media.fileName, index: index)
-        // 抖音可选按「昵称_抖音号_发布时间」命名（存进相册也带这个文件名）；换链仍按原文件名找回媒体
+        // Douyin can optionally name files "nickname_DouyinID_publish time" (also used when saving to Photos); re-fetching links still finds the media by the original file name
         let fileName = result.platform == .douyin && UserDefaults.standard.bool(forKey: AppSettings.authorStyledNamesKey) ? result.authorStyledName(media.fileName) : media.fileName
         enqueue(DownloadRequest(url: media.url, headers: media.headers, fileName: fileName, folder: folder, kind: kind,
                                 expectedSize: media.size, source: result.platform.displayName, group: group, refresh: refresh))
     }
 
-    /// 把应用里生成好的本地文件（如网页录制的视频流）作为一条已完成的下载加入列表，文件会被移入下载目录。
-    /// page 记作任务的地址（列表里「复制地址」拿到的是来源网页）
+    /// Add a local file generated in the app (such as a stream recorded from a web page) to the list as a completed download; the file is moved into the downloads folder.
+    /// page is recorded as the task's address ("Copy Address" in the list gives the source web page)
     @discardableResult
     func importLocalFile(_ url: URL, name: String, source: String, page: String = "") async throws -> DownloadItem {
         let request = DownloadRequest(url: page, fileName: name, kind: .file, source: source)
         return try await engine.importFinishedFile(url, request: request)
     }
 
-    // 交给后台会话的分片要一并撤掉，否则会在任务暂停 / 删除后继续占用流量
+    // Segments handed to the background session must be withdrawn too, or they keep using data after the task is paused / deleted
     func pause(_ item: DownloadItem) {
         background.cancel(itemId: item.id)
         Task { await engine.pause(item.id) }
@@ -149,7 +149,7 @@ final class DownloadStore {
         Task { await engine.pauseAll() }
     }
 
-    /// 批量操作：引擎只落盘、发布一次
+    /// Batch operation: the engine saves and publishes only once
     func pause(_ batch: [DownloadItem]) {
         for item in batch where item.backgrounded { background.cancel(itemId: item.id) }
         let ids = batch.map(\.id)
@@ -161,7 +161,7 @@ final class DownloadStore {
     }
     func remove(_ batch: [DownloadItem], deleteFile: Bool) {
         for item in batch where item.backgrounded { background.cancel(itemId: item.id) }
-        // 已移到外部文件夹的文件不在下载目录里，引擎删不到，这里删
+        // Files moved to an external folder aren't in the downloads folder and the engine can't delete them, so delete here
         if deleteFile {
             for item in batch where item.exportedTo != nil {
                 if let url = exportedURL?(item) { try? FileManager.default.removeItem(at: url) }
@@ -172,14 +172,14 @@ final class DownloadStore {
     }
     func resumeAll() { Task { await engine.resumeAll() } }
     func clearFinished() { Task { await engine.clearFinished() } }
-    /// 下载完成的文件：在下载目录里，或已移到外部文件夹
+    /// Downloaded file: in the downloads folder, or moved to an external folder
     func fileURL(_ item: DownloadItem) -> URL? { engine.fileURL(for: item) ?? exportedURL?(item) }
 
-    /// 直链过期：按来源（分享链接 / 我的网盘 / 作品页）重新取链，保留已下载部分继续
+    /// Direct link expired: re-fetch the link from the source (share link / My Drive / post page), keeping the downloaded part to continue
     func refreshLink(_ item: DownloadItem) async throws {
         if let origin = item.request.origin {
             guard let resolver = resolvers.resolver(for: origin.platform), let share = ShareLinkParser.parse(origin.shareURL) else {
-                throw CloudnError("该任务没有可重新解析的来源，请回到解析页重新下载")
+                throw CloudnError("This task has no source to re-resolve; go back to the Resolve page and download again")
             }
             let session = try await resolver.openSession(share, pwd: origin.pwd)
             let link = try await resolver.downloadLink(session, file: origin.file)
@@ -190,24 +190,24 @@ final class DownloadStore {
         switch item.request.refresh {
         case .drive(let platform, let file):
             guard let manager = resolvers.manager(for: platform) else {
-                throw CloudnError("\(platform.displayName)暂不支持重新取链，请到「我的网盘」重新下载")
+                throw CloudnError("\(platform.displayName) doesn't support re-fetching links yet; download again from \"My Drive\"")
             }
             let link = try await manager.driveDownloadLink(file.file)
             background.cancel(itemId: item.id)
             await engine.replaceLink(item.id, url: link.url, headers: link.headers)
         case .video(let pageURL, let fileName, let index):
-            guard let detected = VideoLinkParser.parse(pageURL) else { throw CloudnError("作品链接无法识别，请回到解析页重新解析") }
+            guard let detected = VideoLinkParser.parse(pageURL) else { throw CloudnError("The post link can't be recognized; go back to the Resolve page and resolve again") }
             let result = try await videoService.parse(detected)
-            // 先按文件名对上；文件名变了（标题被改）再按序号
+            // Match by file name first; if the file name changed (title edited), by index
             guard let media = result.medias.first(where: { $0.fileName == fileName })
                     ?? (index < result.medias.count ? result.medias[index] : nil) else {
-                throw CloudnError("作品里已找不到这个文件，可能已被删除")
+                throw CloudnError("This file can no longer be found in the post; it may have been deleted")
             }
             let kind: DownloadKind = !media.audioURL.isEmpty ? .dash(audioURL: media.audioURL) : (media.isHLS ? .hls : .file)
             background.cancel(itemId: item.id)
             await engine.replaceLink(item.id, url: media.url, headers: media.headers, kind: kind)
         case nil:
-            throw CloudnError("该任务没有可重新解析的来源，请回到解析页重新下载")
+            throw CloudnError("This task has no source to re-resolve; go back to the Resolve page and download again")
         }
     }
 }

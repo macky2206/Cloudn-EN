@@ -2,15 +2,15 @@
 import UIKit
 import UniformTypeIdentifiers
 
-/// 分享扩展：在 Safari、微信、抖音等应用里「分享 → Cloudn」，把链接或文案交给主应用解析。
-/// 先通过 cloudn://resolve?text=… 唤起主应用，并确认它真的到了前台（分享来源的应用随之进入后台）才收起；
-/// 系统说打开了、其实没跳过去（新系统上会这样）时，把内容放进剪贴板，给「打开 Cloudn」重试和「完成」，不再一闪就消失。
-/// 唤起成功就不动用户的剪贴板。
+/// Share extension: "Share → Cloudn" in Safari, WeChat, Douyin and other apps hands the link or text to the main app to resolve.
+/// First opens the main app via cloudn://resolve?text=…, and only dismisses after confirming it actually came to the foreground (the source app goes to the background);
+/// when the system says it opened but didn't actually switch (happens on newer systems), the content goes to the clipboard with "Open Cloudn" to retry and "Done", instead of vanishing in a flash.
+/// The user's clipboard is left alone when opening succeeds.
 final class ShareViewController: UIViewController {
-    /// viewDidAppear 可能不止一次（弹出的提示框收起后等）：只处理一次，免得重复唤起主应用
+    /// viewDidAppear may run more than once (after a popped-up alert closes, etc.): handle it only once, to avoid opening the main app repeatedly
     private var handled = false
     private var sharedURL: URL?
-    /// 分享来源的应用进入了后台：说明主应用真的到了前台
+    /// The source app went to the background: the main app really came to the foreground
     private var hostLeft = false
     private var observers: [NSObjectProtocol] = []
 
@@ -24,7 +24,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         buildCard()
-        // 只认「进入后台」：失去活跃状态（弹出系统提示等）不代表已经跳到了 Cloudn
+        // Only "entered background" counts: losing active state (a system alert popping up, etc.) doesn't mean we switched to Cloudn
         observers.append(NotificationCenter.default.addObserver(forName: .NSExtensionHostDidEnterBackground, object: nil, queue: .main) { [weak self] _ in
             self?.hostLeft = true
         })
@@ -44,7 +44,7 @@ final class ShareViewController: UIViewController {
     private func handle() async {
         let text = await sharedText()
         guard !text.isEmpty else {
-            show(title: "没有识别到链接", detail: "这条分享里没有可解析的链接或口令。", canRetry: false)
+            show(title: "No Link Found", detail: "This share has no link or passcode that can be resolved.", canRetry: false)
             return
         }
         var comps = URLComponents()
@@ -53,16 +53,16 @@ final class ShareViewController: UIViewController {
         comps.queryItems = [URLQueryItem(name: "text", value: text)]
         sharedURL = comps.url
         if await open() { return }
-        // 没能跳过去才借用剪贴板兜底：手动打开 Cloudn 也会提示粘贴
+        // Fall back to the clipboard only if switching failed: opening Cloudn manually will also offer to paste
         UIPasteboard.general.string = text
-        show(title: "链接已复制", detail: "点「打开 Cloudn」继续；如果仍没有跳转，手动打开 Cloudn 即可粘贴解析。", canRetry: true)
+        show(title: "Link Copied", detail: "Tap \"Open Cloudn\" to continue; if it still doesn't switch, open Cloudn manually and paste to resolve.", canRetry: true)
     }
 
-    /// 唤起主应用，并等它真的到前台（最多 2 秒）；到了就收起扩展，返回 true
+    /// Open the main app and wait for it to really come to the foreground (up to 2 seconds); dismiss the extension when it does, returning true
     private func open() async -> Bool {
         guard let url = sharedURL else { return false }
         setOpening()
-        // 依次试场景和应用对象的打开接口：系统说接受了还要等分享来源的应用真的进入后台，才算跳过去了
+        // Try the scene's and the application object's open APIs in turn: even after the system accepts, wait for the source app to really go to the background before it counts
         for target in openTargets() {
             hostLeft = false
             guard await openHostApp(url, via: target) else { continue }
@@ -75,9 +75,9 @@ final class ShareViewController: UIViewController {
         return false
     }
 
-    // MARK: 界面
+    // MARK: UI
 
-    /// 与主应用「纸与陶土」一致的几种颜色（扩展拿不到主应用的设计令牌，这里各写一份）
+    /// A few colors matching the main app's "paper and clay" (extensions can't access the main app's design tokens, so each keeps its own copy)
     private static func dynamic(_ light: UInt32, _ dark: UInt32) -> UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? Self.hex(dark) : Self.hex(light) }
     }
@@ -90,7 +90,7 @@ final class ShareViewController: UIViewController {
     private static let ink = dynamic(0x1F1E1B, 0xEDEAE3)
     private static let ink2 = dynamic(0x66625A, 0xA8A397)
     private static let clay = dynamic(0xB4532F, 0xE08A66)
-    /// 陶土底上的字：浅色白字，深色（提亮的陶土）用深墨字
+    /// Text on clay: white in light mode, dark ink in dark mode (brightened clay)
     private static let onClay = dynamic(0xFFFFFF, 0x161513)
 
     private func buildCard() {
@@ -108,7 +108,7 @@ final class ShareViewController: UIViewController {
         spinner.color = Self.clay
 
         var primary = UIButton.Configuration.filled()
-        primary.title = "打开 Cloudn"
+        primary.title = "Open Cloudn"
         primary.baseBackgroundColor = Self.clay
         primary.baseForegroundColor = Self.onClay
         primary.cornerStyle = .capsule
@@ -117,7 +117,7 @@ final class ShareViewController: UIViewController {
         openButton.addAction(UIAction { [weak self] _ in self?.retryOpen() }, for: .primaryActionTriggered)
 
         var plain = UIButton.Configuration.plain()
-        plain.title = "完成"
+        plain.title = "Done"
         plain.baseForegroundColor = Self.ink2
         doneButton.configuration = plain
         doneButton.addAction(UIAction { [weak self] _ in
@@ -141,17 +141,17 @@ final class ShareViewController: UIViewController {
         setOpening()
     }
 
-    /// 正在唤起：只有转圈和一句话
+    /// Opening: just a spinner and one line
     private func setOpening() {
         spinner.startAnimating()
         spinner.isHidden = false
-        titleLabel.text = "正在打开 Cloudn…"
+        titleLabel.text = "Opening Cloudn…"
         detailLabel.isHidden = true
         openButton.isHidden = true
         doneButton.isHidden = true
     }
 
-    /// 没跳过去 / 没有内容：说明情况，给下一步
+    /// Didn't switch / no content: explain and offer the next step
     private func show(title: String, detail: String, canRetry: Bool) {
         spinner.stopAnimating()
         spinner.isHidden = true
@@ -163,15 +163,15 @@ final class ShareViewController: UIViewController {
         UIAccessibility.post(notification: .screenChanged, argument: titleLabel)
     }
 
-    /// 用户点了「打开 Cloudn」：在点按里再唤起一次（新系统可能只允许由用户操作触发）
+    /// The user tapped "Open Cloudn": open again inside the tap (newer systems may only allow it from a user action)
     private func retryOpen() {
         Task {
             if await open() { return }
-            show(title: "没能自动跳转", detail: "链接已在剪贴板里，手动打开 Cloudn 即可粘贴解析。", canRetry: true)
+            show(title: "Couldn't Switch Automatically", detail: "The link is on the clipboard; open Cloudn manually and paste to resolve.", canRetry: true)
         }
     }
 
-    /// 拼出分享内容：网页链接优先，其次文本（分享文案里常带提取码，一并保留）
+    /// Build the shared content: web link first, then text (share text often includes the extraction code, so keep it)
     private func sharedText() async -> String {
         var parts: [String] = []
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
@@ -184,7 +184,7 @@ final class ShareViewController: UIViewController {
                 parts.append(text)
             }
         }
-        // 文案里已经含有链接时不重复拼接
+        // Don't append again when the text already contains the link
         var seen = Set<String>()
         return parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && seen.insert($0).inserted }
@@ -194,10 +194,10 @@ final class ShareViewController: UIViewController {
             .joined(separator: " ")
     }
 
-    /// 能打开链接的对象：响应链上的场景（UIScene）和应用对象（UIApplication）。
-    /// 两者的打开方法同名（openURL:options:completionHandler:）但 options 的类型不同：
-    /// 场景是 UISceneOpenExternalURLOptions、应用是字典。以前遇到谁就按字典去调，新系统的扩展里
-    /// 响应链上先遇到的是场景，传字典进去就崩，扩展一闪就没了。所以只认这两类，按各自的签名调用
+    /// Objects that can open URLs: the scene (UIScene) and the application object (UIApplication) on the responder chain.
+    /// Both open methods share a name (openURL:options:completionHandler:) but their options types differ:
+    /// scenes take UISceneOpenExternalURLOptions, the application a dictionary. We used to call whatever we met with a dictionary; in extensions on newer systems
+    /// the first thing on the responder chain is the scene, and passing a dictionary crashes it, so the extension vanished in a flash. So only these two kinds are accepted, each called with its own signature
     private enum OpenTarget {
         case scene(UIResponder)
         case application(UIResponder)
@@ -223,8 +223,8 @@ final class ShareViewController: UIViewController {
         return scenes + applications
     }
 
-    /// 扩展里 UIApplication / UIScene 的打开接口在编译期不可用：按方法实现直接调用。
-    /// 等系统回报是否接受；3 秒没有回音按失败处理
+    /// The open APIs of UIApplication / UIScene are unavailable at compile time in extensions: call the method implementation directly.
+    /// Wait for the system to report whether it accepted; treated as failed with no answer in 3 seconds
     @MainActor
     private func openHostApp(_ url: URL, via target: OpenTarget) async -> Bool {
         typealias Completion = @convention(block) (Bool) -> Void
@@ -238,7 +238,7 @@ final class ShareViewController: UIViewController {
         }
         guard let imp = object.method(for: selector) else { return false }
         return await withCheckedContinuation { continuation in
-            // 回调与超时只有先到的那个生效（都在主线程上）
+            // Only whichever of the callback and the timeout arrives first takes effect (both on the main thread)
             let once = ResumeOnce()
             let finish: (Bool) -> Void = { ok in
                 guard !once.done else { return }
@@ -248,7 +248,7 @@ final class ShareViewController: UIViewController {
             let completion: Completion = { ok in DispatchQueue.main.async { finish(ok) } }
             switch target {
             case .scene:
-                // 场景的 options 传 nil（默认选项）
+                // Scene options are passed as nil (default options)
                 unsafeBitCast(imp, to: OpenWithSceneOptions.self)(object, selector, url as NSURL, nil, completion)
             case .application:
                 unsafeBitCast(imp, to: OpenWithDictionary.self)(object, selector, url as NSURL, NSDictionary(), completion)
@@ -258,7 +258,7 @@ final class ShareViewController: UIViewController {
     }
 }
 
-/// 续体只能恢复一次：系统回调和超时谁先到用谁
+/// A continuation can only be resumed once: whichever of the system callback and the timeout arrives first wins
 private final class ResumeOnce {
     var done = false
 }

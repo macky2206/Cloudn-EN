@@ -275,9 +275,9 @@ final class ZhihuBiliWeiboTests: XCTestCase {
         let refs = WeiboParser.mobileMedias(data)
         // The default tier is unchanged (720P); other qualities hang off variants
         XCTAssertEqual(refs, [WeiboMediaRef(url: "http://f.video.weibocdn.com/720.mp4", kind: .video, ext: "mp4", quality: "720P",
-                                            variants: [DomesticVariant(url: "https://hd.mp4", label: "高清")])])
+                                            variants: [DomesticVariant(url: "https://hd.mp4", label: "HD")])])
         let medias = WeiboParser.medias(refs, base: "v", headers: [:])
-        XCTAssertEqual(medias.map { $0.fileName }, ["v.mp4", "v_高清.mp4"])
+        XCTAssertEqual(medias.map { $0.fileName }, ["v.mp4", "v_HD.mp4"])
         XCTAssertEqual(medias.first?.url, "http://f.video.weibocdn.com/720.mp4")
     }
 

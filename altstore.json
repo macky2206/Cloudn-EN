@@ -28,11 +28,11 @@
         {
           "version": "1.4.2",
           "buildVersion": "15",
-          "date": "2026-11-14T07:41:16Z",
+          "date": "2026-12-13T10:59:52Z",
           "localizedDescription": "# Cloudn 1.4.2\n\nThis release adds SideStore / AltStore sideload source support, fixes Instagram web login getting stuck after tapping \"Done\", and brings a number of stability, parsing and performance improvements.\n\n## New and improved\n\n- **SideStore / AltStore source**: a new [altstore.json](https://raw.githubusercontent.com/mengangs/Cloudn/main/altstore.json) source that updates automatically on each release; under Settings › Updates › Add sideload source you can add it to SideStore / AltStore with one tap or copy the source URL.\n- **Instagram web login fix**: extracts the user ID from `sessionid` to fill in `ds_user_id`, merges the page's `document.cookie` in real time, relaxes false validation failures on redirects away from the login page, and shows a clear message when no login state is detected or validation fails.\n- **Concurrency and stability**: stronger re-entrancy protection for download and resolve tasks, better edge-case handling in the drive / video parsers and share extension, and improved list scrolling, Live Activities and accessibility.\n\n## Installation\n\nWe recommend subscribing to this repository's source in SideStore / AltStore to receive updates directly; you can also download `Cloudn-v1.4.2.ipa` from the attachments below, sign it and install (requires iOS 17 or later).",
           "downloadURL": "https://github.com/mengangs/Cloudn/releases/download/v1.4.2/Cloudn-v1.4.2.ipa",
-          "size": 9034290,
-          "sha256": "469881a2ebc827a2eaead2bdde9adaee469d4c34aec6e7b0028ca0925c008885",
+          "size": 9031119,
+          "sha256": "85707d6b993503de81e7b7c43309e2489fe23b45bef738fad11218c0c22eb60e",
           "minOSVersion": "17.0"
         },
         {

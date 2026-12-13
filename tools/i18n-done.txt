@@ -50,6 +50,7 @@ Cloudn/Views/Components/Theme.swift
 Cloudn/Views/Components/Toast.swift
 Cloudn/Views/Components/ToastWindow.swift
 Cloudn/Views/Downloads/DownloadDebugView.swift
+Cloudn/Views/Downloads/DownloadsView.swift
 Cloudn/Views/Drive/DriveShareSheet.swift
 Cloudn/Views/Drive/MyDriveView.swift
 Cloudn/Views/Drive/OfflineDownloadViews.swift
@@ -94,6 +95,7 @@ CloudnKit/Sources/CloudnKit/Share/ILanzou.swift
 CloudnKit/Sources/CloudnKit/Share/Lanzou.swift
 CloudnKit/Sources/CloudnKit/Share/OneDrive.swift
 CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift
+CloudnKit/Sources/CloudnKit/Share/Pan115.swift
 CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift

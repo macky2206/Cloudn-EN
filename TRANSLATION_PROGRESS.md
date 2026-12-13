@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**230 / 302 files done · 6511 / 8744 source lines (74.5%)**
+**232 / 302 files done · 6772 / 8744 source lines (77.4%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -61,7 +61,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Components/Toast.swift` | 5 | 0 | ✅ done |
 | `Cloudn/Views/Components/ToastWindow.swift` | 3 | 0 | ✅ done |
 | `Cloudn/Views/Downloads/DownloadDebugView.swift` | 64 | 0 | ✅ done |
-| `Cloudn/Views/Downloads/DownloadsView.swift` | 127 | 127 | ⬜ todo |
+| `Cloudn/Views/Downloads/DownloadsView.swift` | 127 | 0 | ✅ done |
 | `Cloudn/Views/Drive/DriveShareSheet.swift` | 28 | 0 | ✅ done |
 | `Cloudn/Views/Drive/MyDriveView.swift` | 70 | 0 | ✅ done |
 | `Cloudn/Views/Drive/OfflineDownloadViews.swift` | 28 | 0 | ✅ done |
@@ -110,7 +110,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/Lanzou.swift` | 92 | 10 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/OneDrive.swift` | 42 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift` | 41 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/Pan115.swift` | 134 | 134 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/Pan115.swift` | 134 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift` | 27 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan123.swift` | 74 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift` | 22 | 0 | ✅ done |

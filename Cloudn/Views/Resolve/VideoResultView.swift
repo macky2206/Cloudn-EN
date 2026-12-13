@@ -3,7 +3,7 @@ import CloudnKit
 import SwiftUI
 import UIKit
 
-/// 视频 / 图集解析结果：封面 + 作者 + 正文，视频逐条下载，图集两列网格可多选
+/// Video / gallery parse result: cover + author + text; videos download one by one, galleries show a two-column grid with multi-select
 struct VideoResultView: View {
     @Environment(AppModel.self) private var app
     let result: VideoParseResult
@@ -11,32 +11,32 @@ struct VideoResultView: View {
     @State private var selected = Set<UUID>()
     @State private var selecting = false
     @State private var textExpanded = false
-    /// 各清晰度组选中的那一个（没选过就是组内第一个，即最高画质）
+    /// The selected item of each quality group (the group's first, i.e. highest quality, if never chosen)
     @State private var chosen: [String: UUID] = [:]
-    /// 合集里取消勾选的条目（默认全选）
+    /// Unchecked entries in a collection (all selected by default)
     @State private var unpicked = Set<UUID>()
     @State private var batchJob: BatchJob?
-    /// 正在保存的字幕（可以同时存几条）
+    /// Subtitles being saved (several can be saved at once)
     @State private var savingSubtitles = Set<UUID>()
-    /// 下载前探测到的大小 / 清晰度 / 时长（平台没给的才探测）
+    /// Size / quality / duration probed before download (only probed when the platform didn't provide them)
     @State private var probes: [UUID: MediaProbeResult] = [:]
     @State private var probing = Set<UUID>()
-    /// 探测过的（含失败的），不再重复探测
+    /// Already probed (including failures), not probed again
     @State private var probed = Set<UUID>()
-    /// 分轨视频各清晰度共用同一条音轨：音轨大小只探一次
+    /// Separate-track videos share the same audio track across qualities: the audio size is probed only once
     @State private var audioProbes = AudioProbeCache()
-    /// 就地弹出的登录页（登录已失效时）
+    /// Login page shown in place (when login has expired)
     @State private var loginKind: AccountKind?
-    /// 标题块滚出屏幕后，导航栏才显示标题
+    /// The navigation bar shows the title only after the title block scrolls off screen
     @State private var headerHidden = false
     private static let space = "video.scroll"
-    /// 实况照片：图片 id → 配对的视频。配上对的视频挂在图片上，不单独列为视频
+    /// Live Photos: image id → paired video. Paired videos hang off the image and aren't listed as separate videos
     private let livePairs: [UUID: VideoMedia]
     private let liveClipIDs: Set<UUID>
-    /// 结果不会变：视频、图片与清晰度分组在这里算一次，body 里多处直接用，不必每次重绘都重新筛
+    /// The result doesn't change: videos, images and quality groups are computed once here and used directly in body, without refiltering on every redraw
     private let videos: [VideoMedia]
     private let images: [VideoMedia]
-    /// 视频区的行：同一清晰度组合成一行
+    /// Rows of the video section: one row per quality group
     private let videoRows: [[VideoMedia]]
 
     init(result: VideoParseResult) {
@@ -68,10 +68,10 @@ struct VideoResultView: View {
         return options.first { $0.id == chosen[group] } ?? options[0]
     }
 
-    /// 「全部下载」的对象：图片（连同实况视频）+ 每行选中的视频
+    /// What "Download All" covers: images (with Live videos) + the selected video of each row
     private var downloadAll: [VideoMedia] { videoRows.map(selection) + withLive(images) }
 
-    /// 图片后面紧跟它的实况视频（下载时一起入队，下载页据此配成实况照片）
+    /// Each image is followed by its Live video (queued together; the Downloads page pairs them into a Live Photo)
     private func withLive(_ medias: [VideoMedia]) -> [VideoMedia] {
         medias.flatMap { media in [media] + (livePairs[media.id].map { [$0] } ?? []) }
     }
@@ -113,20 +113,20 @@ struct VideoResultView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if !result.url.isEmpty {
-                        Button { Clipboard.copy(result.url); app.show("已复制作品链接") } label: {
-                            Label { Text("复制作品链接") } icon: { Image(icon: .link) }
+                        Button { Clipboard.copy(result.url); app.show("Post link copied") } label: {
+                            Label { Text("Copy Post Link") } icon: { Image(icon: .link) }
                         }
                     }
                     if !result.text.isEmpty {
-                        Button { Clipboard.copy(result.text); app.show("已复制文案") } label: {
-                            Label { Text("复制文案") } icon: { Image(icon: .text) }
+                        Button { Clipboard.copy(result.text); app.show("Caption copied") } label: {
+                            Label { Text("Copy Caption") } icon: { Image(icon: .text) }
                         }
                     }
                     if let url = URL(string: result.url), !result.url.isEmpty {
-                        Link(destination: url) { Label { Text("在浏览器中打开") } icon: { Image(icon: .share) } }
+                        Link(destination: url) { Label { Text("Open in Browser") } icon: { Image(icon: .share) } }
                     }
                 } label: { Image(icon: .more).foregroundStyle(Color.ink) }
-                .accessibilityLabel("更多")
+                .accessibilityLabel("More")
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -146,20 +146,20 @@ struct VideoResultView: View {
         .task(id: result.medias.map(\.id)) { await probeAll() }
     }
 
-    /// 该平台的登录已失效：解析结果可能不完整（清晰度受限、拿不到需登录的内容），旁边就是重新登录入口
+    /// This platform's login expired: the result may be incomplete (limited quality, missing login-only content); a sign-in-again button sits next to it
     private func expiredCard(_ kind: AccountKind) -> some View {
         AdaptiveStack(spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
                 IconView(.user, size: 18).foregroundStyle(Color.clayInk)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(kind.displayName)登录已失效").font(.footnote.weight(.semibold))
-                    Text("重新登录可获取更高清晰度").font(.caption)
+                    Text("\(kind.displayName) login expired").font(.footnote.weight(.semibold))
+                    Text("Sign in again for higher quality").font(.caption)
                 }
                 .foregroundStyle(Color.clayInk)
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            Button("重新登录") { loginKind = kind }
+            Button("Sign In Again") { loginKind = kind }
                 .buttonStyle(PillButtonStyle(kind: .dark, height: 30))
                 .font(.footnote)
         }
@@ -167,11 +167,11 @@ struct VideoResultView: View {
         .background(Color.claySoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
-    // MARK: 头部
+    // MARK: Header
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // 平台与日期合成一段文字：大字号下整段自然换行，不会拆成几块错位
+            // Platform and date combined into one text: wraps naturally at large sizes instead of splitting into misaligned pieces
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 PlatformGlyph(mark: .video(result.platform), size: 15)
                 Text(result.timestamp > 0
@@ -212,7 +212,7 @@ struct VideoResultView: View {
                         .lineLimit(textExpanded ? nil : 4)
                         .textSelection(.enabled)
                     if result.text.count > 90 {
-                        Button(textExpanded ? "收起" : "展开") { withAnimation(.snappy) { textExpanded.toggle() } }
+                        Button(textExpanded ? "Less" : "More") { withAnimation(.snappy) { textExpanded.toggle() } }
                             .font(.footnote.weight(.medium))
                             .buttonStyle(TextLinkButtonStyle())
                     }
@@ -237,7 +237,7 @@ struct VideoResultView: View {
                 .overlay(alignment: .bottomLeading) {
                     HStack(spacing: 6) {
                         Image(icon: .play).resizable().scaledToFit().frame(width: 13, height: 13)
-                        Text("播放").font(.footnote.weight(.semibold))
+                        Text("Play").font(.footnote.weight(.semibold))
                     }
                     .foregroundStyle(Color.ink)
                     .padding(.horizontal, 14)
@@ -247,35 +247,35 @@ struct VideoResultView: View {
                 }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("播放视频")
+        .accessibilityLabel("Play Video")
         .contextMenu {
-            Button { saveCover() } label: { Label { Text("下载封面") } icon: { Image(icon: .download) } }
-            Button { Clipboard.copy(result.cover); app.show("已复制封面地址") } label: {
-                Label { Text("复制封面地址") } icon: { Image(icon: .link) }
+            Button { saveCover() } label: { Label { Text("Download Cover") } icon: { Image(icon: .download) } }
+            Button { Clipboard.copy(result.cover); app.show("Cover URL copied") } label: {
+                Label { Text("Copy Cover URL") } icon: { Image(icon: .link) }
             }
         }
     }
 
-    /// 封面作为一条下载加入列表（完成后可在下载页存到相册）
+    /// Add the cover as a download (it can be saved to Photos from the Downloads page when done)
     private func saveCover() {
         let ext = URL(string: result.cover).map { $0.pathExtension.lowercased() } ?? ""
         let name = FileNames.base(result.title, fallback: result.platform.displayName) + "_cover."
             + (["jpg", "jpeg", "png", "webp", "heic", "avif", "gif"].contains(ext) ? ext : "jpg")
         if let item = app.downloads.items.last(where: { $0.request.url == result.cover }), item.status != .failed {
-            app.show("封面已在下载列表中")
+            app.show("The cover is already in the download list")
             return
         }
         app.downloads.enqueue(DownloadRequest(url: result.cover, headers: videos.first?.headers ?? [:], fileName: name,
                                               kind: .file, source: result.platform.displayName))
-        app.show("封面已加入下载")
+        app.show("Cover added to downloads")
     }
 
-    // MARK: 视频
+    // MARK: Videos
 
     private var videoSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             let rows = videoRows
-            SectionLabel(title: (videos.allSatisfy { $0.kind == .audio } ? "音频" : "视频") + (rows.count > 1 ? " \(rows.count) 个" : ""))
+            SectionLabel(title: (videos.allSatisfy { $0.kind == .audio } ? "Audio" : "Videos") + (rows.count > 1 ? " · \(rows.count)" : ""))
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element[0].id) { index, options in
                     let media = selection(options)
@@ -289,11 +289,11 @@ struct VideoResultView: View {
                                 if let size = sizeText(media) {
                                     Text(size)
                                 } else if probing.contains(media.id) {
-                                    Text("正在获取大小…")
+                                    Text("Getting size…")
                                 }
                                 if let duration = probes[media.id]?.duration { Text(Self.clock(duration)) }
                                 if media.isHLS { Text("m3u8") }
-                                if !media.audioURL.isEmpty { Text("音视频分轨") }
+                                if !media.audioURL.isEmpty { Text("Separate audio/video") }
                             }
                             .font(.figuresSmall)
                             .foregroundStyle(Color.ink3)
@@ -301,7 +301,7 @@ struct VideoResultView: View {
                         Spacer(minLength: 0)
                         Button { play(media) } label: { IconView(.play, size: 15) }
                             .buttonStyle(CircleIconButtonStyle(size: 32))
-                            .accessibilityLabel("在线播放")
+                            .accessibilityLabel("Play Online")
                         DownloadStateControl(item: state(of: media)) { download([media]) }
                     }
                     .padding(.horizontal, 14)
@@ -313,7 +313,7 @@ struct VideoResultView: View {
             }
             .card()
             if videos.contains(where: { !$0.audioURL.isEmpty }) {
-                Text("分轨视频在线播放无声，下载后会自动合并音轨")
+                Text("Separate-track videos play without sound online; the audio is merged automatically after download")
                     .font(.caption)
                     .foregroundStyle(Color.ink3)
                     .padding(.horizontal, 4)
@@ -323,15 +323,15 @@ struct VideoResultView: View {
 
     @ViewBuilder
     private func videoMenu(_ media: VideoMedia) -> some View {
-        Button { Clipboard.copy(media.url); app.show("已复制直链（下载可能需带请求头）") } label: {
-            Label { Text("复制直链") } icon: { Image(icon: .link) }
+        Button { Clipboard.copy(media.url); app.show("Direct link copied (downloading may need request headers)") } label: {
+            Label { Text("Copy Direct Link") } icon: { Image(icon: .link) }
         }
         if let url = URL(string: media.url) {
-            ShareLink(item: url) { Label { Text("分享链接") } icon: { Image(icon: .share) } }
+            ShareLink(item: url) { Label { Text("Share Link") } icon: { Image(icon: .share) } }
         }
     }
 
-    /// 清晰度选择：组内第一个是最高画质。打开菜单时才探测其余清晰度的大小
+    /// Quality picker: the group's first is the highest quality. Sizes of the other qualities are probed only when the menu opens
     private func qualityPicker(_ options: [VideoMedia], selected: VideoMedia) -> some View {
         Menu {
             ForEach(options) { option in
@@ -349,7 +349,7 @@ struct VideoResultView: View {
             .onAppear { Task { await probe(options) } }
         } label: {
             HStack(spacing: 4) {
-                Text(qualityText(selected) ?? "选择清晰度")
+                Text(qualityText(selected) ?? "Choose Quality")
                 Image(icon: .chevronRight).resizable().scaledToFit().frame(width: 9, height: 9).rotationEffect(.degrees(90))
             }
             .font(.footnote.weight(.medium))
@@ -359,7 +359,7 @@ struct VideoResultView: View {
             .background(Color.claySoft, in: Capsule())
             .expandedHitArea(10)
         }
-        .accessibilityLabel("清晰度：\(selected.quality)")
+        .accessibilityLabel("Quality: \(selected.quality)")
     }
 
     private func optionTitle(_ media: VideoMedia) -> String {
@@ -368,7 +368,7 @@ struct VideoResultView: View {
         return parts.joined(separator: " · ")
     }
 
-    // MARK: 大小与清晰度探测
+    // MARK: Size and quality probing
 
     private func qualityText(_ media: VideoMedia) -> String? {
         if !media.quality.isEmpty { return media.quality }
@@ -379,15 +379,15 @@ struct VideoResultView: View {
     private func sizeText(_ media: VideoMedia) -> String? {
         if media.size > 0 { return ByteFormat.string(media.size) }
         guard let info = probes[media.id], let size = info.size else { return nil }
-        return (info.estimated ? "约 " : "") + ByteFormat.string(size)
+        return (info.estimated ? "~" : "") + ByteFormat.string(size)
     }
 
-    /// 平台没给大小或清晰度的才探测：一开始只探每行当前选中的那个，其余清晰度等打开清晰度菜单再探
+    /// Only probe what the platform didn't provide: at first only each row's selected item; other qualities are probed when the quality menu opens
     private func probeAll() async {
         await probe(videoRows.map(selection))
     }
 
-    /// 逐个探测（同时最多 4 个），探过的跳过；分轨视频的大小 = 画面 + 声音（同一条音轨只探一次）
+    /// Probe one by one (at most 4 at once), skipping already probed; a separate-track video's size = video + audio (the same audio track probed once)
     private func probe(_ medias: [VideoMedia]) async {
         let targets = medias.filter { ($0.size <= 0 || $0.quality.isEmpty) && !probed.contains($0.id) && !probing.contains($0.id) }
         guard !targets.isEmpty else { return }
@@ -401,7 +401,7 @@ struct VideoResultView: View {
             for await (id, info) in group {
                 probing.remove(id)
                 if let info { probes[id] = info }
-                // 被取消（离开页面）的不算探过，下次进来再探
+                // Cancelled ones (left the page) don't count as probed; probe again next time
                 if !Task.isCancelled { probed.insert(id) }
                 if let media = pending.next() { group.addTask { await Self.probe(media, audio: audio) } }
             }
@@ -418,14 +418,14 @@ struct VideoResultView: View {
         return (media.id, info)
     }
 
-    // MARK: 图集
+    // MARK: Gallery
 
     private var imageSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionLabel(title: "图片 \(images.count) 张")
+                SectionLabel(title: "Images · \(images.count)")
                 Spacer()
-                Button(selecting ? "完成" : "多选") {
+                Button(selecting ? "Done" : "Select") {
                     selecting.toggle()
                     selected = []
                 }
@@ -445,13 +445,13 @@ struct VideoResultView: View {
         let state = state(of: media)
         let live = livePairs[media.id]
         let position = (images.firstIndex { $0.id == media.id } ?? 0) + 1
-        let spoken = "图片 \(position)，共 \(images.count) 张" + (live != nil ? "，实况照片" : "")
-            + (state?.status == .completed ? "，已下载" : "")
+        let spoken = "Image \(position) of \(images.count)" + (live != nil ? ", Live Photo" : "")
+            + (state?.status == .completed ? ", downloaded" : "")
         return Button {
             if selecting {
                 if on { selected.remove(media.id) } else { selected.insert(media.id) }
             } else {
-                // 带上整组图片：预览里左右滑动看其他图
+                // Pass the whole set of images: swipe left/right in the preview to see the others
                 preview = MediaPreviewItem(url: media.url, headers: media.headers, title: media.fileName, kind: .image,
                                            gallery: images.map { .init(url: $0.url, headers: $0.headers, title: $0.fileName) })
             }
@@ -460,7 +460,7 @@ struct VideoResultView: View {
                 .aspectRatio(3 / 4, contentMode: .fit)
                 .overlay { RemoteImage(url: media.url, headers: media.headers).allowsHitTesting(false) }
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                // 裁切只管画面不管触摸：铺满的大图会越过格子盖住旁边一格，点左边那格反被右边那张接走
+                // Clipping only affects drawing, not touches: a filled large image extends past its cell and covers the neighbor, so tapping the left cell gets caught by the right image
                 .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -468,14 +468,14 @@ struct VideoResultView: View {
                 }
                 .overlay(alignment: .bottomLeading) {
                     if live != nil {
-                        Text("实况")
+                        Text("Live")
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(Color.ink)
                             .padding(.horizontal, 6)
                             .frame(height: 18)
                             .background(.ultraThinMaterial, in: Capsule())
                             .padding(8)
-                            .accessibilityLabel("实况照片")
+                            .accessibilityLabel("Live Photo")
                     }
                 }
                 .scaleEffect(on ? 0.96 : 1)
@@ -490,37 +490,37 @@ struct VideoResultView: View {
                             .frame(width: 22, height: 22)
                             .background(Color.success, in: Circle())
                             .padding(8)
-                            .accessibilityLabel("已下载")
+                            .accessibilityLabel("Downloaded")
                     }
                 }
                 .animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
         }
         .buttonStyle(.plain)
-        // 读屏：说清第几张、是否实况、是否已下载；多选时报选中状态
+        // VoiceOver: say which image, whether it's Live, whether it's downloaded; report selection state when multi-selecting
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(selecting && on ? .isSelected : [])
         .contextMenu {
-            Button { download(withLive([media])) } label: { Label { Text("下载这张") } icon: { Image(icon: .download) } }
+            Button { download(withLive([media])) } label: { Label { Text("Download This Image") } icon: { Image(icon: .download) } }
             if let live {
-                Button { play(live) } label: { Label { Text("播放实况") } icon: { Image(icon: .play) } }
+                Button { play(live) } label: { Label { Text("Play Live") } icon: { Image(icon: .play) } }
             }
-            Button { Clipboard.copy(media.url); app.show("已复制图片地址") } label: {
-                Label { Text("复制图片地址") } icon: { Image(icon: .link) }
+            Button { Clipboard.copy(media.url); app.show("Image URL copied") } label: {
+                Label { Text("Copy Image URL") } icon: { Image(icon: .link) }
             }
         }
     }
 
-    // MARK: 合集
+    // MARK: Collection
 
     private var pickedEntries: [VideoEntry] { result.entries.filter { !unpicked.contains($0.id) } }
 
     private var entriesSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                // 作者主页叫「作品」，播放列表 / 合集叫「合集」
-                SectionLabel(title: "\(result.title.hasSuffix("的作品") ? "作品" : "合集") \(result.entries.count) 个")
+                // Profiles are called "Posts", playlists / collections "Collection"
+                SectionLabel(title: "\(result.title.hasSuffix("'s posts") ? "Posts" : "Collection") · \(result.entries.count)")
                 Spacer()
-                Button(unpicked.isEmpty ? "全不选" : "全选") {
+                Button(unpicked.isEmpty ? "Deselect All" : "Select All") {
                     unpicked = unpicked.isEmpty ? Set(result.entries.map(\.id)) : []
                 }
                 .font(.footnote.weight(.medium))
@@ -557,7 +557,7 @@ struct VideoResultView: View {
                 }
             }
             .card()
-            Text("逐条按最高画质加入下载")
+            Text("Each is added to downloads at the highest quality")
                 .font(.caption)
                 .foregroundStyle(Color.ink3)
                 .padding(.horizontal, 4)
@@ -570,18 +570,18 @@ struct VideoResultView: View {
         return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 
-    // MARK: 字幕
+    // MARK: Subtitles
 
     private var subtitleSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionLabel(title: "字幕 \(result.subtitles.count) 个")
+            SectionLabel(title: "Subtitles · \(result.subtitles.count)")
             VStack(spacing: 0) {
                 ForEach(Array(result.subtitles.enumerated()), id: \.element.id) { index, track in
                     HStack(spacing: 12) {
                         IconView(.text, size: 18).foregroundStyle(Color.ink2).frame(width: 26)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(track.name).font(.subheadline).foregroundStyle(Color.ink)
-                            Text(track.automatic ? "自动生成 · 存为 SRT" : "存为 SRT").font(.caption).foregroundStyle(Color.ink3)
+                            Text(track.automatic ? "Auto-generated · Save as SRT" : "Save as SRT").font(.caption).foregroundStyle(Color.ink3)
                         }
                         Spacer(minLength: 0)
                         if savingSubtitles.contains(track.id) {
@@ -589,7 +589,7 @@ struct VideoResultView: View {
                         } else {
                             Button { saveSubtitle(track) } label: { IconView(.download, size: 15) }
                                 .buttonStyle(CircleIconButtonStyle(size: 32))
-                                .accessibilityLabel("下载\(track.name)字幕")
+                                .accessibilityLabel("Download \(track.name) subtitles")
                         }
                     }
                     .padding(.horizontal, 14)
@@ -608,14 +608,14 @@ struct VideoResultView: View {
             do {
                 let name = try await app.saveSubtitle(track, title: result.title.isEmpty ? result.platform.displayName : result.title,
                                                       source: result.platform.displayName, page: result.url)
-                app.show("字幕已加入下载：\(name)")
+                app.show("Subtitles added to downloads: \(name)")
             } catch {
                 app.show(error.localizedDescription, error: true)
             }
         }
     }
 
-    // MARK: 底部
+    // MARK: Bottom
 
     @ViewBuilder
     private var bottomBar: some View {
@@ -626,7 +626,7 @@ struct VideoResultView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(icon: .download)
-                    Text(picked.isEmpty ? "选择要下载的条目" : "下载所选 · \(picked.count) 个").contentTransition(.numericText())
+                    Text(picked.isEmpty ? "Select entries to download" : "Download Selected · \(picked.count)").contentTransition(.numericText())
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -642,10 +642,10 @@ struct VideoResultView: View {
     private var mediaBottomBar: some View {
         let picked = images.filter { selected.contains($0.id) }
         let targets = selecting ? withLive(picked) : downloadAll
-        // 数量按作品算：实况照片的视频随图片一起下，不另计
+        // Count by post: a Live Photo's video downloads with its image and isn't counted separately
         let count = selecting ? picked.count : videoRows.count + images.count
-        let title = selecting ? (picked.isEmpty ? "选择要下载的图片" : "下载所选 · \(count) 张")
-            : (count > 1 ? "全部下载 · \(count) 项" : "下载")
+        let title = selecting ? (picked.isEmpty ? "Select images to download" : "Download Selected · \(count)")
+            : (count > 1 ? "Download All · \(count)" : "Download")
         Button {
             download(targets)
             selecting = false
@@ -662,10 +662,10 @@ struct VideoResultView: View {
         .floatingShadow()
     }
 
-    // MARK: 动作
+    // MARK: Actions
 
-    /// 合集批量下载：同样这些条目已经有批量任务（连点、或关掉进度页后再点）就打开那个，不重复建；
-    /// 停下的、有失败的在进度页里继续 / 重试
+    /// Collection batch download: if these same entries already have a batch job (double tap, or tapping again after closing the progress page), open it instead of creating another;
+    /// stopped ones or ones with failures continue / retry from the progress page
     private func startBatch(_ picked: [VideoEntry]) {
         guard batchJob == nil, !picked.isEmpty else { return }
         let urls = Set(picked.map(\.url))
@@ -687,23 +687,23 @@ struct VideoResultView: View {
     }
 
     private func download(_ medias: [VideoMedia]) {
-        // 已下载或正在下载的跳过
+        // Skip already downloaded or downloading ones
         let pending = medias.filter { m in state(of: m).map { $0.status == .failed } ?? true }
         guard !pending.isEmpty else {
-            app.show("已在下载列表中")
+            app.show("Already in the download list")
             return
         }
-        // 多张图片归到以作品标题命名的文件夹；实况照片的视频跟着图片走（同一目录才能配对），不单独计数
+        // Multiple images go into a folder named after the post title; Live Photo videos follow their images (same folder to pair) and aren't counted separately
         let units = pending.filter { !liveClipIDs.contains($0.id) }.count
         let folder = units > 1 ? FileNames.base(result.title, fallback: result.platform.displayName) : ""
         let group = units > 1 ? DownloadGroup(title: result.title.isEmpty ? result.platform.displayName : result.title) : nil
         for m in pending { app.downloads.enqueue(media: m, result: result, folder: folder, group: group) }
         let skipped = medias.filter { !liveClipIDs.contains($0.id) }.count - units
-        app.show(units > 1 ? "已加入下载 \(units) 个" + (skipped > 0 ? " · 跳过 \(skipped) 个已下载" : "") : "已加入下载")
+        app.show(units > 1 ? "Added \(units) to downloads" + (skipped > 0 ? " · skipped \(skipped) already downloaded" : "") : "Added to downloads")
     }
 }
 
-/// 同一条音轨的大小探测合并成一次（各清晰度共用一条音轨时）
+/// Size probes of the same audio track merged into one (when qualities share one audio track)
 private actor AudioProbeCache {
     private var tasks: [String: Task<Int64?, Never>] = [:]
 

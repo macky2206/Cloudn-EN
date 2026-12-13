@@ -7,39 +7,39 @@ import QuickLook
 import SwiftUI
 import UIKit
 
-/// 下载好的文件全屏预览：按类型选最合适的查看方式，顶部统一的深色操作栏（关闭 / 分享 / 更多），轻点画面隐藏或显示
+/// Full-screen preview of downloaded files: picks the best viewer by type, with a common dark action bar on top (close / share / more); tap the content to hide or show it
 struct FilePreviewView: View {
     let url: URL
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var chromeVisible = true
     @State private var player: AVPlayer?
-    /// 下滑关闭：手指往下拖的距离
+    /// Swipe down to close: how far the finger has dragged down
     @State private var dragY: CGFloat = 0
-    /// MKV 转出的 MP4（转好后改播它）
+    /// The MP4 converted from MKV (played instead once converted)
     @State private var converted: URL?
-    /// 转换进度 0...1；nil 表示没在转
+    /// Conversion progress 0...1; nil means not converting
     @State private var converting: Double?
     @State private var convertError: String?
     @State private var convertNotes: [String] = []
     @State private var convertSubtitles: [ConvertedSubtitle] = []
-    /// 读文件头判断能不能转：nil 还没判断，"" 可以转，其余为不能转的原因
+    /// Whether the file header allows conversion: nil not checked yet, "" convertible, otherwise the reason it can't be converted
     @State private var remuxIssue: String?
-    /// 正在进行的转换；关闭预览时取消
+    /// The conversion in progress; cancelled when the preview closes
     @State private var remuxTask: Task<Void, Never>?
-    /// 文件大小：打开时读一次（nil 表示还没读到），不在每次刷新界面时访问磁盘
+    /// File size: read once on open (nil means not read yet), so the disk isn't hit on every UI refresh
     @State private var fileSize: Int64?
-    /// 图片解码失败（文件损坏或格式不支持）时改显示「无法预览」卡片
+    /// When image decoding fails (corrupt file or unsupported format), show a "Can't preview" card instead
     @State private var imageFailed = false
-    /// 正在把转好的 MP4 存进下载（防止连点存出好几份）
+    /// Saving the converted MP4 into downloads (prevents double taps from saving several copies)
     @State private var savingConverted = false
 
     enum Mode { case player, image, text, document, unsupported }
 
-    /// AVFoundation 能直接播的格式；mkv / avi / flv 等交给其他应用
+    /// Formats AVFoundation can play directly; mkv / avi / flv etc. go to other apps
     static let playable: Set<String> = ["mp4", "mov", "m4v", "3gp", "mp3", "m4a", "aac", "wav", "aiff", "caf", "flac", "m3u8", "ts"]
 
-    /// 能无损转成 MP4 再播的容器
+    /// Containers that can be losslessly converted to MP4 for playback
     static let remuxable: Set<String> = ["mkv", "webm", "mka"]
 
     private var mode: Mode {
@@ -53,19 +53,19 @@ struct FilePreviewView: View {
         }
     }
 
-    /// 文档 / 文本页面是浅色的，操作栏常驻；媒体类全屏黑底，轻点隐藏
+    /// Document / text pages are light with a permanent action bar; media is full-screen on black, tap to hide
     private var immersive: Bool { mode == .player || mode == .image }
 
     var body: some View {
         ZStack(alignment: .top) {
-            // 下拉时背景逐渐透明，露出下面的页面
+            // The background fades while pulling down, revealing the page beneath
             (immersive ? Color.black.opacity(DismissDrag.backdrop(dragY)) : Color.paper).ignoresSafeArea()
             if immersive {
-                // 图片 / 视频铺满全屏，操作栏浮在画面上：轻点切换，播放中几秒后自动隐藏（不再把画面往下挤）
+                // Images / videos fill the screen with the action bar floating on top: tap to toggle, auto-hides after a few seconds during playback (no longer pushing the content down)
                 content.dismissDragEffect(dragY)
                 if chromeVisible && dragY == 0 { topBar.transition(.opacity) }
             } else {
-                // 播放器顶部有它自己的画中画 / 音量按钮，操作栏放在画面之外，不叠在一起
+                // The player has its own PiP / volume buttons at the top, so the action bar sits outside the video instead of overlapping
                 VStack(spacing: 0) {
                     topBar.opacity(dragY > 0 ? 0 : 1)
                     content.frame(maxHeight: .infinity).dismissDragEffect(dragY)
@@ -83,7 +83,7 @@ struct FilePreviewView: View {
             fileSize = await Task.detached { FileChunks.size(of: source) }.value
         }
         .onDisappear {
-            // 关闭预览就不再等转换结果（已转好的部分照样留在缓存里，下次直接用）
+            // Closing the preview stops waiting for the conversion (finished parts stay in the cache and are reused next time)
             remuxTask?.cancel()
             remuxTask = nil
         }
@@ -91,7 +91,7 @@ struct FilePreviewView: View {
 
     private var isVideo: Bool { mode == .player && FileNames.kind(of: url.lastPathComponent) != .audio }
 
-    /// 视频播放中，操作栏显示 3 秒后自动隐藏（跟系统播放控件的节奏一致）
+    /// During video playback the action bar auto-hides after 3 seconds (matching the system playback controls)
     private func autoHideChrome() async {
         guard chromeVisible, isVideo else { return }
         try? await Task.sleep(for: .seconds(3))
@@ -114,7 +114,7 @@ struct FilePreviewView: View {
         switch mode {
         case .player:
             if let player {
-                // 系统播放控件让出顶栏的高度；画面本身铺满全屏
+                // The system playback controls make room for the top bar's height; the video itself fills the screen
                 PlayerController(player: player, drag: dismissDrag, topInset: chromeVisible ? 56 : 0,
                                  onTap: { chromeVisible.toggle() })
                     .ignoresSafeArea()
@@ -133,7 +133,7 @@ struct FilePreviewView: View {
         }
     }
 
-    // MARK: 顶部操作栏
+    // MARK: Top action bar
 
     private var meta: String {
         let size = fileSize ?? 0
@@ -145,7 +145,7 @@ struct FilePreviewView: View {
         HStack(spacing: 10) {
             Button { dismiss() } label: { IconView(.close, size: 15) }
                 .buttonStyle(PreviewBarButtonStyle(dark: immersive))
-                .accessibilityLabel("关闭")
+                .accessibilityLabel("Close")
             VStack(spacing: 2) {
                 Text(url.lastPathComponent)
                     .font(.subheadline.weight(.semibold))
@@ -160,25 +160,25 @@ struct FilePreviewView: View {
             if mode == .player, FileNames.kind(of: url.lastPathComponent) == .video {
                 RotateButton()
             }
-            // 保存到相册放在顶栏上（以前在「…」里），预览完直接存
+            // Save to Photos is on the top bar (formerly in "…"), so you can save right after previewing
             if MediaTools.canSaveToPhotos(url) {
                 Button { saveToPhotos() } label: { IconView(.download, size: 16) }
                     .buttonStyle(PreviewBarButtonStyle(dark: immersive))
-                    .accessibilityLabel("保存到相册")
+                    .accessibilityLabel("Save to Photos")
             }
             ShareLink(item: url) { IconView(.share, size: 16) }
                 .buttonStyle(PreviewBarButtonStyle(dark: immersive))
-                .accessibilityLabel("分享")
+                .accessibilityLabel("Share")
             Menu {
                 if converted != nil {
-                    Button { saveConverted() } label: { Label("转换后的 MP4 加入下载", glyph: .download) }
+                    Button { saveConverted() } label: { Label("Add Converted MP4 to Downloads", glyph: .download) }
                         .disabled(savingConverted)
                 }
-                Button { DownloadsView.revealInFiles(url.deletingLastPathComponent()) } label: { Label("在「文件」中查看", glyph: .folder) }
-                Button { Clipboard.copy(url.lastPathComponent); app.show("已复制文件名") } label: { Label("复制文件名", glyph: .paste) }
+                Button { DownloadsView.revealInFiles(url.deletingLastPathComponent()) } label: { Label("Show in Files", glyph: .folder) }
+                Button { Clipboard.copy(url.lastPathComponent); app.show("File name copied") } label: { Label("Copy File Name", glyph: .paste) }
             } label: { IconView(.more, size: 16) }
                 .buttonStyle(PreviewBarButtonStyle(dark: immersive))
-                .accessibilityLabel("更多")
+                .accessibilityLabel("More")
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
@@ -199,7 +199,7 @@ struct FilePreviewView: View {
         }
     }
 
-    // MARK: 不能直接预览
+    // MARK: Can't preview directly
 
     private var canRemux: Bool {
         Self.remuxable.contains(url.pathExtension.lowercased()) && (fileSize ?? 0) >= 1024 && remuxIssue == ""
@@ -210,14 +210,14 @@ struct FilePreviewView: View {
         let size = fileSize ?? 0
         let tooSmall = (kind == .video || kind == .audio) && fileSize != nil && size < 1024
         let hint: String = switch kind {
-        case _ where tooSmall: "文件只有 \(ByteFormat.string(size))，可能没有下载完整，请重新下载"
-        case .image where imageFailed: "图片无法解码，可能已损坏或格式不受支持"
+        case _ where tooSmall: "The file is only \(ByteFormat.string(size)) and may be incomplete; download it again"
+        case .image where imageFailed: "The image can't be decoded; it may be corrupt or in an unsupported format"
         case _ where !(remuxIssue ?? "").isEmpty: remuxIssue ?? ""
-        case _ where canRemux: "正在把 \(url.pathExtension.uppercased()) 转为 MP4 封装播放，不重新编码、画质不变，通常几秒钟"
-        case .video, .audio: "系统播放器不支持此格式，可用 VLC、Infuse 等应用打开"
-        case .archive: "压缩包可在「文件」App 中轻点解压"
-        case .apk: "安装包请用「分享」发送到对应的安装工具"
-        default: "可以用其他应用打开，或在「文件」App 中查看"
+        case _ where canRemux: "Converting \(url.pathExtension.uppercased()) to an MP4 container for playback, without re-encoding or quality loss; usually takes a few seconds"
+        case .video, .audio: "The system player doesn't support this format; open it with an app like VLC or Infuse"
+        case .archive: "Tap the archive in the Files app to extract it"
+        case .apk: "Use \"Share\" to send the package to a matching installer"
+        default: "Open it with another app, or view it in the Files app"
         }
         return VStack(spacing: 18) {
             Spacer()
@@ -239,22 +239,22 @@ struct FilePreviewView: View {
                     if let converting {
                         VStack(spacing: 8) {
                             ProgressLine(value: converting)
-                            Text("正在准备播放 \(Int(converting * 100))%").font(.footnote.monospacedDigit()).foregroundStyle(Color.ink3)
+                            Text("Preparing playback \(Int(converting * 100))%").font(.footnote.monospacedDigit()).foregroundStyle(Color.ink3)
                         }
                         .padding(.vertical, 6)
                     } else {
                         Button { startRemux() } label: {
-                            Label("转换为 MP4 播放", glyph: .play).frame(maxWidth: .infinity)
+                            Label("Convert to MP4 and Play", glyph: .play).frame(maxWidth: .infinity)
                         }
                         .buttonStyle(PillButtonStyle(kind: .primary))
                     }
                 }
                 ShareLink(item: url) {
-                    Label("用其他应用打开", glyph: .share).frame(maxWidth: .infinity)
+                    Label("Open in Another App", glyph: .share).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PillButtonStyle(kind: canRemux && convertError == nil ? .secondary : .primary))
                 Button { DownloadsView.revealInFiles(url.deletingLastPathComponent()) } label: {
-                    Label("在「文件」中查看", glyph: .folder).frame(maxWidth: .infinity)
+                    Label("Show in Files", glyph: .folder).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PillButtonStyle(kind: .secondary))
             }
@@ -267,16 +267,16 @@ struct FilePreviewView: View {
         .task(id: fileSize) {
             guard remuxIssue == nil, Self.remuxable.contains(url.pathExtension.lowercased()), let size = fileSize, size >= 1024 else { return }
             let source = url
-            // 转过且源文件没改动：缓存里的 MP4 直接能播，不必再读文件头
+            // Already converted and the source is unchanged: the cached MP4 plays directly, no need to read the file header again
             remuxIssue = await Task.detached { ConvertedCache.lookup(source) != nil ? "" : (MKVRemuxer.check(source) ?? "") }.value
-            // 能转就直接转：只是把音视频原样换个容器（不重新编码、几秒钟），转好自动播放
+            // Convert right away if possible: it just rewraps the audio/video in another container (no re-encoding, a few seconds) and plays automatically when done
             if remuxIssue == "" && !Task.isCancelled { startRemux() }
         }
     }
 
-    // MARK: MKV 转 MP4
+    // MARK: MKV to MP4
 
-    /// 转出的 MP4 放在缓存目录（同一文件转过且没改动就直接复用，见 ConvertedCache）；转好后改播它
+    /// The converted MP4 goes in the cache folder (reused directly if the same file was converted and is unchanged, see ConvertedCache); played instead once converted
     private func startRemux() {
         guard converting == nil else { return }
         convertError = nil
@@ -290,15 +290,15 @@ struct FilePreviewView: View {
                 let (output, meta) = try await Task.detached(priority: .userInitiated) {
                     try ConvertedCache.convert(source, progress: progress)
                 }.value
-                // 预览已关闭：结果留在缓存里，不再切换播放器、不提示
+                // Preview closed: the result stays in the cache, no player switch, no toast
                 guard !Task.isCancelled else { return }
                 converting = nil
                 convertNotes = meta.skipped
                 convertSubtitles = meta.subtitles
                 player = nil
                 converted = output
-                var message = "已转换为 MP4"
-                if !meta.skipped.isEmpty { message += "；" + meta.skipped.joined(separator: "；") }
+                var message = "Converted to MP4"
+                if !meta.skipped.isEmpty { message += "; " + meta.skipped.joined(separator: "; ") }
                 app.show(message)
             } catch {
                 guard !Task.isCancelled else { return }
@@ -308,7 +308,7 @@ struct FilePreviewView: View {
         }
     }
 
-    /// 把转好的 MP4（和文字字幕）存进下载列表，「文件」App 里可见、可存相册
+    /// Save the converted MP4 (and text subtitles) into the download list, visible in the Files app and savable to Photos
     private func saveConverted() {
         guard let converted, !savingConverted else { return }
         savingConverted = true
@@ -319,14 +319,14 @@ struct FilePreviewView: View {
             do {
                 let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
                 try FileManager.default.copyItem(at: converted, to: copy)
-                try await app.downloads.importLocalFile(copy, name: base + ".mp4", source: "格式转换")
+                try await app.downloads.importLocalFile(copy, name: base + ".mp4", source: "Format conversion")
                 for (i, sub) in subtitles.enumerated() {
                     let tag = [sub.language, sub.name].filter { !$0.isEmpty }.first ?? "\(i + 1)"
                     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")
                     try Data(sub.srt.utf8).write(to: file)
-                    try await app.downloads.importLocalFile(file, name: "\(base).\(tag).srt", source: "格式转换")
+                    try await app.downloads.importLocalFile(file, name: "\(base).\(tag).srt", source: "Format conversion")
                 }
-                app.show(subtitles.isEmpty ? "MP4 已加入下载" : "MP4 和 \(subtitles.count) 个字幕已加入下载")
+                app.show(subtitles.isEmpty ? "MP4 added to downloads" : "MP4 and \(subtitles.count) subtitles added to downloads")
             } catch {
                 app.show(error.localizedDescription, error: true)
             }
@@ -334,7 +334,7 @@ struct FilePreviewView: View {
     }
 }
 
-/// 预览页顶栏的圆形按钮（深色画面上用半透明黑底）
+/// Round button on the preview's top bar (translucent black on dark content)
 struct PreviewBarButtonStyle: ButtonStyle {
     var dark: Bool
 
@@ -348,18 +348,18 @@ struct PreviewBarButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - 播放器
+// MARK: - Player
 
-/// 系统播放器（AVPlayerViewController）：自带进度、画中画、隔空播放、倍速
+/// System player (AVPlayerViewController): built-in progress, PiP, AirPlay, playback speed
 struct PlayerController: UIViewControllerRepresentable {
     let player: AVPlayer
     var drag: DismissDrag?
-    /// 顶部浮着的操作栏高度：系统控件往下让，画面不动
+    /// Height of the floating top action bar: the system controls move down, the video stays put
     var topInset: CGFloat = 0
-    /// 轻点画面（与系统控件的显隐同步切换操作栏）
+    /// Tap on the video (toggles the action bar in sync with the system controls)
     var onTap: (() -> Void)?
 
-    /// 本地文件或带请求头的直链
+    /// A local file or a direct link with request headers
     static func makePlayer(_ url: URL, headers: [String: String] = [:]) -> AVPlayer {
         var options: [String: Any] = [:]
         if !headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = headers }
@@ -403,19 +403,19 @@ struct PlayerController: UIViewControllerRepresentable {
     }
 }
 
-// MARK: - 图片
+// MARK: - Images
 
-/// 可缩放图片的来源：本地文件，或带请求头的网络图片
+/// Source of a zoomable image: a local file, or a network image with request headers
 enum ZoomSource: Equatable {
     case file(URL)
     case remote(String, headers: [String: String])
 }
 
-/// 图片：双指缩放、拖动、双击放大 / 还原，单击切换操作栏（本地文件与网络图片共用，图集翻页时每页一个）
+/// Image: pinch to zoom, drag, double-tap to zoom in / reset, single tap toggles the action bar (shared by local files and network images; one per page when paging a gallery)
 struct ZoomableImageFile: UIViewRepresentable {
     let source: ZoomSource
     var onTap: () -> Void = {}
-    /// 解码失败（文件损坏 / 格式不支持）
+    /// Decoding failed (corrupt file / unsupported format)
     var onFailure: () -> Void = {}
     var drag: DismissDrag?
 
@@ -436,7 +436,7 @@ struct ZoomableImageFile: UIViewRepresentable {
         return coordinator
     }
 
-    /// 按需缩小解码：长边不超过屏幕的约 3 倍像素，几十兆像素的大图也不会一次解出整张、占满内存
+    /// Downscaled decoding as needed: the long side is at most about 3× the screen's pixels, so huge images of tens of megapixels aren't decoded whole and don't fill memory
     nonisolated static func downsampled(_ url: URL, maxPixel: CGFloat) -> UIImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
         guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
@@ -478,10 +478,10 @@ struct ZoomableImageFile: UIViewRepresentable {
         single.require(toFail: double)
         scroll.addGestureRecognizer(double)
         scroll.addGestureRecognizer(single)
-        // 未放大时往下拖关闭；放大后交给滚动视图平移
+        // When not zoomed, drag down to close; when zoomed, the scroll view pans
         context.coordinator.scroll = scroll
         if drag != nil { context.coordinator.attach(to: scroll) }
-        // 在后台解码，解好再放上去；主线程不做整张图的解码
+        // Decode in the background and show when done; the main thread never decodes a whole image
         let spinner = UIActivityIndicatorView(style: .medium)
         spinner.color = .white
         spinner.translatesAutoresizingMaskIntoConstraints = false
@@ -557,9 +557,9 @@ struct ZoomableImageFile: UIViewRepresentable {
     }
 }
 
-// MARK: - 文本
+// MARK: - Text
 
-/// 本地文本：只读前 2MB，编码自动识别（UTF-8 / GB18030）。读文件、识别编码都在后台做，显示用 UITextView（大文本也不卡）
+/// Local text: reads only the first 2MB, encoding auto-detected (UTF-8 / GB18030). Reading and detection happen in the background; shown in a UITextView (no lag on large text)
 struct LocalTextView: View {
     let url: URL
     @State private var text: String?
@@ -570,7 +570,7 @@ struct LocalTextView: View {
             if let text {
                 VStack(alignment: .leading, spacing: 0) {
                     if truncated {
-                        Label("文件较大，只显示前 2MB", glyph: .warning)
+                        Label("Large file; only the first 2MB is shown", glyph: .warning)
                             .font(.footnote)
                             .foregroundStyle(Color.ink3)
                             .padding(.horizontal, 16)
@@ -595,7 +595,7 @@ struct LocalTextView: View {
     }
 }
 
-// MARK: - 文档（QuickLook，不带它自己的导航栏）
+// MARK: - Documents (QuickLook, without its own navigation bar)
 
 struct QuickLookContent: UIViewControllerRepresentable {
     let url: URL
@@ -618,9 +618,9 @@ struct QuickLookContent: UIViewControllerRepresentable {
     }
 }
 
-// MARK: - 横屏
+// MARK: - Landscape
 
-/// 视频横屏：锁定了竖屏也能切过去；关闭预览时转回竖屏
+/// Video landscape: works even with portrait lock on; returns to portrait when the preview closes
 @MainActor
 enum ScreenRotation {
     private static var scene: UIWindowScene? {
@@ -634,7 +634,7 @@ enum ScreenRotation {
     }
 }
 
-/// 预览顶栏的「横屏 / 竖屏」切换；离开预览时如果是它转的横屏，就转回来
+/// The preview top bar's landscape / portrait toggle; when leaving the preview, rotate back if it was what switched to landscape
 struct RotateButton: View {
     var dark = true
     @State private var landscape = false
@@ -648,15 +648,15 @@ struct RotateButton: View {
                 .font(.system(size: 15, weight: .medium))
         }
         .buttonStyle(PreviewBarButtonStyle(dark: dark))
-        .accessibilityLabel(landscape ? "竖屏" : "横屏")
+        .accessibilityLabel(landscape ? "Portrait" : "Landscape")
         .onAppear { landscape = ScreenRotation.isLandscape }
         .onDisappear { if landscape { ScreenRotation.set(landscape: false) } }
     }
 }
 
-// MARK: - 下滑关闭
+// MARK: - Swipe down to close
 
-/// 下滑关闭的回调：拖动距离；松手时的距离与速度
+/// Swipe-down-to-close callbacks: drag distance; distance and velocity on release
 struct DismissDrag {
     var onChange: (CGFloat) -> Void
     var onEnd: (CGFloat, CGFloat) -> Void
@@ -666,17 +666,17 @@ struct DismissDrag {
 }
 
 extension View {
-    /// 跟手下移并略微缩小
+    /// Follows the finger down while shrinking slightly
     func dismissDragEffect(_ distance: CGFloat) -> some View {
         offset(y: distance).scaleEffect(1 - min(distance, 400) / 1600)
     }
 }
 
-/// UIKit 层的下滑手势：只在明显向下拖时开始，不抢横向拖动（进度条、翻页）
+/// UIKit-level swipe-down gesture: only begins on a clear downward drag, not stealing horizontal drags (scrubbers, paging)
 class DismissPanCoordinator: NSObject, UIGestureRecognizerDelegate {
     var drag: DismissDrag?
 
-    /// 播放器画面的轻点回调（图片页的 Coordinator 另有自己的 onTap）
+    /// Tap callback for the player view (the image page's Coordinator has its own onTap)
     var tapAction: (() -> Void)?
 
     init(drag: DismissDrag?) { self.drag = drag }
@@ -687,7 +687,7 @@ class DismissPanCoordinator: NSObject, UIGestureRecognizerDelegate {
         view.addGestureRecognizer(pan)
     }
 
-    /// 轻点：和系统播放器自己的轻点手势同时识别，不抢它的控件显隐
+    /// Tap: recognized together with the system player's own tap gesture, not stealing its control show/hide
     func attachTap(to view: UIView) {
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
         tap.cancelsTouchesInView = false
@@ -701,7 +701,7 @@ class DismissPanCoordinator: NSObject, UIGestureRecognizerDelegate {
         g is UITapGestureRecognizer
     }
 
-    /// 子类可加条件（如图片放大时不响应）
+    /// Subclasses can add conditions (like not responding while an image is zoomed)
     func canBegin() -> Bool { true }
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
@@ -711,7 +711,7 @@ class DismissPanCoordinator: NSObject, UIGestureRecognizerDelegate {
         return v.y > 0 && v.y > abs(v.x) * 1.5
     }
 
-    /// 位移按窗口坐标量：被拖的视图本身在跟手移动、缩小，按它自己的坐标量会来回抖
+    /// Measure displacement in window coordinates: the dragged view itself moves and shrinks with the finger, so its own coordinates would jitter
     @objc func handle(_ pan: UIPanGestureRecognizer) {
         let y = max(0, pan.translation(in: nil).y)
         switch pan.state {
@@ -723,17 +723,17 @@ class DismissPanCoordinator: NSObject, UIGestureRecognizerDelegate {
     }
 }
 
-// MARK: - MKV 转换缓存
+// MARK: - MKV conversion cache
 
-/// 转换出的字幕（转好的结果连同字幕一起缓存，复用时也能「保存到下载」）
+/// Converted subtitles (cached along with the converted result, so reuse can also "Save to Downloads")
 struct ConvertedSubtitle: Codable, Sendable {
     var language: String
     var name: String
     var srt: String
 }
 
-/// MKV 转出的 MP4 放在 Caches/Converted：按源文件路径 + 大小 + 修改时间的哈希取名，不同文件不会互相覆盖；
-/// 同一文件转过且没改动就直接复用。旁边的 .json 记着跳过的轨道与字幕。启动时清理旧文件（见 trim）
+/// MP4s converted from MKV live in Caches/Converted, named by a hash of source path + size + modification time, so different files don't overwrite each other;
+/// the same unchanged file is reused directly. The .json beside it records skipped tracks and subtitles. Old files are cleaned at launch (see trim)
 enum ConvertedCache {
     static let maxAge: TimeInterval = 7 * 24 * 3600
     static let maxBytes: Int64 = 2 * 1024 * 1024 * 1024
@@ -747,7 +747,7 @@ enum ConvertedCache {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Converted", isDirectory: true)
     }
 
-    /// 缓存键：源文件路径（去掉会随应用更新变化的容器路径）+ 大小 + 修改时间
+    /// Cache key: source path (minus the container path that changes with app updates) + size + modification time
     static func key(for source: URL) -> String? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: source.path) else { return nil }
         let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
@@ -757,7 +757,7 @@ enum ConvertedCache {
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// 已有的转换结果（顺手更新修改时间，清理时按最近使用保留）
+    /// Existing conversion result (also touches the modification time, since cleanup keeps the most recently used)
     static func lookup(_ source: URL) -> (URL, Meta)? {
         guard let key = key(for: source) else { return nil }
         return cached(key)
@@ -774,11 +774,11 @@ enum ConvertedCache {
 
     private static func metaURL(_ key: String) -> URL { directory.appendingPathComponent(key + ".json") }
 
-    /// 有缓存直接返回；否则转到一个临时名字，成功后再改成正式名字（转到一半被打断不会留下坏文件冒充缓存）
+    /// Return the cache if present; otherwise convert to a temp name and rename to the final name on success (an interrupted conversion won't leave a broken file posing as cache)
     static func convert(_ source: URL, progress: @escaping @Sendable (Double) -> Void) throws -> (URL, Meta) {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let key = key(for: source) else { throw CloudnError("无法读取文件") }
+        guard let key = key(for: source) else { throw CloudnError("Can't read the file") }
         if let hit = cached(key) { return hit }
         let partial = directory.appendingPathComponent("\(key)-\(UUID().uuidString).partial")
         let result: MKVRemuxer.Result
@@ -790,7 +790,7 @@ enum ConvertedCache {
         }
         let video = directory.appendingPathComponent(key + ".mp4")
         if fm.fileExists(atPath: video.path) {
-            // 同一文件同时转了两次（如关掉又马上打开）：用先转好的那份
+            // The same file was converted twice at once (like closing and reopening right away): use the one that finished first
             try? fm.removeItem(at: partial)
         } else {
             try fm.moveItem(at: partial, to: video)
@@ -801,7 +801,7 @@ enum ConvertedCache {
         return (video, meta)
     }
 
-    /// 启动时清理：超过 7 天没用过的、总量超过 2GB 的（从最久没用的删起）、中断留下的半成品
+    /// Cleanup at launch: unused for more than 7 days, over 2GB in total (deleting least recently used first), and leftovers from interruptions
     static func trim(now: Date = Date()) {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
@@ -813,7 +813,7 @@ enum ConvertedCache {
             let age = now.timeIntervalSince(date)
             switch file.pathExtension {
             case "partial":
-                // 正在写的半成品修改时间一直在更新；一小时没动过的是上次被打断留下的
+                // A partial file being written keeps updating its modification time; one untouched for an hour was left by an earlier interruption
                 if age > 3600 { try? fm.removeItem(at: file) }
             case "mp4":
                 if age > maxAge {
@@ -828,10 +828,10 @@ enum ConvertedCache {
         var total: Int64 = 0
         for (index, video) in videos.sorted(by: { $0.date > $1.date }).enumerated() {
             total += video.size
-            // 最近用的那个总是留着
+            // Always keep the most recently used
             if total > maxBytes && index > 0 { try? fm.removeItem(at: video.url) }
         }
-        // 视频删掉后，旁边的说明文件也删
+        // When a video is deleted, delete its sidecar file too
         for file in files where file.pathExtension == "json" {
             let video = file.deletingPathExtension().appendingPathExtension("mp4")
             if !fm.fileExists(atPath: video.path) { try? fm.removeItem(at: file) }

@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**217 / 302 files done · 5230 / 8744 source lines (59.8%)**
+**220 / 302 files done · 5502 / 8744 source lines (62.9%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -49,7 +49,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Components/DocumentPicker.swift` | 19 | 0 | ✅ done |
 | `Cloudn/Views/Components/DownloadStateControl.swift` | 14 | 0 | ✅ done |
 | `Cloudn/Views/Components/FileIcon.swift` | 1 | 0 | ✅ done |
-| `Cloudn/Views/Components/FilePreview.swift` | 92 | 92 | ⬜ todo |
+| `Cloudn/Views/Components/FilePreview.swift` | 92 | 0 | ✅ done |
 | `Cloudn/Views/Components/LinkDrop.swift` | 5 | 0 | ✅ done |
 | `Cloudn/Views/Components/MarkdownText.swift` | 3 | 0 | ✅ done |
 | `Cloudn/Views/Components/MediaPreview.swift` | 15 | 0 | ✅ done |
@@ -75,7 +75,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Resolve/ShareBrowserView.swift` | 92 | 92 | ⬜ todo |
 | `Cloudn/Views/Resolve/SnifferView.swift` | 110 | 110 | ⬜ todo |
 | `Cloudn/Views/Resolve/TorrentView.swift` | 41 | 0 | ✅ done |
-| `Cloudn/Views/Resolve/VideoResultView.swift` | 90 | 90 | ⬜ todo |
+| `Cloudn/Views/Resolve/VideoResultView.swift` | 90 | 0 | ✅ done |
 | `Cloudn/Views/Settings/AccentPicker.swift` | 4 | 0 | ✅ done |
 | `Cloudn/Views/Settings/DownloadSettingsViews.swift` | 7 | 0 | ✅ done |
 | `Cloudn/Views/Settings/NetworkProxyView.swift` | 14 | 0 | ✅ done |
@@ -104,7 +104,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/Dropbox.swift` | 89 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/GoogleDrive.swift` | 37 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/GoogleDriveAPI.swift` | 54 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/GuangYa.swift` | 90 | 90 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/GuangYa.swift` | 90 | 2 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift` | 16 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/ILanzou.swift` | 53 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Lanzou.swift` | 92 | 92 | ⬜ todo |

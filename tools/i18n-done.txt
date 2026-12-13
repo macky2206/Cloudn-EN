@@ -37,6 +37,7 @@ Cloudn/Views/Accounts/WebLoginView.swift
 Cloudn/Views/Components/DocumentPicker.swift
 Cloudn/Views/Components/DownloadStateControl.swift
 Cloudn/Views/Components/FileIcon.swift
+Cloudn/Views/Components/FilePreview.swift
 Cloudn/Views/Components/LinkDrop.swift
 Cloudn/Views/Components/MarkdownText.swift
 Cloudn/Views/Components/MediaPreview.swift
@@ -58,6 +59,7 @@ Cloudn/Views/Resolve/Clipboard.swift
 Cloudn/Views/Resolve/SaveToDriveView.swift
 Cloudn/Views/Resolve/ShareBrowserModel.swift
 Cloudn/Views/Resolve/TorrentView.swift
+Cloudn/Views/Resolve/VideoResultView.swift
 Cloudn/Views/Settings/AccentPicker.swift
 Cloudn/Views/Settings/DownloadSettingsViews.swift
 Cloudn/Views/Settings/NetworkProxyView.swift
@@ -80,6 +82,7 @@ CloudnKit/Sources/CloudnKit/Share/DriveManager.swift
 CloudnKit/Sources/CloudnKit/Share/Dropbox.swift
 CloudnKit/Sources/CloudnKit/Share/GoogleDrive.swift
 CloudnKit/Sources/CloudnKit/Share/GoogleDriveAPI.swift
+CloudnKit/Sources/CloudnKit/Share/GuangYa.swift
 CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift
 CloudnKit/Sources/CloudnKit/Share/ILanzou.swift
 CloudnKit/Sources/CloudnKit/Share/OneDrive.swift

@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 实况图：视频部分与图片同名加 _live 后缀（离线）
+/// Live photos: the video part is named like the image plus a _live suffix (offline)
 final class LivePhotoParsingTests: XCTestCase {
     func testXiaohongshuLiveVideoURL() throws {
         let item = try XCTUnwrap(JSON(text: #"{"urlDefault":"http://sns-webpic-qc.xhscdn.com/a/b!nd_dft","livePhoto":true,"stream":{"h265":[{"masterUrl":"http://sns-video-bd.xhscdn.com/h265.mp4"}],"h264":[{"masterUrl":"http://sns-video-bd.xhscdn.com/h264.mp4"}]}}"#))
@@ -14,7 +14,7 @@ final class LivePhotoParsingTests: XCTestCase {
         let media = try XCTUnwrap(DouyinParser.liveMedia("https://aweme.snssdk.com/aweme/v1/playwm/?video_id=v1", stem: "作品_2", headers: [:]))
         XCTAssertEqual(media.fileName, "作品_2_live.mp4")
         XCTAssertEqual(media.kind, .video)
-        XCTAssertEqual(media.quality, "实况")
+        XCTAssertEqual(media.quality, "Live")
         XCTAssertFalse(media.url.contains("playwm"))
         XCTAssertNil(DouyinParser.liveMedia("", stem: "x", headers: [:]))
     }
@@ -29,18 +29,18 @@ final class LivePhotoParsingTests: XCTestCase {
     }
 }
 
-/// 抖音原画：只在比列表最高档大（或那档大小未知）时提到最前
+/// Douyin original quality: moved to the front only when larger than the list's top tier (or that tier's size is unknown)
 final class DouyinOriginalTests: XCTestCase {
     func testShouldPromote() {
         XCTAssertTrue(DouyinParser.shouldPromote(original: 120_000_000, top: 30_000_000))
         XCTAssertTrue(DouyinParser.shouldPromote(original: 30_000_000, top: -1))
-        // 超分档比原文件大（jiji262 记录的反例）：不提
+        // The upscaled tier is larger than the original (counterexample recorded by jiji262): not moved
         XCTAssertFalse(DouyinParser.shouldPromote(original: 31_700_000, top: 47_400_000))
         XCTAssertFalse(DouyinParser.shouldPromote(original: 0, top: -1))
     }
 }
 
-/// 抖音按「昵称_抖音号_发布时间」命名：只替换文件名开头的主干，后缀保留
+/// Douyin naming as "nickname_DouyinID_publish time": only the stem at the start of the file name is replaced, suffixes kept
 final class AuthorStyledNameTests: XCTestCase {
     func testRename() {
         let r = VideoParseResult(platform: .douyin, title: "下雨落叶", author: "小米粒", timestamp: 1_792_540_748,

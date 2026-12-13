@@ -1,9 +1,9 @@
 import XCTest
 @testable import CloudnKit
 
-/// BT：编码格式、磁力解析、tracker / DHT 报文，以及用内存里的模拟 peer 跑完整下载（不联网）
+/// BT: encoding, magnet parsing, tracker / DHT messages, and a full download against in-memory simulated peers (offline)
 final class TorrentTests: XCTestCase {
-    // MARK: 编码与解析
+    // MARK: Encoding and parsing
 
     func testBencodeRoundTripAndSortedKeys() throws {
         let v = BValue.dict([("zeta", .int(-3)), ("alpha", .list([BValue("x"), .int(7)])), ("mid", .bytes(Data([0, 255])))])
@@ -30,7 +30,7 @@ final class TorrentTests: XCTestCase {
         XCTAssertEqual(m?.displayName, "Big Buck Bunny")
         XCTAssertEqual(m?.trackers, ["udp://t.example:80"])
         XCTAssertEqual(MagnetLink.parse(m!.uri), m)
-        // Base32 特征码与裸 40 位特征码
+        // Base32 info hash and bare 40-char info hash
         let b32 = MagnetLink.parse("magnet:?xt=urn:btih:YEX6DQDLXISUVHOJ6UM3GNNKPQJWPKEK")
         XCTAssertEqual(b32?.hexHash, hex)
         XCTAssertEqual(MagnetLink.find(in: hex)?.hexHash, hex)
@@ -52,7 +52,7 @@ final class TorrentTests: XCTestCase {
         XCTAssertEqual(info.files.map(\.offset), [0, 50_000, 50_000])
         XCTAssertEqual(info.totalLength, 120_001)
         XCTAssertEqual(info.pieceCount, 4)
-        // 只选 b.bin：它从 50000 开始，覆盖第 1~3 块
+        // Only b.bin selected: it starts at 50000, covering pieces 1~3
         XCTAssertEqual(info.pieces(for: [2]), [false, true, true, true])
         XCTAssertThrowsError(try TorrentInfo.parse(info: t.info.rawInfo, expectedHash: [UInt8](repeating: 0, count: 20)))
     }
@@ -93,7 +93,7 @@ final class TorrentTests: XCTestCase {
         var b = Bitfield(data: Data([0b1010_0000, 0xff]), count: 10)
         XCTAssertTrue(b[0]); XCTAssertFalse(b[1]); XCTAssertTrue(b[2])
         XCTAssertTrue(b[9]); XCTAssertFalse(b[10])
-        // 超出块数的尾部位被清掉
+        // Tail bits beyond the piece count are cleared
         XCTAssertEqual(b.setCount, 4)
         b[1] = true
         XCTAssertEqual(b.data, Data([0b1110_0000, 0b1100_0000]))
@@ -138,7 +138,7 @@ final class TorrentTests: XCTestCase {
         XCTAssertTrue(DHTLookup.closer([0, 1] + [UInt8](repeating: 0, count: 18), than: [1] + [UInt8](repeating: 0, count: 19), to: target))
     }
 
-    // MARK: 端到端（内存模拟 peer）
+    // MARK: End to end (in-memory simulated peers)
 
     func testMagnetDownloadFromSimulatedSwarm() async throws {
         let t = Self.fixture()
@@ -155,7 +155,7 @@ final class TorrentTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: output.appendingPathComponent("sub/b.bin")), t.payload.suffix(70_001))
         XCTAssertEqual(progress.title, "pack")
         XCTAssertEqual(progress.received, 120_001)
-        // 元数据进了缓存
+        // Metadata went into the cache
         XCTAssertEqual(TorrentMetadataCache.load(in: dir.appendingPathComponent("cache"), infoHash: t.info.infoHash)?.name, "pack")
     }
 
@@ -186,7 +186,7 @@ final class TorrentTests: XCTestCase {
                                                progress: TransferProgress(chunks: [], total: -1), network: net, client: .shared).run()
         XCTAssertEqual(output.lastPathComponent, "one.iso")
         XCTAssertEqual(try Data(contentsOf: output), payload)
-        // 续传状态显示全部完成：再跑一次不再连接任何 peer
+        // Resume state shows everything complete: running again connects to no peers
         let offline = SimulatedSwarm(info: info, payload: payload, seeders: 0)
         _ = try await TorrentTransfer(magnet: magnet, selection: nil, workDir: work, cacheDir: cache,
                                       progress: TransferProgress(chunks: [], total: -1), network: offline, client: .shared).run()
@@ -205,18 +205,18 @@ final class TorrentTests: XCTestCase {
         let reqs = await swarm.assign(peer: 1, has: all, max: 2)
         XCTAssertEqual(reqs.count, 2)
         let index = reqs[0].index
-        XCTAssertEqual(Set(reqs.map(\.index)).count, 1, "先把同一块的所有子块派给同一个 peer")
+        XCTAssertEqual(Set(reqs.map(\.index)).count, 1, "all blocks of one piece go to the same peer first")
         let size = t.info.pieceSize(index)
         var full: Data?
         for r in reqs { full = await swarm.deliver(peer: 1, index: r.index, begin: r.begin, block: Data(count: r.length)) }
         if size > 2 * PeerWire.blockSize { XCTAssertNil(full) } else { XCTAssertNotNil(full) }
         await swarm.pieceResult(index, ok: false)
-        // 校验失败的块回到待下载，换个 peer 也能领到
+        // A piece that fails verification goes back to pending and another peer can take it
         let again = await swarm.assign(peer: 2, has: all, max: 64)
         XCTAssertTrue(again.contains { $0.index == index })
     }
 
-    // MARK: 测试数据
+    // MARK: Test data
 
     struct Fixture {
         let info: TorrentInfo
@@ -262,9 +262,9 @@ final class TorrentTests: XCTestCase {
     }
 }
 
-// MARK: - 内存模拟的 swarm
+// MARK: - In-memory simulated swarm
 
-/// 一个 UDP tracker（返回 seeders 个 peer）+ 若干做种 peer，全部在内存里
+/// A UDP tracker (returning `seeders` peers) + several seeding peers, all in memory
 final class SimulatedSwarm: TorrentNetwork, @unchecked Sendable {
     static let tracker = "udp://tracker.test:80/announce"
     let info: TorrentInfo
@@ -304,7 +304,7 @@ final class SimulatedSwarm: TorrentNetwork, @unchecked Sendable {
         return client
     }
 
-    /// 做种端：握手 → 扩展握手（提供元数据）→ 全量位图 → unchoke → 按请求发块
+    /// Seeder: handshake → extension handshake (offering metadata) → full bitfield → unchoke → send blocks on request
     private func seed(_ s: PipeStream) async {
         defer { s.close() }
         do {
@@ -342,7 +342,7 @@ final class SimulatedSwarm: TorrentNetwork, @unchecked Sendable {
     }
 }
 
-/// 一对互通的内存字节流
+/// A pair of connected in-memory byte streams
 final class PipeStream: PeerStream, @unchecked Sendable {
     private let lock = NSLock()
     private var inbox = Data()
@@ -365,7 +365,7 @@ final class PipeStream: PeerStream, @unchecked Sendable {
         return closed ? nil : other
     }
 
-    /// 取出 n 字节；不够时返回 nil，已关闭时抛错
+    /// Take n bytes; nil if not enough, throws if closed
     private func take(_ n: Int) throws -> Data? {
         lock.lock(); defer { lock.unlock() }
         if inbox.count >= n {

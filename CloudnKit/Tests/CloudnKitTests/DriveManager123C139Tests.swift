@@ -1,14 +1,14 @@
 import XCTest
 @testable import CloudnKit
 
-/// 123 云盘 / 139 网盘「我的网盘」管理：请求体构造与响应解析（纯逻辑，不联网）
+/// 123Pan / 139 Cloud "My Drive" management: request body construction and response parsing (pure logic, offline)
 final class DriveManager123C139Tests: XCTestCase {
-    /// [String: Any] 先序列化再解析，和实际发出去的 JSON 一致
+    /// [String: Any] serialized then parsed, matching the JSON actually sent
     private func roundTrip(_ body: [String: Any]) -> JSON {
         JSON(data: JSON.serialize(body))!
     }
 
-    // MARK: 123 云盘
+    // MARK: 123Pan
 
     func testPan123DownloadBody() {
         let file = ShareFile(fid: "123456", name: "a.zip", size: 99, isDirectory: false, token: "flag-0|etag1|node")
@@ -80,7 +80,7 @@ final class DriveManager123C139Tests: XCTestCase {
         XCTAssertNil(Pan123Resolver.parseQuota(JSON(nil)))
     }
 
-    // MARK: 139 网盘
+    // MARK: 139 Cloud
 
     func testC139DriveListBodyKeepsNullCursor() {
         XCTAssertEqual(C139Resolver.driveListBody(parentId: "/", cursor: .null).text,

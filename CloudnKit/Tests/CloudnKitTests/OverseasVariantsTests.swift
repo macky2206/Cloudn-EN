@@ -2,11 +2,11 @@
 import XCTest
 @testable import CloudnKit
 
-/// 海外平台的多清晰度：同一视频的各档共用 variantGroup，最高画质在前，文件名互不相同（离线小样本）
+/// Multiple qualities on overseas platforms: tiers of one video share a variantGroup, highest quality first, distinct file names (small offline samples)
 final class OverseasVariantsTests: XCTestCase {
     private func json(_ text: String) -> JSON {
         guard let j = JSON(text: text) else {
-            XCTFail("fixture 不是合法 JSON")
+            XCTFail("fixture isn't valid JSON")
             return JSON(nil)
         }
         return j
@@ -14,15 +14,15 @@ final class OverseasVariantsTests: XCTestCase {
 
     private typealias Option = OverseasVariants.Option
 
-    // MARK: 共用整理逻辑
+    // MARK: Shared cleanup logic
 
     func testHelperGroupsDedupesAndNames() {
         let options = [
             Option(url: "https://v/1080.mp4", quality: "1080P", size: 900),
             Option(url: "https://v/720.mp4", quality: "720P"),
-            Option(url: "https://v/1080.mp4", quality: "1080P"),        // 重复直链
-            Option(url: "https://v/720b.mp4", quality: "720P"),         // 重复标签
-            Option(url: "", quality: "480P"),                           // 空链接
+            Option(url: "https://v/1080.mp4", quality: "1080P"),        // duplicate direct link
+            Option(url: "https://v/720b.mp4", quality: "720P"),         // duplicate label
+            Option(url: "", quality: "480P"),                           // empty link
             Option(url: "https://v/720h.mp4", quality: "720P · H.265"),
             Option(url: "https://v/x.mp4", quality: "")
         ]
@@ -35,7 +35,7 @@ final class OverseasVariantsTests: XCTestCase {
         XCTAssertEqual(medias[1].size, -1)
         XCTAssertEqual(medias[1].headers, ["Referer": "r"])
 
-        // 只剩一档：不分组，文件名与以前一致
+        // Only one tier left: no grouping, file name same as before
         let single = OverseasVariants.medias([Option(url: "https://v/a.m3u8", quality: "HLS", isHLS: true),
                                               Option(url: "https://v/a.m3u8", quality: "HLS")], stem: "s", group: "video")
         XCTAssertEqual(single.count, 1)
@@ -43,7 +43,7 @@ final class OverseasVariantsTests: XCTestCase {
         XCTAssertEqual(single[0].variantGroup, "")
         XCTAssertTrue(single[0].isHLS)
 
-        // 最多 6 档
+        // At most 6 tiers
         let many = (1...9).map { Option(url: "https://v/\($0).mp4", quality: "\(1000 - $0)P") }
         XCTAssertEqual(OverseasVariants.medias(many, stem: "m", group: "g").count, OverseasVariants.maxOptions)
     }
@@ -62,7 +62,7 @@ final class OverseasVariantsTests: XCTestCase {
         XCTAssertEqual(OverseasVariants.fileTag("2.1 Mbps"), "2.1Mbps")
     }
 
-    // MARK: X（Twitter）
+    // MARK: X (Twitter)
 
     func testTwitterTwoVideosEachWithVersions() throws {
         let tweetJSON = json(#"""
@@ -127,7 +127,7 @@ final class OverseasVariantsTests: XCTestCase {
         """#)
         let list = try TikTokParser.medias(item)
         XCTAssertEqual(list.count, 1)
-        // 默认档与以前一致：(分辨率, 码率, 体积) 最大的那一档
+        // Default tier same as before: the one with the largest (resolution, bitrate, size)
         XCTAssertEqual(list[0].url, "https://v/1080h265")
         let link = DetectedVideoLink(platform: .tiktok, kind: "video", id: "77", url: "https://www.tiktok.com/@bob/video/77")
         let result = TikTokParser().build(link, id: "77", item: item, list: list, cookie: "tt_chain_token=x")
@@ -184,7 +184,7 @@ final class OverseasVariantsTests: XCTestCase {
         XCTAssertEqual(streams.map(\.quality), ["1080P", "HD", "480P", "SD"])
         XCTAssertEqual(streams.map(\.audioURL), ["https://f/a128.mp4", "", "https://f/a128.mp4", ""])
 
-        // 没有分轨音频：DASH 视频轨不列出，只剩渐进式 HD / SD
+        // No separate audio: DASH video tracks aren't listed, only progressive HD / SD remain
         var silentDash = FacebookParser.Video()
         silentDash.hd = ["https://f/hd.mp4"]
         silentDash.sd = ["https://f/sd.mp4"]
@@ -234,7 +234,7 @@ final class OverseasVariantsTests: XCTestCase {
         XCTAssertEqual(video?.url, "https://v1.pinimg.com/videos/720p/a.mp4")
         let options = [Option(url: video?.url ?? "", quality: video?.quality ?? "")] + (video?.alternatives ?? [])
         let medias = OverseasVariants.medias(options, stem: "pin", group: "video1")
-        // V_EXP7 与 V_720P 同为 720P，只留一个
+        // V_EXP7 and V_720P are both 720P; only one is kept
         XCTAssertEqual(medias.map(\.quality), ["720P", "540P", "360P"])
         XCTAssertEqual(medias.map(\.fileName), ["pin.mp4", "pin_540P.mp4", "pin_360P.mp4"])
         XCTAssertFalse(medias.contains { $0.isHLS })
@@ -268,7 +268,7 @@ final class OverseasVariantsTests: XCTestCase {
         XCTAssertEqual(streams.map { $0.quality }, ["1080P", "720P", "384P"])
         XCTAssertEqual(DailymotionParser.bestStream(mp4Only)?.url, streams.first?.url)
 
-        // 有 HLS 主播放列表时只给它（由 HLS 拆分清晰度）
+        // When there's an HLS master playlist, only it is given (HLS splits the qualities)
         let mixed = json(#"{"qualities":{"auto":[{"type":"application/x-mpegURL","url":"https://dm/m.m3u8"}],"720":[{"type":"video/mp4","url":"https://v/H264-1280x720/b.mp4"}]}}"#)
         XCTAssertEqual(DailymotionParser.streams(mixed).map { $0.url }, ["https://dm/m.m3u8"])
     }

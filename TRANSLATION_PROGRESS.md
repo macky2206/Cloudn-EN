@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**258 / 302 files done · 7470 / 8744 source lines (85.4%)**
+**271 / 302 files done · 7644 / 8744 source lines (87.4%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -235,12 +235,12 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Tests/CloudnKitTests/DownloadEngineTests.swift` | 6 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DownloadImportTests.swift` | 7 | 4 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DownloadResilienceTests.swift` | 38 | 38 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/DownloadSettingsTests.swift` | 14 | 14 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/DriveManager123C139Tests.swift` | 11 | 11 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/DriveManagerLanzouGuangYaTests.swift` | 12 | 12 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/DriveManagerQuarkBaiduTests.swift` | 14 | 14 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/DownloadSettingsTests.swift` | 14 | 0 | ✅ done |
+| `CloudnKit/Tests/CloudnKitTests/DriveManager123C139Tests.swift` | 11 | 7 | ✅ done |
+| `CloudnKit/Tests/CloudnKitTests/DriveManagerLanzouGuangYaTests.swift` | 12 | 6 | ✅ done |
+| `CloudnKit/Tests/CloudnKitTests/DriveManagerQuarkBaiduTests.swift` | 14 | 9 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DriveManagerXunlei115Tests.swift` | 7 | 4 | ✅ done |
-| `CloudnKit/Tests/CloudnKitTests/DrivePlatformTests.swift` | 18 | 18 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/DrivePlatformTests.swift` | 18 | 7 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DropboxTests.swift` | 25 | 25 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/FacebookXiaoheiheTests.swift` | 24 | 24 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/GitHubTests.swift` | 3 | 1 | ✅ done |
@@ -250,31 +250,31 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Tests/CloudnKitTests/LinkParserTests.swift` | 5 | 5 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/LiveDriveTests.swift` | 25 | 25 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/LiveParseTests.swift` | 19 | 19 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/LivePhotoParsingTests.swift` | 12 | 12 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/LivePhotoParsingTests.swift` | 12 | 7 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/MKVRemuxerTests.swift` | 39 | 39 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/MSESegmentsTests.swift` | 3 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/OfflineDownloadTests.swift` | 32 | 32 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/OneDriveGraphTests.swift` | 16 | 16 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/OneDriveGraphTests.swift` | 16 | 5 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/OverseasBatch2aTests.swift` | 5 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/OverseasBatch2bTests.swift` | 19 | 19 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/OverseasLoginTests.swift` | 19 | 19 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/OverseasParserTests.swift` | 12 | 12 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/OverseasVariantsTests.swift` | 13 | 13 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/OverseasParserTests.swift` | 12 | 3 | ✅ done |
+| `CloudnKit/Tests/CloudnKitTests/OverseasVariantsTests.swift` | 13 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/PageMediaScannerTests.swift` | 8 | 7 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/PasswordLoginTests.swift` | 2 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/PikPakTests.swift` | 23 | 23 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/PixivTests.swift` | 2 | 1 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/ProfileCollectionsTests.swift` | 37 | 37 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/QuarkFamilyTests.swift` | 11 | 11 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/QuarkFamilyTests.swift` | 11 | 4 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/QuarkKoulingTests.swift` | 34 | 34 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/RangePlanTests.swift` | 2 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/ResolveFlowTests.swift` | 24 | 24 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/ShareExpiryTests.swift` | 4 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/ShareOnlyDrivesTests.swift` | 9 | 5 | ✅ done |
-| `CloudnKit/Tests/CloudnKitTests/StabilityTests.swift` | 11 | 11 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/StabilityTests.swift` | 11 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/TSRemuxerTests.swift` | 34 | 34 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/TorrentTests.swift` | 17 | 17 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/UpdateCheckerTests.swift` | 13 | 13 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/TorrentTests.swift` | 17 | 1 | ✅ done |
+| `CloudnKit/Tests/CloudnKitTests/UpdateCheckerTests.swift` | 13 | 11 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/Upload115Tests.swift` | 40 | 40 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/UploadDriveTests.swift` | 22 | 22 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/UploadSupportTests.swift` | 4 | 0 | ✅ done |

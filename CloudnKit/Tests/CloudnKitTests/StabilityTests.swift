@@ -2,11 +2,11 @@
 import XCTest
 @testable import CloudnKit
 
-/// 不可信输入（网络 / 文件 / 服务端数据）里的极端值不能让进程崩溃：
-/// Double → 整数转换、整数溢出、负下标、递归过深
+/// Extreme values in untrusted input (network / file / server data) mustn't crash the process:
+/// Double → integer conversion, integer overflow, negative indices, excessive recursion
 final class StabilityTests: XCTestCase {
 
-    // MARK: Double → 整数
+    // MARK: Double → integer
 
     func testSaturatingConversions() {
         XCTAssertEqual(Int64(saturating: 1e30), .max)
@@ -33,7 +33,7 @@ final class StabilityTests: XCTestCase {
         XCTAssertEqual(json["inf"].double, 0)
         XCTAssertEqual(json["nan"].double, 0)
         XCTAssertEqual(json["f"].double, 3.9)
-        // 宽松 JS 字面量里的 Infinity
+        // Infinity in loose JS literals
         let lit = JSLiteral.parse("{d: Infinity, e: -Infinity}")!.json
         XCTAssertEqual(lit["d"].double, 0)
         XCTAssertEqual(lit["e"].double, 0)
@@ -65,7 +65,7 @@ final class StabilityTests: XCTestCase {
         XCTAssertEqual(list.segments.count, 4)
         XCTAssertEqual(list.totalDuration, 4.5)
         XCTAssertNil(list.segments[3].range)
-        // 序号溢出时回绕，不崩溃
+        // Sequence numbers wrap around on overflow without crashing
         XCTAssertEqual(list.segments[0].sequence, .max)
         XCTAssertEqual(list.segments[1].sequence, .min)
 
@@ -81,7 +81,7 @@ final class StabilityTests: XCTestCase {
         XCTAssertEqual(M3U8.ByteRange.parse("100@50", previousEnd: 0), M3U8.ByteRange(offset: 50, length: 100))
     }
 
-    // MARK: 字幕
+    // MARK: Subtitles
 
     func testSubtitleHostileTimes() throws {
         let vtt = "WEBVTT\n\n99999999999999999999:00:00.000 --> inf:00:00.000\nHi\n\n00:00:01.000 --> 00:00:02.000\nThere\n"
@@ -103,7 +103,7 @@ final class StabilityTests: XCTestCase {
         XCTAssertEqual(b[1].start, 0)
     }
 
-    // MARK: 递归深度
+    // MARK: Recursion depth
 
     func testDeeplyNestedLiteralsDoNotOverflowStack() {
         let depth = 100_000
@@ -112,13 +112,13 @@ final class StabilityTests: XCTestCase {
         XCTAssertNil(OrderedValue.parse(deep))
         let deepObject = String(repeating: "{a:", count: depth) + "1" + String(repeating: "}", count: depth)
         XCTAssertNil(JSLiteral.parse(deepObject))
-        // 正常深度照常解析
+        // Normal depth parses as usual
         let ok = String(repeating: "[", count: 50) + "1" + String(repeating: "]", count: 50)
         XCTAssertNotNil(JSLiteral.parse(ok))
         XCTAssertNotNil(OrderedValue.parse(ok))
     }
 
-    // MARK: 尺寸 / 偏移
+    // MARK: Sizes / offsets
 
     func testEstimatedSpaceDoesNotOverflow() {
         XCTAssertEqual(DownloadEngine.estimatedSpace(kind: .hls, expected: .max, total: -1, received: 0), .max)
@@ -149,7 +149,7 @@ final class StabilityTests: XCTestCase {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent("cloudn-stability-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
-        // 采样率 NaN、输出采样率 inf、每帧时长离谱、簇时间戳全 1：以前分别会在 Int(Double) / 整数相加时崩溃
+        // NaN sample rate, inf output sample rate, absurd frame duration, all-ones cluster timestamp: these used to crash in Int(Double) / integer addition
         let audio = MKVRemuxerTests.trackEntry(number: 1, type: 2, codec: "A_AAC/MPEG4/LC/SBR", extra: [
             EBMLW.uint(0x23E383, UInt64.max),
             EBMLW.el(0xE1, EBMLW.float(0xB5, .nan) + EBMLW.float(0x78B5, .infinity) + EBMLW.uint(0x9F, 2)),
@@ -169,7 +169,7 @@ final class StabilityTests: XCTestCase {
         XCTAssertEqual(mp4.samples(stbl).count, 2)
     }
 
-    // MARK: 并发
+    // MARK: Concurrency
 
     func testTaskBoxConcurrentAccess() {
         let box = TaskBox()

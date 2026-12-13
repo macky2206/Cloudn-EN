@@ -1,17 +1,17 @@
 import XCTest
 @testable import CloudnKit
 
-/// 各网盘的签名 / 加密参数与响应解析。签名期望值由 Python 独立实现计算
+/// Per-drive signing / encryption params and response parsing. Expected signatures computed by an independent Python implementation
 final class DrivePlatformTests: XCTestCase {
     func testAllPlatformsRegistered() {
         let resolvers = ShareResolvers(credentials: NoCredentials())
         for p in SharePlatform.allCases {
             XCTAssertTrue(p.isResolvable)
-            XCTAssertEqual(resolvers.resolver(for: p)?.platform, p, "\(p) 未注册解析器")
+            XCTAssertEqual(resolvers.resolver(for: p)?.platform, p, "\(p) has no registered resolver")
         }
     }
 
-    // MARK: 蓝奏云优享版
+    // MARK: Lanzou Cloud Plus
 
     func testILanzouAES() {
         XCTAssertEqual(ILanzouResolver.aesHex("123|1700000000000"),
@@ -83,7 +83,7 @@ final class DrivePlatformTests: XCTestCase {
         XCTAssertFalse(C139Resolver.isValidCookie("RMKEY=b"))
     }
 
-    // MARK: 百度
+    // MARK: Baidu
 
     func testBaiduPickURL() {
         let urls = JSON(text: #"[{"url":"https://d2-ant.baidu.com/x","encrypt":1},{"url":"http://appall01.baidupcs.com/y","encrypt":0},{"url":"https://appall02.baidupcs.com/z","encrypt":0}]"#)!.array
@@ -95,7 +95,7 @@ final class DrivePlatformTests: XCTestCase {
         XCTAssertEqual(BaiduResolver.withBDCLND("BDUSS=a", ""), "BDUSS=a")
     }
 
-    // MARK: 光鸭
+    // MARK: GuangYa
 
     func testGuangYaParse() {
         let dir = GuangYaResolver.parseFile(JSON(text: #"{"fileId":"1","fileName":"电影","resType":"2"}"#)!)
@@ -104,12 +104,12 @@ final class DrivePlatformTests: XCTestCase {
         XCTAssertFalse(file.isDirectory)
         XCTAssertEqual(file.size, 1024)
         XCTAssertThrowsError(try GuangYaResolver.check(JSON(text: #"{"code":"209","msg":"x"}"#)!, fallback: "f")) {
-            XCTAssertEqual(($0 as? CloudnError)?.message, "光鸭分享提取码错误或缺失")
+            XCTAssertEqual(($0 as? CloudnError)?.message, "Wrong or missing GuangYa share access code")
         }
         XCTAssertNoThrow(try GuangYaResolver.check(JSON(text: #"{"code":"0","data":{}}"#)!, fallback: "f"))
     }
 
-    // MARK: 迅雷
+    // MARK: Xunlei
 
     func testXunleiCaptchaSign() {
         XCTAssertEqual(XunleiResolver.captchaSign(deviceId: "0123456789abcdef0123456789abcdef", timestamp: "1700000000000"),
@@ -126,7 +126,7 @@ final class DrivePlatformTests: XCTestCase {
         XCTAssertEqual(XunleiCredential.parse(cred!.serialized), cred)
         XCTAssertEqual(XunleiCredential.jwtClaim(access, "sub").string, "42")
         XCTAssertEqual(XunleiCredential.jwtClaim(access, "exp").int64, 1_700_000_000)
-        // 嵌套包装、裸 token、登录中间态
+        // Nested wrapper, bare token, intermediate sign-in state
         XCTAssertEqual(XunleiCredential.parse(#"{"data":{"accessToken":"\#(access)"}}"#)?.accessToken, access)
         XCTAssertEqual(XunleiCredential.parse("Bearer \(access)")?.accessToken, access)
         XCTAssertNil(XunleiCredential.parse(#"{"access_token":"null"}"#))
@@ -159,7 +159,7 @@ final class DrivePlatformTests: XCTestCase {
         XCTAssertEqual(files.map(\.fid), ["9", "5"])
         XCTAssertEqual(files.map(\.isDirectory), [true, false])
         XCTAssertThrowsError(try Pan115Resolver.check(JSON(text: #"{"state":false,"errno":4100008}"#)!, fallback: "x")) {
-            XCTAssertEqual(($0 as? CloudnError)?.message, "访问码错误，请检查后重试")
+            XCTAssertEqual(($0 as? CloudnError)?.message, "Wrong access code; check it and try again")
         }
     }
 
@@ -171,12 +171,12 @@ final class DrivePlatformTests: XCTestCase {
     }
 }
 
-/// 转存请求体的构造（字段名 / 顺序与官方一致）
+/// Construction of save-to-drive request bodies (field names / order match the official client)
 final class SaveToDriveTests: XCTestCase {
     func testSaversRegistered() {
         let resolvers = ShareResolvers(credentials: NoCredentials())
         for p in [SharePlatform.quark, .uc, .baidu, .xunlei, .pan115, .pan123, .c139, .ilanzou, .guangya] {
-            XCTAssertNotNil(resolvers.saver(for: p), "\(p) 应支持转存")
+            XCTAssertNotNil(resolvers.saver(for: p), "\(p) should support saving to drive")
         }
         XCTAssertNil(resolvers.saver(for: .lanzou))
         XCTAssertEqual(resolvers.saver(for: .baidu)?.rootFolderId, "/")

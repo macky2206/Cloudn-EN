@@ -1,9 +1,9 @@
 import XCTest
 @testable import CloudnKit
 
-/// X / TikTok / Instagram / Threads 解析的纯逻辑（离线小样本）
+/// Pure logic of X / TikTok / Instagram / Threads parsing (small offline samples)
 final class OverseasParserTests: XCTestCase {
-    // MARK: X（Twitter）
+    // MARK: X (Twitter)
 
     func testTwitterID() {
         XCTAssertEqual(TwitterParser.tweetID(from: "https://x.com/jack/status/20?s=20"), "20")
@@ -32,7 +32,7 @@ final class OverseasParserTests: XCTestCase {
         XCTAssertEqual(tweet.text, "hello")
         XCTAssertEqual(tweet.timestamp, 1539202764)
         XCTAssertEqual(tweet.medias, [
-            TwitterParser.Media(kind: .image, url: "https://pbs.twimg.com/media/P1.png?name=orig", quality: "原图"),
+            TwitterParser.Media(kind: .image, url: "https://pbs.twimg.com/media/P1.png?name=orig", quality: "Original"),
             TwitterParser.Media(kind: .video, url: "https://video.twimg.com/vid/avc1/1280x720/b.mp4", quality: "720P", alternatives: [
                 OverseasVariants.Option(url: "https://video.twimg.com/vid/avc1/640x360/c.mp4", quality: "360P"),
                 OverseasVariants.Option(url: "https://video.twimg.com/vid/avc1/480x270/a.mp4", quality: "270P")
@@ -69,7 +69,7 @@ final class OverseasParserTests: XCTestCase {
     func testTwitterErrors() {
         let tomb = JSON(text: #"{"data":{"tweetResult":{"result":{"__typename":"TweetTombstone","tombstone":{}}}}}"#)!
         XCTAssertThrowsError(try TwitterParser.parseTweet(tomb)) { error in
-            XCTAssertTrue((error as? VideoParseError)?.detail.contains("需要登录") ?? false)
+            XCTAssertTrue((error as? VideoParseError)?.detail.contains("requires signing in") ?? false)
         }
         let empty = JSON(text: #"{"data":{"tweetResult":{}}}"#)!
         XCTAssertThrowsError(try TwitterParser.parseTweet(empty)) { error in
@@ -119,11 +119,11 @@ final class OverseasParserTests: XCTestCase {
         XCTAssertThrowsError(try TikTokParser.extractItem(gone)) { XCTAssertEqual(($0 as? VideoParseError)?.kind, .notFound) }
         let login = JSON(text: #"{"webapp.video-detail":{"statusCode":10216}}"#)!
         XCTAssertThrowsError(try TikTokParser.extractItem(login)) {
-            XCTAssertTrue((($0 as? VideoParseError)?.detail ?? "").contains("需要登录"))
+            XCTAssertTrue((($0 as? VideoParseError)?.detail ?? "").contains("requires signing in"))
         }
     }
 
-    /// 期望值由参考实现（Python：json.dumps(separators=(",", ":")) + base64）算出
+    /// Expected values computed by the reference implementation (Python: json.dumps(separators=(",", ":")) + base64)
     func testTikTokChallenge() throws {
         let cs = "eyJ2Ijp7ImEiOiJkR2xyZEc5ckxYTmhiSFE9IiwiYyI6IkxLcnY4c3N5V3NlZzIwVmluZ2o5SEoxSGdzZmtSS3BvazZpSVJoS0pUS0k9In0sInMiOiLDqXgiLCJuIjoxLjUsInQiOnRydWV9"
         let html = #"<div id="cs" class="\#(cs)"></div><p id="wci" class="waf_cookie"></p><p id="rci" class="rci_name"></p><p id="rs" class="rs_value"></p>"#
@@ -139,7 +139,7 @@ final class OverseasParserTests: XCTestCase {
 
     func testOrderedValueRoundTrip() {
         let v = OrderedValue.parse(#"{"b":1,"a":[true,null,"x\"y中"],"c":{}}"#)
-        // 与 Python json.dumps 默认（ensure_ascii）一致：非 ASCII 转成 \uXXXX
+        // Same as Python json.dumps default (ensure_ascii): non-ASCII becomes \uXXXX
         XCTAssertEqual(v?.text, #"{"b":1,"a":[true,null,"x\"y\u4e2d"],"c":{}}"#)
         XCTAssertEqual(v?.setting("b", .string("z")).text, #"{"b":"z","a":[true,null,"x\"y\u4e2d"],"c":{}}"#)
     }
@@ -150,7 +150,7 @@ final class OverseasParserTests: XCTestCase {
         XCTAssertEqual(InstagramParser.shortcode(from: "https://www.instagram.com/p/CuE2WNQs6vH/?igsh=abc"), "CuE2WNQs6vH")
         XCTAssertEqual(InstagramParser.shortcode(from: "https://www.instagram.com/reel/DQx7_-abcde/"), "DQx7_-abcde")
         XCTAssertEqual(InstagramParser.shortcode(from: "https://www.instagram.com/someone/reels/ABC123"), "ABC123")
-        // 期望值由参考实现 shortcode_to_media_id 算出
+        // Expected value computed by the reference implementation shortcode_to_media_id
         XCTAssertEqual(MetaShortcode.decimal("CuE2WNQs6vH", truncate: true), "3135870261135649735")
         XCTAssertEqual(MetaShortcode.decimal("DQx7_-abcde", truncate: true), "3761051044917659486")
         XCTAssertEqual(MetaShortcode.decimal("BAAAAAAAAAA" + String(repeating: "x", count: 28), truncate: true), "1152921504606846976")
@@ -189,7 +189,7 @@ final class OverseasParserTests: XCTestCase {
     func testThreadsCodeAndVariables() {
         XCTAssertEqual(ThreadsParser.postCode(from: "https://www.threads.com/@zuck/post/DQx7_-abcdeZZ?xmt=1"), "DQx7_-abcdeZZ")
         XCTAssertEqual(ThreadsParser.postCode(from: "https://www.threads.net/t/CuXFPIeLLod"), "CuXFPIeLLod")
-        // 超出 Int64 的 code 也要按大数算对（期望值由参考实现 shortcode_to_pk 算出）
+        // Codes beyond Int64 must still compute correctly as big numbers (expected values from the reference implementation shortcode_to_pk)
         XCTAssertEqual(MetaShortcode.decimal("DQx7_-abcdeZZ"), "15405265079982733256281")
         let vars = ThreadsParser.variables(pk: "123")
         XCTAssertTrue(vars.hasPrefix(#"{"postID":"123","__relay_internal__pv__BarcelonaHasPermalinkIndentationrelayprovider":false,"#))

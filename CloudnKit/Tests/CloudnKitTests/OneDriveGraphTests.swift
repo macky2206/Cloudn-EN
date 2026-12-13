@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// OneDrive「我的网盘」：OAuth（PKCE）、分享请求体与已有分享解析（不联网）
+/// OneDrive "My Drive": OAuth (PKCE), share request bodies and parsing existing shares (offline)
 final class OneDriveGraphTests: XCTestCase {
     func testPKCEChallengeMatchesRFC7636() {
         XCTAssertEqual(OAuthProvider.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
@@ -25,7 +25,7 @@ final class OneDriveGraphTests: XCTestCase {
         let forged = URL(string: "cloudn://oauth/microsoft?code=M.abc&state=other")!
         XCTAssertThrowsError(try provider.code(from: forged, request: request))
         let denied = URL(string: "cloudn://oauth/microsoft?error=access_denied&state=\(request.state)")!
-        XCTAssertThrowsError(try provider.code(from: denied, request: request)) { XCTAssertEqual($0.localizedDescription, "已取消授权") }
+        XCTAssertThrowsError(try provider.code(from: denied, request: request)) { XCTAssertEqual($0.localizedDescription, "Authorization cancelled") }
     }
 
     func testCredentialRoundTrip() throws {
@@ -63,12 +63,12 @@ final class OneDriveGraphTests: XCTestCase {
         """)!
         let shares = json["value"].array.compactMap(OneDriveResolver.parseShareInfo)
         XCTAssertEqual(shares.map(\.id), ["p1", "p2"])
-        XCTAssertEqual(shares[0].audience, "知道链接的任何人")
-        XCTAssertEqual(shares[0].role, "仅查看")
+        XCTAssertEqual(shares[0].audience, "Anyone with the link")
+        XCTAssertEqual(shares[0].role, "View only")
         XCTAssertTrue(shares[0].hasPassword)
         XCTAssertFalse(shares[0].expires.isEmpty)
-        XCTAssertEqual(shares[1].audience, "仅组织内的人")
-        XCTAssertEqual(shares[1].role, "可编辑")
+        XCTAssertEqual(shares[1].audience, "People in your organization")
+        XCTAssertEqual(shares[1].role, "Can edit")
         XCTAssertEqual(shares[1].expires, "")
     }
 
@@ -85,7 +85,7 @@ final class OneDriveGraphTests: XCTestCase {
     }
 }
 
-/// Google 云端硬盘「我的网盘」：OAuth 配置、Drive API 数据解析（不联网）
+/// Google Drive "My Drive": OAuth config, Drive API data parsing (offline)
 final class GoogleDriveAPITests: XCTestCase {
     func testGoogleAuthorizeRequest() throws {
         let provider = OAuthProvider.google
@@ -115,13 +115,13 @@ final class GoogleDriveAPITests: XCTestCase {
 
     func testParsePermissions() {
         let anyone = GoogleDriveResolver.parseShareInfo(JSON(text: #"{"id":"anyoneWithLink","type":"anyone","role":"reader"}"#)!, url: "https://drive.google.com/file/d/x/view")
-        XCTAssertEqual(anyone?.audience, "知道链接的任何人")
-        XCTAssertEqual(anyone?.role, "仅查看")
+        XCTAssertEqual(anyone?.audience, "Anyone with the link")
+        XCTAssertEqual(anyone?.role, "View only")
         let user = GoogleDriveResolver.parseShareInfo(JSON(text: #"{"id":"1","type":"user","role":"writer","emailAddress":"a@b.com"}"#)!, url: "")
         XCTAssertEqual(user?.audience, "a@b.com")
-        XCTAssertEqual(user?.role, "可编辑")
+        XCTAssertEqual(user?.role, "Can edit")
         XCTAssertNil(GoogleDriveResolver.parseShareInfo(JSON(text: #"{"id":"2","type":"user","role":"owner"}"#)!, url: ""))
-        // 继承自上级文件夹的权限要找出来源；文件本身也有一份时可以直接删
+        // Inherited permissions from a parent folder must be traced to their source; when the file has its own copy it can be deleted directly
         let inherited = JSON(text: #"{"id":"anyoneWithLink","type":"anyone","role":"reader","permissionDetails":[{"inherited":true,"inheritedFrom":"folder1"}]}"#)!
         XCTAssertEqual(GoogleDriveResolver.inheritedSource(inherited), "folder1")
         let mixed = JSON(text: #"{"id":"anyoneWithLink","type":"anyone","role":"reader","permissionDetails":[{"inherited":true,"inheritedFrom":"folder1"},{"inherited":false}]}"#)!

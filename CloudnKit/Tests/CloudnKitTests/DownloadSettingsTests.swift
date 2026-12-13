@@ -5,28 +5,28 @@ final class DownloadSettingsTests: XCTestCase {
     func testRateLimiter() {
         let limiter = RateLimiter()
         let now = Date()
-        XCTAssertEqual(limiter.reserve(1_000_000, now: now), 0)   // 不限速
+        XCTAssertEqual(limiter.reserve(1_000_000, now: now), 0)   // unlimited
         limiter.setLimit(1000)
-        // 1000 B/s：起步有 1 秒额度（1000 字节免等），之后每 500 字节多等 0.5 秒
+        // 1000 B/s: starts with 1 second of allowance (1000 bytes without waiting), then each 500 bytes waits 0.5 seconds more
         XCTAssertEqual(limiter.reserve(500, now: now), 0, accuracy: 0.01)
         XCTAssertEqual(limiter.reserve(500, now: now), 0, accuracy: 0.01)
         XCTAssertEqual(limiter.reserve(500, now: now), 0.5, accuracy: 0.01)
         XCTAssertEqual(limiter.reserve(500, now: now), 1.0, accuracy: 0.01)
-        // 空闲很久之后不攒额度：最多只抵扣 1 秒
+        // No allowance builds up after a long idle: at most 1 second is credited
         XCTAssertEqual(limiter.reserve(1000, now: now.addingTimeInterval(100)), 0, accuracy: 0.01)
         XCTAssertEqual(limiter.reserve(1000, now: now.addingTimeInterval(100)), 1, accuracy: 0.01)
     }
 
     func testConnectionsBySource() {
-        let s = DownloadSettings(connectionsPerTask: 8, connectionsBySource: ["百度网盘": 2])
-        XCTAssertEqual(s.connections(for: "百度网盘"), 2)
-        XCTAssertEqual(s.connections(for: "夸克网盘"), 8)
-        // 没单独设置时百度、115 默认封顶 2 条；用户单独设置优先
+        let s = DownloadSettings(connectionsPerTask: 8, connectionsBySource: ["Baidu Netdisk": 2])
+        XCTAssertEqual(s.connections(for: "Baidu Netdisk"), 2)
+        XCTAssertEqual(s.connections(for: "Quark Drive"), 8)
+        // Without a per-source setting, Baidu and 115 are capped at 2 by default; the user's setting takes priority
         let d = DownloadSettings(connectionsPerTask: 8)
-        XCTAssertEqual(d.connections(for: "百度网盘"), 2)
-        XCTAssertEqual(d.connections(for: "115 网盘"), 2)
-        XCTAssertEqual(DownloadSettings(connectionsPerTask: 1).connections(for: "115 网盘"), 1)
-        XCTAssertEqual(DownloadSettings(connectionsPerTask: 8, connectionsBySource: ["115 网盘": 6]).connections(for: "115 网盘"), 6)
+        XCTAssertEqual(d.connections(for: "Baidu Netdisk"), 2)
+        XCTAssertEqual(d.connections(for: "115 Drive"), 2)
+        XCTAssertEqual(DownloadSettings(connectionsPerTask: 1).connections(for: "115 Drive"), 1)
+        XCTAssertEqual(DownloadSettings(connectionsPerTask: 8, connectionsBySource: ["115 Drive": 6]).connections(for: "115 Drive"), 6)
     }
 
     func testResolverOptions() {
@@ -37,8 +37,8 @@ final class DownloadSettingsTests: XCTestCase {
     }
 
     func testLogRedactsQuery() {
-        XCTAssertEqual(Log.redact("开始下载 https://cdn.x.com/a/b.mp4?sign=SECRET&t=1 结束"), "开始下载 https://cdn.x.com/a/b.mp4?… 结束")
-        XCTAssertEqual(Log.redact("没有链接"), "没有链接")
+        XCTAssertEqual(Log.redact("start download https://cdn.x.com/a/b.mp4?sign=SECRET&t=1 end"), "start download https://cdn.x.com/a/b.mp4?… end")
+        XCTAssertEqual(Log.redact("no link"), "no link")
     }
 
     func testOldItemDecodesWithoutNewFields() throws {
@@ -54,7 +54,7 @@ final class DownloadSettingsTests: XCTestCase {
         XCTAssertFalse(NetworkProxy(kind: .socks5, host: "  ", port: 1080).isValid)
         XCTAssertFalse(NetworkProxy(kind: .http, host: "127.0.0.1", port: 0).isValid)
         XCTAssertFalse(NetworkProxy(kind: .http, host: "127.0.0.1", port: 70000).isValid)
-        // 填写不完整的代理不生效，也不触发会话重建
+        // An incomplete proxy doesn't take effect and doesn't trigger a session rebuild
         let before = NetworkProxy.generation
         NetworkProxy.current = NetworkProxy(kind: .http, host: "", port: 7890)
         XCTAssertNil(NetworkProxy.current)

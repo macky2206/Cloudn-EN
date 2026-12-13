@@ -20,14 +20,14 @@ final class QuarkFamilyTests: XCTestCase {
     }
 
     func testGuestAndLoginFlow() async throws {
-        guard let server = ProcessInfo.processInfo.environment["CLOUDN_TEST_SERVER"] else { throw XCTSkip("未设置 CLOUDN_TEST_SERVER") }
+        guard let server = ProcessInfo.processInfo.environment["CLOUDN_TEST_SERVER"] else { throw XCTSkip("CLOUDN_TEST_SERVER not set") }
         let creds = MemoryCredentials()
         let resolver = QuarkFamilyResolver(config: makeConfig(server), credentials: creds)
         let share = ShareLinkParser.parse("https://pan.quark.cn/s/abc 提取码：abcd")!
 
         do {
             _ = try await resolver.openSession(share, pwd: "zzzz")
-            XCTFail("错误提取码应失败")
+            XCTFail("a wrong access code should fail")
         } catch let e as CloudnError {
             XCTAssertEqual(e.message, "提取码错误")
         }
@@ -47,26 +47,26 @@ final class QuarkFamilyTests: XCTestCase {
         await creds.set(.quark, "__pus=p1; __puus=old")
         let login = try await resolver.downloadLink(session, file: files[1])
         XCTAssertEqual(login.url, "https://cdn/login")
-        // 服务端续期的 __puus 已回写账号，且直链请求头用的是续期后的 Cookie
+        // The __puus renewed by the server was written back to the account, and the direct link headers use the renewed cookie
         let saved = await creds.cookie(for: .quark)
         XCTAssertEqual(saved, "__pus=p1; __puus=renewed")
         XCTAssertEqual(login.headers["Cookie"], "__pus=p1; __puus=renewed")
     }
 
     func testSaveToDrive() async throws {
-        guard let server = ProcessInfo.processInfo.environment["CLOUDN_TEST_SERVER"] else { throw XCTSkip("未设置 CLOUDN_TEST_SERVER") }
+        guard let server = ProcessInfo.processInfo.environment["CLOUDN_TEST_SERVER"] else { throw XCTSkip("CLOUDN_TEST_SERVER not set") }
         let creds = MemoryCredentials()
         let resolver = QuarkFamilyResolver(config: makeConfig(server), credentials: creds)
         let share = ShareLinkParser.parse("https://pan.quark.cn/s/abc 提取码：abcd")!
         let session = try await resolver.openSession(share, pwd: nil)
         let files = try await resolver.list(session, dirId: "0")
 
-        // 未登录：明确提示先登录
+        // Not signed in: clearly ask to sign in first
         do {
             _ = try await resolver.listFolders("0")
-            XCTFail("未登录应失败")
+            XCTFail("should fail when not signed in")
         } catch let e as CloudnError {
-            XCTAssertTrue(e.message.contains("登录"))
+            XCTAssertTrue(e.message.contains("sign in"))
         }
 
         await creds.set(.quark, "__pus=p1; __puus=old")

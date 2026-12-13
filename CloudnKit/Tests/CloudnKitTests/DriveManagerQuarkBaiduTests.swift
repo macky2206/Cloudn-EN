@@ -1,9 +1,9 @@
 import XCTest
 @testable import CloudnKit
 
-/// 夸克 / UC / 百度「我的网盘」请求构造与响应解析（纯逻辑，无网络）
+/// Quark / UC / Baidu "My Drive" request construction and response parsing (pure logic, offline)
 final class DriveManagerQuarkBaiduTests: XCTestCase {
-    // MARK: 夸克 / UC
+    // MARK: Quark / UC
 
     func testQuarkListQuery() {
         let q = QuarkFamilyResolver.driveListQuery(.quark, parent: "0", page: 2)
@@ -39,7 +39,7 @@ final class DriveManagerQuarkBaiduTests: XCTestCase {
     func testShareCreateBody() {
         let quark = QuarkFamilyResolver.shareCreateBody(.quark, fids: ["a", "b"], title: "", expiredType: 1)
         XCTAssertEqual(quark["fid_list"] as? [String], ["a", "b"])
-        XCTAssertEqual(quark["title"] as? String, "分享文件")
+        XCTAssertEqual(quark["title"] as? String, "Shared files")
         XCTAssertEqual(quark["url_type"] as? Int, 1)
         XCTAssertEqual(quark["expired_type"] as? Int, 1)
         XCTAssertEqual(quark["support_error_code"] as? [String], ["41060"])
@@ -56,7 +56,7 @@ final class DriveManagerQuarkBaiduTests: XCTestCase {
         let a = ShareFile(fid: "1", name: "a.txt", size: 1, isDirectory: false)
         let b = ShareFile(fid: "2", name: "b.txt", size: 1, isDirectory: false)
         XCTAssertEqual(QuarkFamilyResolver.shareTitle([a]), "a.txt")
-        XCTAssertEqual(QuarkFamilyResolver.shareTitle([a, b]), "分享 2 个文件")
+        XCTAssertEqual(QuarkFamilyResolver.shareTitle([a, b]), "Share of 2 files")
     }
 
     func testQuarkParseQuota() {
@@ -72,7 +72,7 @@ final class DriveManagerQuarkBaiduTests: XCTestCase {
         XCTAssertEqual(QuarkFamilyConfig.quark.driveUA, QuarkFamilyConfig.quark.apiUA)
     }
 
-    // MARK: 百度
+    // MARK: Baidu
 
     func testBaiduParseDriveList() {
         let json = JSON(text: """

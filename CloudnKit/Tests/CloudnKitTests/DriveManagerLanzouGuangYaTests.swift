@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 光鸭 / 蓝奏优享 / 蓝奏云「我的网盘」管理的请求体构造与响应解析（不联网）
+/// Request body construction and response parsing for GuangYa / Lanzou Cloud Plus / Lanzou Cloud "My Drive" management (offline)
 final class DriveManagerLanzouGuangYaTests: XCTestCase {
     private func json(_ text: String) -> JSON { JSON(text: text)! }
 
@@ -18,14 +18,14 @@ final class DriveManagerLanzouGuangYaTests: XCTestCase {
             let manager = ShareResolvers(credentials: NoCredentials()).manager(for: platform)!
             do {
                 _ = try await manager.listDrive(manager.driveRootId)
-                XCTFail("\(platform) 未登录应抛错")
+                XCTFail("\(platform) should throw when not signed in")
             } catch {
                 XCTAssertEqual(error as? CloudnError, platform.loginRequired)
             }
         }
     }
 
-    // MARK: 光鸭云盘
+    // MARK: GuangYa Drive
 
     func testGuangYaShareBody() {
         let files = [ShareFile(fid: "a1", name: "x.mp4", size: 1, isDirectory: false)]
@@ -33,7 +33,7 @@ final class DriveManagerLanzouGuangYaTests: XCTestCase {
                        #"{"fileIds":["a1"],"title":"x.mp4","validateDuration":0,"shareType":0,"code":"","autoFillCode":false,"trafficLimit":"0","maxRestoreCount":0,"downloadType":1}"#)
         let two = files + [ShareFile(fid: "b2", name: "dir", size: 0, isDirectory: true)]
         let body = GuangYaResolver.shareBody(two, code: "ab12", days: 7).text
-        XCTAssertTrue(body.contains(#""fileIds":["a1","b2"],"title":"分享 2 个文件","validateDuration":7,"shareType":1,"code":"ab12""#))
+        XCTAssertTrue(body.contains(#""fileIds":["a1","b2"],"title":"Share of 2 files","validateDuration":7,"shareType":1,"code":"ab12""#))
     }
 
     func testGuangYaParseShareAndQuota() {
@@ -57,7 +57,7 @@ final class DriveManagerLanzouGuangYaTests: XCTestCase {
         XCTAssertThrowsError(try GuangYaResolver.personalLink(json("{}"), file: file))
     }
 
-    // MARK: 蓝奏云优享版
+    // MARK: Lanzou Cloud Plus
 
     func testILanzouIds() {
         XCTAssertEqual(ILanzouResolver.rawId("d:12"), "12")
@@ -88,7 +88,7 @@ final class DriveManagerLanzouGuangYaTests: XCTestCase {
         XCTAssertNil(ILanzouResolver.parseQuota(json(#"{}"#)))
     }
 
-    // MARK: 蓝奏云
+    // MARK: Lanzou Cloud
 
     func testLanzouListParsing() {
         let folders = LanzouResolver.parseFolders(json(#"{"zt":1,"text":[{"fol_id":"55","name":"资料","time":"昨天"},{"name":"bad"}]}"#), parent: "-1")
@@ -111,7 +111,7 @@ final class DriveManagerLanzouGuangYaTests: XCTestCase {
             XCTAssertEqual((error as? CloudnError)?.code, 9)
         }
         XCTAssertThrowsError(try LanzouResolver.checkDoupload(json(#"{"zt":0,"info":"名称已存在"}"#), allowEnd: false)) { error in
-            XCTAssertEqual((error as? CloudnError)?.message, "蓝奏：名称已存在")
+            XCTAssertEqual((error as? CloudnError)?.message, "Lanzou: 名称已存在")
         }
     }
 

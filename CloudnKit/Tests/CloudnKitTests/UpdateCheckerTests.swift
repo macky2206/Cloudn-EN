@@ -9,7 +9,7 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertFalse(UpdateChecker.isNewer("v1.0.0-beta", than: "1.0.0"))
         XCTAssertFalse(UpdateChecker.isNewer("0.9", than: "1.0.0"))
         XCTAssertFalse(UpdateChecker.isNewer("nightly", than: "1.0.0"))
-        // 正式版高于同号的预发布版；预发布版之间按后缀数字比较
+        // A release is newer than a prerelease of the same number; prereleases compare by suffix number
         XCTAssertTrue(UpdateChecker.isNewer("1.3.0", than: "1.3.0-beta.2"))
         XCTAssertTrue(UpdateChecker.isNewer("v1.3.0-beta.2", than: "1.3.0-beta.1"))
         XCTAssertFalse(UpdateChecker.isNewer("1.3.0-beta.1", than: "1.3.0-beta.1"))
@@ -38,7 +38,7 @@ final class UpdateCheckerTests: XCTestCase {
     }
 }
 
-/// 「网盘更新」：从发布说明里认出网盘分享、在分享里找安装包
+/// "Drive updates": recognizing drive shares in release notes and finding the install package in a share
 final class UpdatePackageTests: XCTestCase {
     func testSharesInReleaseNotes() {
         let notes = """

@@ -3,15 +3,15 @@ import CloudnKit
 import Foundation
 import Observation
 
-/// 批量解析下载：合集 / 播放列表的各条，或一次粘贴的多个链接。
-/// 逐条解析（间隔一小会儿，避免触发平台风控），每条按默认选择（最高画质）加入下载，归到同一个下载分组。
-/// 由 AppModel 持有：离开页面也会继续
+/// Batch resolve and download: items of a collection / playlist, or several links pasted at once.
+/// Resolves one by one (with a short gap to avoid triggering platform risk control), adding each to downloads with the default choice (highest quality), grouped into one download group.
+/// Owned by AppModel: continues even after leaving the page
 @MainActor
 @Observable
 final class BatchJob: Identifiable {
     enum State: Equatable {
         case waiting, parsing
-        /// 已加入下载的文件数
+        /// Number of files added to downloads
         case added(Int)
         case failed(String)
     }
@@ -28,8 +28,8 @@ final class BatchJob: Identifiable {
     private(set) var items: [Item]
     private(set) var running = false
     @ObservationIgnored private var task: Task<Void, Never>?
-    /// 每次开始 / 停止加一：停止后旧的那一轮可能还在收尾（等网络请求返回），它看到编号变了就不再改动状态，
-    /// 「停止」后马上「继续」也不会出现两轮同时跑
+    /// Incremented on every start / stop: after stopping, the old round may still be finishing (waiting on network requests); seeing the number change, it stops touching state,
+    /// so "Stop" followed immediately by "Continue" never runs two rounds at once
     @ObservationIgnored private var runToken = 0
     @ObservationIgnored private let group: DownloadGroup
 
@@ -61,7 +61,7 @@ final class BatchJob: Identifiable {
         for i in items.indices where items[i].state == .parsing { items[i].state = .waiting }
     }
 
-    /// 把失败的重新排队再跑一遍
+    /// Requeue the failed ones and run again
     func retryFailed(app: AppModel) {
         for i in items.indices {
             if case .failed = items[i].state { items[i].state = .waiting }
@@ -71,7 +71,7 @@ final class BatchJob: Identifiable {
 
     private func run(app: AppModel, token: Int) async {
         defer { if token == runToken { running = false } }
-        let folder = FileNames.base(title, fallback: "批量下载")
+        let folder = FileNames.base(title, fallback: "Batch download")
         var first = true
         for i in items.indices where items[i].state == .waiting {
             if Task.isCancelled || token != runToken { return }
@@ -80,22 +80,22 @@ final class BatchJob: Identifiable {
             if Task.isCancelled || token != runToken { return }
             items[i].state = .parsing
             let state = await parse(items[i].url, app: app, folder: folder)
-            // 已经停止（或换了新一轮）：这一条交给 cancel() 复位成等待，不再写回
+            // Already stopped (or a new round started): cancel() resets this item to waiting, so don't write back
             guard token == runToken else { return }
             items[i].state = state
         }
     }
 
     private func parse(_ url: String, app: AppModel, folder: String) async -> State {
-        guard let link = VideoLinkParser.parse(url) else { return .failed("链接无法识别") }
+        guard let link = VideoLinkParser.parse(url) else { return .failed("Unrecognized link") }
         do {
             let result = try await app.videoService.parse(link)
             if Task.isCancelled { return .waiting }
             let medias = result.defaultDownloads
             guard !medias.isEmpty else {
-                return .failed(result.entries.isEmpty ? "没有可下载的媒体" : "这也是一个合集，请单独打开")
+                return .failed(result.entries.isEmpty ? "No downloadable media" : "This is also a collection; open it separately")
             }
-            // 已在下载列表里（正在下 / 已下完）的跳过：重复粘贴、停止后继续都不会重复入队
+            // Skip ones already in the download list (downloading / finished): repeated pastes and continuing after stop never enqueue duplicates
             let existing = Self.queuedKeys(app.downloads.items)
             for media in medias where !existing.contains(Self.key(url: media.url)) && !existing.contains(Self.key(page: result.url, file: media.fileName)) {
                 app.downloads.enqueue(media: media, result: result, folder: folder, group: group)
@@ -109,7 +109,7 @@ final class BatchJob: Identifiable {
         }
     }
 
-    /// 下载列表里没失败的任务：按直链、以及「作品页 + 文件名」（直链带签名，重新解析会变）各记一个键
+    /// Non-failed tasks in the download list: one key per direct link, and one per "post page + file name" (direct links carry signatures that change on re-resolve)
     private static func queuedKeys(_ items: [DownloadItem]) -> Set<String> {
         var keys = Set<String>()
         for item in items where item.status != .failed {
@@ -123,7 +123,7 @@ final class BatchJob: Identifiable {
     private static func key(page: String, file: String) -> String { page.isEmpty ? "" : "p|\(page)|\(file)" }
 
     #if DEBUG
-    /// 截图模式：各条直接设成给定状态；running 只让界面显示为进行中，不真的解析
+    /// Screenshot mode: set each item to the given state directly; running only makes the UI show it as in progress, without actually resolving
     func setDemoStates(_ states: [State], running: Bool) {
         for (i, state) in states.enumerated() where i < items.count { items[i].state = state }
         self.running = running
@@ -132,21 +132,21 @@ final class BatchJob: Identifiable {
 }
 
 extension AppModel {
-    /// 新建并开始一个批量任务
+    /// Create and start a batch job
     @discardableResult
     func startBatch(title: String, entries: [(title: String, url: String)]) -> BatchJob {
         let job = BatchJob(title: title, entries: entries)
         batchJobs.append(job)
         job.start(app: self)
-        show("开始批量解析 \(entries.count) 个")
+        show("Started batch resolving \(entries.count) items")
         return job
     }
 
-    /// 字幕：取回、统一转成 SRT，作为一条已完成的下载加进下载列表（文件在「文件」App 里与视频同一处）
+    /// Subtitles: fetch, convert to SRT, and add to the download list as a completed download (the file sits next to the video in the Files app)
     func saveSubtitle(_ track: SubtitleTrack, title: String, source: String, page: String) async throws -> String {
         let r = try await HTTPClient.shared.send(.get(track.url, headers: track.headers.map { ($0.key, $0.value) }))
-        guard r.isSuccess else { throw CloudnError("字幕下载失败（HTTP \(r.status)）") }
-        guard let srt = SubtitleConverter.toSRT(r.body, format: track.format) else { throw CloudnError("字幕格式无法识别") }
+        guard r.isSuccess else { throw CloudnError("Subtitle download failed (HTTP \(r.status))") }
+        guard let srt = SubtitleConverter.toSRT(r.body, format: track.format) else { throw CloudnError("Unrecognized subtitle format") }
         let name = FileNames.base(title, fallback: "subtitle") + "." + (track.language.isEmpty ? "sub" : track.language) + ".srt"
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".srt")
         try srt.write(to: temp, options: .atomic)

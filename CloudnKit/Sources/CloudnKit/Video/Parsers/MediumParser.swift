@@ -1,14 +1,14 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 medium 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) medium parser.
 import Foundation
 
-/// Medium 文章：GraphQL（`medium.com/_/graphql`）按文章 ID 取正文段落，IMG 段落的 metadata.id 即原图
-/// （`miro.medium.com/v2/{id}`）。只下载文章里的图片；会员专享文章只能拿到公开部分。
+/// Medium articles: GraphQL (`medium.com/_/graphql`) fetches the body paragraphs by article ID; an IMG paragraph's metadata.id is the original image
+/// (`miro.medium.com/v2/{id}`). Only images in the article are downloaded; member-only articles yield just the public part.
 struct MediumParser: VideoParser {
     let platform = VideoPlatform.medium
 
     static let graphqlURL = "https://medium.com/_/graphql"
-    /// 在参考实现的段落字段之外多取作者与发布时间；字段不被接受时退回 `minimalQuery`
+    /// Fetches author and publish time in addition to the reference implementation's paragraph fields; falls back to `minimalQuery` if the fields aren't accepted
     static let query = """
     query P($id: ID!) {
       post(id: $id) {
@@ -43,16 +43,16 @@ struct MediumParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id.isEmpty ? (Self.postID(from: link.url) ?? "") : link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "不支持的 Medium 链接") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Unsupported Medium link") }
 
         var json = try await request(id: id, query: Self.query)
         if Self.hasErrors(json) { json = try await request(id: id, query: Self.minimalQuery) }
         let post = try Self.parsePost(json)
         guard !post.images.isEmpty else {
             if post.isLocked {
-                throw VideoParseError(.unsupported, "这是 Medium 会员专享文章，公开部分没有可下载的图片")
+                throw VideoParseError(.unsupported, "This is a Medium member-only article; the public part has no downloadable images")
             }
-            throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频")
+            throw VideoParseError(.unsupported, "This content has no downloadable images or videos")
         }
 
         let base = FileNames.base(post.title, fallback: "medium_\(id)")
@@ -61,9 +61,9 @@ struct MediumParser: VideoParser {
         for (i, url) in post.images.enumerated() {
             let name = post.images.count == 1 ? base : "\(base)_\(i + 1)"
             medias.append(VideoMedia(url: url, kind: .image, fileName: "\(name).\(DomesticHTML.imageExtension(url))",
-                                     headers: mediaHeaders, quality: "原图"))
+                                     headers: mediaHeaders, quality: "Original"))
         }
-        let notice = post.isLocked ? "这是会员专享文章，只取到了公开部分的图片" : ""
+        let notice = post.isLocked ? "This is a member-only article; only images from the public part were fetched" : ""
         return VideoParseResult(platform: platform, title: post.title, author: post.author, avatar: post.avatar,
                                 cover: post.images.first ?? "", text: post.text, timestamp: post.timestamp,
                                 url: Self.canonicalURL(link.url), medias: medias, notice: notice)
@@ -79,21 +79,21 @@ struct MediumParser: VideoParser {
         let r = try await OverseasHTTP.send(.postJSON(Self.graphqlURL, [operation], headers: headers), site: "Medium")
         switch r.status {
         case 200..<300: break
-        case 403, 429: throw VideoParseError(.blocked, "Medium 拒绝了请求（HTTP \(r.status)），请稍后重试")
-        default: throw VideoParseError(.unknown, "Medium 接口请求失败（HTTP \(r.status)）")
+        case 403, 429: throw VideoParseError(.blocked, "Medium rejected the request (HTTP \(r.status)); try again later")
+        default: throw VideoParseError(.unknown, "Medium API request failed (HTTP \(r.status))")
         }
-        guard let json = r.json else { throw VideoParseError(.unknown, "Medium 接口返回的不是合法 JSON") }
+        guard let json = r.json else { throw VideoParseError(.unknown, "The Medium API didn't return valid JSON") }
         return json
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func hasErrors(_ json: JSON) -> Bool {
         let result = json.isArray ? json[0] : json
         return !result["errors"].array.isEmpty
     }
 
-    /// 路径最后一段末尾的 8~12 位十六进制即文章 ID（`/@user/some-title-1a2b3c4d5e6f`、`/p/1a2b3c4d5e6f`）
+    /// The 8–12 hex digits at the end of the last path segment are the article ID (`/@user/some-title-1a2b3c4d5e6f`, `/p/1a2b3c4d5e6f`)
     static func postID(from url: String) -> String? {
         let path = (URL(string: url)?.path ?? url.substringBefore("?")).trimmingTrailing("/")
         let last = path.substringAfterLast("/")
@@ -104,14 +104,14 @@ struct MediumParser: VideoParser {
         url.substringBefore("?").substringBefore("#")
     }
 
-    /// GraphQL 响应（数组，取第一个）→ 文章
+    /// GraphQL response (an array; take the first) → article
     static func parsePost(_ json: JSON) throws -> Post {
         let result = json.isArray ? json[0] : json
         if let message = result["errors"][0]["message"].string.nilIfBlank {
-            throw VideoParseError(.unknown, "Medium 解析失败：\(message)")
+            throw VideoParseError(.unknown, "Medium parsing failed: \(message)")
         }
         let node = result["data"]["post"]
-        guard node.isObject else { throw VideoParseError(.notFound, "Medium 内容不存在或已删除") }
+        guard node.isObject else { throw VideoParseError(.notFound, "The Medium content doesn't exist or was deleted") }
 
         var post = Post()
         post.title = node["title"].string
@@ -134,7 +134,7 @@ struct MediumParser: VideoParser {
                 }
                 continue
             }
-            // 开头与标题重复的 H2/H3/H4 不要
+            // Skip leading H2/H3/H4 that duplicate the title
             if index == 0 && ["H2", "H3", "H4"].contains(type) && text.trimmed == post.title.trimmed { continue }
             if !text.trimmed.isEmpty { lines.append(text) }
         }

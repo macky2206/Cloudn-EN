@@ -4,10 +4,10 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// 系统文件选择器（UIDocumentPickerViewController），由 UIKit 直接弹出。
-/// - SwiftUI 的 .fileImporter 在同一条导航栈里挂了多个时只有一个生效（「我的」页已有导入备份）；
-/// - 把选择器包进 SwiftUI 的 sheet 里，选完点「打开」也可能没反应（选择器要自己收起，却不是被直接弹出的）。
-/// 所以这里从最上层的界面直接 present，选完 / 取消后由系统收起，再回调
+/// The system document picker (UIDocumentPickerViewController), presented directly by UIKit.
+/// - SwiftUI's .fileImporter only works for one of several attached in the same navigation stack (the "Me" tab already has backup import);
+/// - wrapping the picker in a SwiftUI sheet can make tapping "Open" do nothing (the picker dismisses itself, but wasn't presented directly).
+/// So it's presented directly from the topmost view controller, dismissed by the system after picking / cancelling, then calls back
 private struct DocumentPickerPresenter: UIViewControllerRepresentable {
     @Binding var isPresented: Bool
     let types: [UTType]
@@ -23,16 +23,16 @@ private struct DocumentPickerPresenter: UIViewControllerRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         guard isPresented, coordinator.picker == nil else { return }
-        // asCopy: true —— 系统先复制一份到本应用的临时目录再交回（就地打开在部分系统版本上点「打开」会没反应）；
-        // 选文件夹只能就地打开（asCopy: false，拿到安全作用域地址）
+        // asCopy: true — the system copies the file into the app's temp directory first (opening in place makes "Open" do nothing on some OS versions);
+        // folders can only be opened in place (asCopy: false, giving a security-scoped URL)
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: asCopy)
         picker.allowsMultipleSelection = multiple
         picker.delegate = coordinator
         coordinator.picker = picker
-        // 等这一轮界面更新结束再弹，避免与 SwiftUI 的转场冲突
+        // Present after this UI update cycle ends, to avoid clashing with SwiftUI transitions
         DispatchQueue.main.async {
             guard let top = Self.topController(from: host) else { return coordinator.finish(nil) }
-            Log.info("文件选择器：弹出（\(asCopy ? "复制" : "就地打开")，类型 \(types.map(\.identifier).joined(separator: ","))）")
+            Log.info("Document picker: presented (\(asCopy ? "copy" : "open in place"), types \(types.map(\.identifier).joined(separator: ",")))")
             top.present(picker, animated: true)
             picker.presentationController?.delegate = coordinator
         }
@@ -51,16 +51,16 @@ private struct DocumentPickerPresenter: UIViewControllerRepresentable {
         init(_ parent: DocumentPickerPresenter) { self.parent = parent }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            Log.info("文件选择器：选中 \(urls.count) 项 \(urls.map(\.lastPathComponent).joined(separator: "、"))")
+            Log.info("Document picker: picked \(urls.count) items \(urls.map(\.lastPathComponent).joined(separator: ", "))")
             finish(urls)
         }
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            Log.info("文件选择器：取消")
+            Log.info("Document picker: cancelled")
             finish(nil)
         }
-        /// 下滑收起
+        /// Swiped down to dismiss
         func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
-            Log.info("文件选择器：下滑收起")
+            Log.info("Document picker: swiped down to dismiss")
             finish(nil)
         }
 
@@ -74,8 +74,8 @@ private struct DocumentPickerPresenter: UIViewControllerRepresentable {
 }
 
 extension View {
-    /// 用系统文件选择器选文件 / 文件夹
-    /// asCopy 为 true 时交回的是临时副本（用完由调用方删除）；为 false 时是原文件的安全作用域地址
+    /// Pick files / folders with the system document picker
+    /// When asCopy is true, temporary copies are returned (the caller deletes them when done); when false, security-scoped URLs of the originals
     func documentPicker(isPresented: Binding<Bool>, types: [UTType], multiple: Bool = false, asCopy: Bool = true,
                         onPick: @escaping ([URL]) -> Void) -> some View {
         background(
@@ -86,8 +86,8 @@ extension View {
     }
 }
 
-/// 把文件导出（复制）到「文件」App 里用户选的位置。导出由系统完成，不需要 App 自己拿到目标文件夹的访问权限——
-/// 有的签名安装方式下系统不给「就地打开」的权限（选文件夹点「打开」没反应），这条路仍然可用
+/// Export (copy) files to a location the user picks in the Files app. The system does the export, so the app needs no access to the destination folder —
+/// with some signing methods the system denies "open in place" permission (tapping "Open" on a folder does nothing), but this route still works
 private struct ExportPickerPresenter: UIViewControllerRepresentable {
     @Binding var urls: [URL]
     let onDone: (Bool) -> Void
@@ -105,7 +105,7 @@ private struct ExportPickerPresenter: UIViewControllerRepresentable {
         let count = urls.count
         DispatchQueue.main.async {
             guard let top = DocumentPickerPresenter.topController(from: host) else { return coordinator.finish(false) }
-            Log.info("文件选择器：导出 \(count) 个文件")
+            Log.info("Document picker: exporting \(count) files")
             top.present(picker, animated: true)
             picker.presentationController?.delegate = coordinator
         }
@@ -117,7 +117,7 @@ private struct ExportPickerPresenter: UIViewControllerRepresentable {
         init(_ parent: ExportPickerPresenter) { self.parent = parent }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            Log.info("文件选择器：已导出 \(urls.count) 个文件")
+            Log.info("Document picker: exported \(urls.count) files")
             finish(true)
         }
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(false) }
@@ -133,7 +133,7 @@ private struct ExportPickerPresenter: UIViewControllerRepresentable {
 }
 
 extension View {
-    /// urls 非空时弹出系统导出界面，把这些文件复制到「文件」App 里选的位置；结束后 urls 清空
+    /// When urls is non-empty, present the system export UI to copy these files to a location picked in the Files app; urls is cleared afterwards
     func exportPicker(urls: Binding<[URL]>, onDone: @escaping (Bool) -> Void) -> some View {
         background(ExportPickerPresenter(urls: urls, onDone: onDone).frame(width: 0, height: 0).accessibilityHidden(true))
     }

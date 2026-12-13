@@ -1,5 +1,5 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 识别规则参考 YunX（AGPL-3.0）的 VideoLinkParser。
+// Detection rules based on YunX's (AGPL-3.0) VideoLinkParser.
 import Foundation
 
 public enum VideoLinkParser {
@@ -9,7 +9,7 @@ public enum VideoLinkParser {
         let rx: Rx
     }
 
-    /// 顺序即优先级：短链优先
+    /// Order is priority: short links first
     private static let rules: [Rule] = [
         Rule(platform: .douyin, kind: "short", rx: Rx(#"v\.douyin\.com/[A-Za-z0-9_\-]+"#, ignoreCase: true)),
         Rule(platform: .douyin, kind: "short", rx: Rx(#"jx\.douyin\.com/[A-Za-z0-9_\-]+"#, ignoreCase: true)),
@@ -18,7 +18,7 @@ public enum VideoLinkParser {
         Rule(platform: .douyin, kind: "video", rx: Rx(#"m\.douyin\.com/share/(?:slides|video|note)/(\d{10,})"#, ignoreCase: true)),
         Rule(platform: .douyin, kind: "video", rx: Rx(#"jingxuan\.douyin\.com/m/(?:slides|video|note)/(\d{10,})"#, ignoreCase: true)),
         Rule(platform: .douyin, kind: "video", rx: Rx(#"douyin\.com/.*[?&]modal_id=(\d{10,})"#, ignoreCase: true)),
-        // 作者主页（打开时带 vid 的是主页上点开的某个作品）
+        // Creator profile (one opened with vid is a post opened from the profile)
         Rule(platform: .douyin, kind: "video", rx: Rx(#"douyin\.com/user/[^\s?#]+\?(?:[^\s#]*?&)?vid=(\d{10,})"#, ignoreCase: true)),
         Rule(platform: .douyin, kind: "user", rx: Rx(#"(?:www\.)?douyin\.com/user/([A-Za-z0-9_\-]{20,})"#, ignoreCase: true)),
         Rule(platform: .douyin, kind: "user", rx: Rx(#"(?:iesdouyin|m\.douyin)\.com/share/user/([A-Za-z0-9_\-]{20,})"#, ignoreCase: true)),
@@ -36,7 +36,7 @@ public enum VideoLinkParser {
         Rule(platform: .wxchannels, kind: "sph", rx: Rx(#"weixin\.qq\.com/sph/([A-Za-z0-9_]+)"#, ignoreCase: true)),
         Rule(platform: .wxchannels, kind: "sph", rx: Rx(#"channels\.weixin\.qq\.com/finder-preview/pages/sph\?[^#\s]*?\bid=([A-Za-z0-9_]+)"#, ignoreCase: true)),
 
-        // 第二批国内平台：除微视外，分享短链都在各自解析器里展开
+        // Second batch of Chinese platforms: except Weishi, short share links are expanded in each parser
         Rule(platform: .ixigua, kind: "share", rx: Rx(#"v\.ixigua\.com/([A-Za-z0-9_\-]+)"#, ignoreCase: true)),
         Rule(platform: .ixigua, kind: "video", rx: Rx(#"ixigua\.com/(?:video/|douyin/share/video/)?(\d{8,})"#, ignoreCase: true)),
         Rule(platform: .haokan, kind: "video", rx: Rx(#"haokan\.(?:baidu|hao123)\.com/v\?[^\s]*?\bvid=(\d+)"#, ignoreCase: true)),
@@ -47,7 +47,7 @@ public enum VideoLinkParser {
         Rule(platform: .huoshan, kind: "share", rx: Rx(#"share\.huoshan\.com/hotsoon/s/([A-Za-z0-9_\-]+)"#, ignoreCase: true)),
         Rule(platform: .huoshan, kind: "item", rx: Rx(#"huoshan\.com/[^\s]*?[?&]item_id=(\d+)"#, ignoreCase: true)),
         Rule(platform: .lishipin, kind: "video", rx: Rx(#"pearvideo\.com/(?:video_|detail_)(\d+)"#, ignoreCase: true)),
-        // 绿洲是 weibo.cn 的子域，要排在微博规则前面
+        // Oasis is a subdomain of weibo.cn, so it must come before the Weibo rules
         Rule(platform: .lvzhou, kind: "status", rx: Rx(#"oasis\.weibo\.cn/v1/h5/share\?[^\s]*?\bsid=([A-Za-z0-9]+)"#, ignoreCase: true)),
         Rule(platform: .meipai, kind: "media", rx: Rx(#"meipai\.com/(?:media|video)/(\d+)"#, ignoreCase: true)),
         Rule(platform: .pipigaoxiao, kind: "post", rx: Rx(#"(?:pipigx|ippzone)\.com/pp/post/(\d+)"#, ignoreCase: true)),
@@ -73,7 +73,7 @@ public enum VideoLinkParser {
         Rule(platform: .bilibili, kind: "article", rx: Rx(#"bilibili\.com/read/(?:mobile/|native/)?cv(\d+)"#, ignoreCase: true)),
         Rule(platform: .bilibili, kind: "article", rx: Rx(#"bilibili\.com/read/(?:mobile|native)/?\?(?:[^\s#]*?&)?id=(\d+)"#, ignoreCase: true)),
 
-        // 先认回答再认问题：回答链接里也带 /question/
+        // Recognize answers before questions: answer links also contain /question/
         Rule(platform: .zhihu, kind: "answer", rx: Rx(#"zhihu\.com/question/\d+/answer/(\d+)"#, ignoreCase: true)),
         Rule(platform: .zhihu, kind: "answer", rx: Rx(#"zhihu\.com/answer/(\d+)"#, ignoreCase: true)),
         Rule(platform: .zhihu, kind: "question", rx: Rx(#"zhihu\.com/question/(\d+)"#, ignoreCase: true)),
@@ -84,7 +84,7 @@ public enum VideoLinkParser {
         Rule(platform: .pixiv, kind: "artwork", rx: Rx(#"pixiv\.net/(?:[a-z]{2}/)?artworks/(\d+)"#, ignoreCase: true)),
         Rule(platform: .pixiv, kind: "artwork", rx: Rx(#"pixiv\.net/member_illust\.php\?[^\s]*illust_id=(\d+)"#, ignoreCase: true)),
 
-        // 以下国内平台的分享短链在各自解析器里展开，不走统一的短链流程
+        // Short share links of the following Chinese platforms are expanded in their parsers, not the common short-link flow
         Rule(platform: .toutiao, kind: "share", rx: Rx(#"toutiao\.com/is/([A-Za-z0-9_\-]+)"#, ignoreCase: true)),
         Rule(platform: .toutiao, kind: "item", rx: Rx(#"toutiao\.com/(?:(?:article|video|w|group|item)/|a|i)(\d+)"#, ignoreCase: true)),
 
@@ -114,7 +114,7 @@ public enum VideoLinkParser {
         Rule(platform: .tiktok, kind: "video", rx: Rx(#"tiktok\.com/@[^/\s?]*/(?:video|photo)/(\d+)"#, ignoreCase: true)),
         Rule(platform: .tiktok, kind: "video", rx: Rx(#"tiktok\.com/(?:v|embed(?:/v2)?)/(\d+)"#, ignoreCase: true)),
 
-        // share 短链要排在作品规则前面，否则 share/reel/X 会被当成作品
+        // share short links must come before post rules, or share/reel/X would be taken as a post
         Rule(platform: .instagram, kind: "short", rx: Rx(#"instagram\.com/share/(?:reel/|p/)?[A-Za-z0-9_\-]+"#, ignoreCase: true)),
         Rule(platform: .instagram, kind: "post", rx: Rx(#"(?:instagram\.com|instagr\.am)/(?:[A-Za-z0-9_.]+/)?(?:p|reels?|tv)/([A-Za-z0-9_\-]+)"#, ignoreCase: true)),
 
@@ -134,12 +134,12 @@ public enum VideoLinkParser {
         Rule(platform: .twitch, kind: "clip", rx: Rx(#"twitch\.tv/(?:[^/\s?#]+/)?clip/([A-Za-z0-9_\-]+)"#, ignoreCase: true)),
         Rule(platform: .twitch, kind: "vod", rx: Rx(#"twitch\.tv/(?:videos|[^/\s?#]+/v(?:ideo)?)/(\d+)"#, ignoreCase: true)),
         Rule(platform: .twitch, kind: "vod", rx: Rx(#"player\.twitch\.tv/\?[^\s]*?\bvideo=v?(\d+)"#, ignoreCase: true)),
-        // 直播 / 频道页：解析器给出「暂不支持直播」的提示
+        // Live / channel pages: the parser gives a "live streams not supported yet" message
         Rule(platform: .twitch, kind: "channel", rx: Rx(#"(?<![A-Za-z0-9.\-])(?:www\.|m\.|go\.)?twitch\.tv/([A-Za-z0-9_]+)"#, ignoreCase: true)),
 
         Rule(platform: .soundcloud, kind: "short", rx: Rx(#"on\.soundcloud\.com/[A-Za-z0-9]+"#, ignoreCase: true)),
         Rule(platform: .soundcloud, kind: "api", rx: Rx(#"api(?:-v2)?\.soundcloud\.com/tracks/(?:soundcloud%3Atracks%3A)?(\d+)"#, ignoreCase: true)),
-        // 歌单 / 专辑：解析器列出曲目条目，按合集展示
+        // Playlists / albums: the parser lists track entries, shown as a collection
         Rule(platform: .soundcloud, kind: "set", rx: Rx(#"(?<![A-Za-z0-9.\-])(?:www\.|m\.)?soundcloud\.com/([\w\-]+/sets/[\w\-]+)"#, ignoreCase: true)),
         Rule(platform: .soundcloud, kind: "track", rx: Rx(#"(?<![A-Za-z0-9.\-])(?:www\.|m\.)?soundcloud\.com/((?!(?:stations|discover|search|you|upload|charts|pages|terms-of-use|messages|notifications|settings|people|tags|popular)/)[\w\-]+/(?!(?:tracks|albums|sets|reposts|likes|spotlight|comments|popular-tracks|followers|following)(?:[/?#]|$))[\w\-]+(?:/s-[A-Za-z0-9]+)?)"#, ignoreCase: true)),
 
@@ -150,7 +150,7 @@ public enum VideoLinkParser {
         Rule(platform: .bangumi, kind: "group", rx: Rx(#"(?:bgm\.tv|bangumi\.tv|chii\.in)/(?:group/topic|rakuen/topic/group)/(\d+)"#, ignoreCase: true)),
         Rule(platform: .bangumi, kind: "blog", rx: Rx(#"(?:bgm\.tv|bangumi\.tv|chii\.in)/blog/(\d+)"#, ignoreCase: true)),
 
-        // 以下海外平台的分享短链在各自解析器里逐跳展开（中间会经过规则认不出的地址）
+        // Short share links of the following international platforms are expanded hop by hop in their parsers (passing through addresses the rules don't recognize)
         Rule(platform: .reddit, kind: "share", rx: Rx(#"reddit\.com/r/[^/\s]+/s/[A-Za-z0-9]+"#, ignoreCase: true)),
         Rule(platform: .reddit, kind: "share", rx: Rx(#"(?<![A-Za-z0-9.\-])v\.redd\.it/[A-Za-z0-9]+"#, ignoreCase: true)),
         Rule(platform: .reddit, kind: "post", rx: Rx(#"reddit(?:media)?\.com/(?:(?:r|u|user)/[^/\s?#]+/)?comments/([A-Za-z0-9]+)"#, ignoreCase: true)),
@@ -173,13 +173,13 @@ public enum VideoLinkParser {
         Rule(platform: .snapchat, kind: "share", rx: Rx(#"snapchat\.com/t/[A-Za-z0-9]+"#, ignoreCase: true)),
         Rule(platform: .snapchat, kind: "spotlight", rx: Rx(#"snapchat\.com/(?:@[\w.\-]+/)?spotlight/([\w\-]+)"#, ignoreCase: true)),
 
-        // 播放列表排在视频规则前；watch?v=…&list=… 仍按单个视频解析
+        // Playlists come before video rules; watch?v=…&list=… is still parsed as a single video
         Rule(platform: .youtube, kind: "playlist", rx: Rx(#"(?<![A-Za-z0-9\-])(?:(?:www|m|music)\.)?youtube\.com/playlist/?\?(?:[^\s#]*?&)?list=([0-9A-Za-z_\-]+)"#, ignoreCase: true)),
         Rule(platform: .youtube, kind: "video", rx: Rx(#"(?<![A-Za-z0-9\-])youtu\.be/([0-9A-Za-z_\-]{11})(?![0-9A-Za-z_\-])"#, ignoreCase: true)),
         Rule(platform: .youtube, kind: "video", rx: Rx(#"(?<![A-Za-z0-9\-])(?:(?:www|m|music)\.)?youtube(?:-nocookie)?\.com/(?:shorts|live|embed|v|e)/([0-9A-Za-z_\-]{11})(?![0-9A-Za-z_\-])"#, ignoreCase: true)),
         Rule(platform: .youtube, kind: "video", rx: Rx(#"(?<![A-Za-z0-9\-])(?:(?:www|m|music)\.)?youtube\.com/watch/?\?(?:[^\s#]*?&)?v=([0-9A-Za-z_\-]{11})(?![0-9A-Za-z_\-])"#, ignoreCase: true)),
 
-        // 与 FacebookParser.linkRules 保持一致（解析器展开分享链接后用它重新识别）
+        // Keep in sync with FacebookParser.linkRules (the parser re-recognizes with it after expanding share links)
         Rule(platform: .facebook, kind: "share", rx: Rx(#"(?<![A-Za-z0-9.\-])fb\.watch/([A-Za-z0-9_\-]+)"#, ignoreCase: true)),
         Rule(platform: .facebook, kind: "share", rx: Rx(#"facebook\.com/share/(?:[vrp]/)?([A-Za-z0-9_\-]+)"#, ignoreCase: true)),
         Rule(platform: .facebook, kind: "video", rx: Rx(#"facebook\.com/(?:[^\s?#]*/)?reel/(\d+)"#, ignoreCase: true)),
@@ -193,25 +193,25 @@ public enum VideoLinkParser {
         Rule(platform: .xiaoheihe, kind: "link", rx: Rx(#"xiaoheihe\.cn/(?:app/)?bbs/link/([A-Za-z0-9]+)"#, ignoreCase: true))
     ]
 
-    /// 只在链接上匹配（不看文案：抖音/快手文案里常带一堆数字，整段匹配必然误判）
+    /// Match only on the link (not the message: Douyin/Kuaishou messages often carry lots of digits, so matching the whole text would misfire)
     public static func parse(_ text: String) -> DetectedVideoLink? {
         guard let url = ShareLinkParser.firstURL(in: text) else { return nil }
         for rule in rules {
             guard let m = rule.rx.firstMatch(in: url) else { continue }
             let short = rule.kind == "short"
             let id = m.dropFirst().last(where: { !$0.isEmpty }) ?? ""
-            // 短链直接用规则匹配到的部分：分享文案里链接后常紧跟中文（「…/AbCd，复制本条信息」），整段当 URL 会展开失败
+            // Short links use the part matched by the rule directly: links in share messages are often followed by Chinese text ("…/AbCd，复制本条信息"), and treating the whole thing as a URL fails to expand
             return DetectedVideoLink(platform: rule.platform, kind: rule.kind, id: short ? "" : id, url: short ? "https://" + m[0] : url)
         }
         return nil
     }
 
-    /// 去重用的键：同一作品的不同写法（带不带追踪参数、www / m 站）归成一个；短链还没展开、没有 id，按地址
+    /// Dedupe key: different forms of the same post (with or without tracking params, www / m site) collapse into one; unexpanded short links without an id use the address
     public static func dedupeKey(_ link: DetectedVideoLink) -> String {
         link.id.isEmpty ? link.url : "\(link.platform.rawValue)|\(link.kind)|\(link.id)"
     }
 
-    /// 一组链接按作品去重（保持顺序），识别不出的丢掉
+    /// Dedupe a list of links by post (order preserved), dropping unrecognized ones
     public static func uniqueLinks(_ urls: [String]) -> [String] {
         var seen = Set<String>()
         return urls.filter { url in
@@ -221,13 +221,13 @@ public enum VideoLinkParser {
     }
 }
 
-/// 用户输入的统一分流：视频 → 网盘 → 普通直链
+/// Unified routing of user input: video → cloud drive → plain direct link
 public enum DetectedInput: Sendable, Equatable {
     case share(ParsedShare)
     case video(DetectedVideoLink)
     case github(GitHubLink)
     case direct(String)
-    /// 磁力链接（或单独的 40 位特征码）
+    /// Magnet link (or a standalone 40-character info hash)
     case magnet(MagnetLink)
 
     public static func detect(_ text: String) -> DetectedInput? {

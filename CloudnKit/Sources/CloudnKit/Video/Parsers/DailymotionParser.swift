@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 dailymotion 解析。
+// Based on yt-dlp's (Unlicense) dailymotion parser.
 import Foundation
 
-/// Dailymotion：播放器元数据接口 `www.dailymotion.com/player/metadata/video/{xid}`，
-/// qualities 里取 HLS 主播放列表（application/x-mpegURL），交给 HLS 引擎挑最高码率。
-/// 分享短链 `dai.ly/{xid}` 直接就是视频 ID，不用展开。
+/// Dailymotion: the player metadata API `www.dailymotion.com/player/metadata/video/{xid}`;
+/// take the HLS master playlist (application/x-mpegURL) from qualities and let the HLS engine pick the highest bitrate.
+/// Short share links `dai.ly/{xid}` are the video ID itself, no expansion needed.
 struct DailymotionParser: VideoParser {
     let platform = VideoPlatform.dailymotion
 
@@ -15,26 +15,26 @@ struct DailymotionParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let xid = link.id.isEmpty ? (Self.videoID(from: link.url) ?? "") : link.id
-        guard !xid.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 Dailymotion 视频 ID") }
+        guard !xid.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a Dailymotion video ID in the link") }
 
         let url = "https://www.dailymotion.com/player/metadata/video/\(xid)?app=com.dailymotion.neon"
         let r = try await OverseasHTTP.send(.get(url, headers: headers.sortedPairs), site: "Dailymotion")
         guard let metadata = r.json, metadata.isObject else {
             switch r.status {
-            case 404, 410: throw VideoParseError(.notFound, "Dailymotion 视频不存在或已删除")
-            case 403, 429: throw VideoParseError(.blocked, "Dailymotion 拒绝了请求（HTTP \(r.status)），请稍后重试")
-            default: throw VideoParseError(.unknown, "Dailymotion 元数据获取失败（HTTP \(r.status)）")
+            case 404, 410: throw VideoParseError(.notFound, "The Dailymotion video doesn't exist or was deleted")
+            case 403, 429: throw VideoParseError(.blocked, "Dailymotion rejected the request (HTTP \(r.status)); try again later")
+            default: throw VideoParseError(.unknown, "Failed to get Dailymotion metadata (HTTP \(r.status))")
             }
         }
         try Self.checkError(metadata)
         let streams = Self.streams(metadata)
         guard !streams.isEmpty else {
-            throw VideoParseError(.unsupported, "这个 Dailymotion 视频没有可下载的播放地址")
+            throw VideoParseError(.unsupported, "This Dailymotion video has no downloadable playback URL")
         }
 
         let title = metadata["title"].string
         let base = FileNames.base(title, fallback: "dailymotion_\(xid)")
-        // 参考实现：Dailymotion 的 m3u8 会按请求头指纹 403，带几条随机无意义的头可绕过
+        // Per the reference implementation: Dailymotion's m3u8 403s based on request header fingerprints; adding a few random meaningless headers gets around it
         var mediaHeaders = headers
         for (k, v) in Self.randomHeaders() { mediaHeaders[k] = v }
         let options = streams.map { OverseasVariants.Option(url: $0.url, quality: $0.quality, isHLS: $0.isHLS) }
@@ -46,7 +46,7 @@ struct DailymotionParser: VideoParser {
                                 medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func videoID(from url: String) -> String? {
         if let id = Rx(#"dai\.ly/([A-Za-z0-9]+)"#, ignoreCase: true).first(in: url) { return id }
@@ -56,25 +56,25 @@ struct DailymotionParser: VideoParser {
         return Rx(#"dailymotion\.[a-z]{2,3}/player[^\s?]*\?[^\s]*?\bvideo=([A-Za-z0-9]+)"#, ignoreCase: true).first(in: url)
     }
 
-    /// 接口在 error 里给出访问限制（DM007 地区限制、私有、已删除等）
+    /// The API reports access restrictions in error (DM007 geo-restriction, private, deleted, etc.)
     static func checkError(_ metadata: JSON) throws {
         let error = metadata["error"]
         guard error.isObject else { return }
         let title = error.string("title", "raw_message", "message")
         let code = error["code"].string
         if code == "DM007" {
-            throw VideoParseError(.unsupported, "Dailymotion：该视频在当前地区不可观看（\(title)）")
+            throw VideoParseError(.unsupported, "Dailymotion: this video can't be watched in your region (\(title))")
         }
-        let detail = title.isEmpty ? "视频不可用（\(code)）" : title
-        throw VideoParseError(.unknown, "Dailymotion：\(detail)")
+        let detail = title.isEmpty ? "Video unavailable (\(code))" : title
+        throw VideoParseError(.unknown, "Dailymotion: \(detail)")
     }
 
-    /// qualities：优先 HLS 主播放列表；没有 HLS 时取分辨率最高的直链 mp4
+    /// qualities: prefer the HLS master playlist; without HLS, take the highest-resolution direct mp4
     static func bestStream(_ metadata: JSON) -> (url: String, isHLS: Bool, quality: String)? {
         streams(metadata).first
     }
 
-    /// 可选的各档：有 HLS 主播放列表时只有它（清晰度由 HLS 拆分）；否则列出各档直链 mp4，分辨率最高的在前
+    /// Selectable qualities: with an HLS master playlist, only that (qualities are split by HLS); otherwise list each direct mp4, highest resolution first
     static func streams(_ metadata: JSON) -> [(url: String, isHLS: Bool, quality: String)] {
         let qualities = metadata["qualities"]
         var hls = ""
@@ -97,7 +97,7 @@ struct DailymotionParser: VideoParser {
         return mp4.map { (url: $0.url, isHLS: false, quality: $0.height > 0 ? "\($0.height)P" : "") }
     }
 
-    /// posters / thumbnails 是「高度 → 地址」，取最大的一张
+    /// posters / thumbnails map "height → URL"; take the largest
     static func poster(_ metadata: JSON) -> String {
         for field in ["posters", "thumbnails"] {
             let dict = metadata[field]
@@ -116,7 +116,7 @@ struct DailymotionParser: VideoParser {
         return ""
     }
 
-    /// 参考实现的 blockbuster headers：2~8 条随机辅音字母组成的头（不会撞上真实头名）
+    /// The reference implementation's blockbuster headers: 2–8 headers of random consonants (won't collide with real header names)
     static func randomHeaders() -> [String: String] {
         let letters = Array("bcdfghjklmnpqrstvwxz")
         func word(_ minLength: Int, _ maxLength: Int) -> String {

@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 threads 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) threads parser.
 import Foundation
 
-/// Threads：帖子 code 按 Instagram 字母表转成 postID，POST GraphQL（BarcelonaPostPageDirectQuery）。
-/// 公开帖子匿名即可；登录墙内容（私密 / 受限）需要 Cookie（与 Instagram 同一套登录）。
+/// Threads: convert the post code to a postID with Instagram's alphabet, then POST GraphQL (BarcelonaPostPageDirectQuery).
+/// Public posts work anonymously; content behind the login wall (private / restricted) needs cookies (the same login as Instagram).
 struct ThreadsParser: VideoParser {
     let platform = VideoPlatform.threads
 
@@ -12,7 +12,7 @@ struct ThreadsParser: VideoParser {
     static let postDocID = "27419285281047858"
     static let appID = "238260118697367"
 
-    /// 查询强制要求的 relay provider 变量：必须全部传入（值统一 false），会随前端更新变化
+    /// Relay provider variables the query requires: all must be passed (all false), and they change with frontend updates
     static let relayProviders = [
         "BarcelonaHasPermalinkIndentation", "BarcelonaIsLoggedIn", "BarcelonaHasPostAuthorNotifControls",
         "BarcelonaShouldShowFediverseM1Features", "BarcelonaHasPermalinkPodcastCard", "BarcelonaHasDearAlgoConsumption",
@@ -31,10 +31,10 @@ struct ThreadsParser: VideoParser {
         let kind: MediaKind
         let url: String
         var quality: String = ""
-        /// 同一视频的其余清晰度（video_versions 里第一条之外的，从高到低）
+        /// Other qualities of the same video (video_versions beyond the first, high to low)
         var alternatives: [OverseasVariants.Option] = []
 
-        /// video_versions → 视频（第一条为默认）；没有可用链接时为 nil
+        /// video_versions → video (the first is the default); nil when there's no usable link
         static func video(_ versions: [JSON]) -> Media? {
             guard !versions.isEmpty, !versions[0]["url"].string.isEmpty else { return nil }
             let options = OverseasVariants.metaVideoVersions(versions)
@@ -43,8 +43,8 @@ struct ThreadsParser: VideoParser {
         }
     }
 
-    /// 登录态：带 Cookie 打开首页（不跟随跳转），被送回登录页即失效；Threads 没有轻量的「当前用户」接口，
-    /// 能打开时按关键 Cookie 判定，显示名带上用户 ID 末尾
+    /// Login state: open the home page with cookies (not following redirects); being sent back to the login page means expired. Threads has no lightweight "current user" API,
+    /// so when it opens, judge by the key cookies, and the display name includes the tail of the user ID
     static func validate(cookie: String) async -> String? {
         let request = HTTPRequest.get(homeURL, headers: [("User-Agent", VideoHTTP.uaChrome), ("Cookie", cookie)],
                                       followRedirects: false)
@@ -62,12 +62,12 @@ struct ThreadsParser: VideoParser {
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let code = link.id.isEmpty ? (Self.postCode(from: link.url) ?? "") : link.id
         guard !code.isEmpty, let pk = MetaShortcode.decimal(code) else {
-            throw VideoParseError(.unsupported, "无法从链接中识别 Threads 帖子 ID")
+            throw VideoParseError(.unsupported, "Couldn't recognize a Threads post ID in the link")
         }
         var jar = cookie
         var csrf = CookieUtil.value(of: "csrftoken", in: jar) ?? ""
         if csrf.isEmpty {
-            // 拿不到 csrftoken 也继续（参考实现同样视为可选）
+            // Continue even without a csrftoken (the reference implementation also treats it as optional)
             let home = try await OverseasHTTP.send(.get(Self.homeURL, headers: headers(jar: jar, csrf: "")), site: "Threads")
             jar = OverseasHTTP.merge(jar, home.cookies)
             csrf = CookieUtil.value(of: "csrftoken", in: jar) ?? ""
@@ -76,16 +76,16 @@ struct ThreadsParser: VideoParser {
         let r = try await OverseasHTTP.send(.postForm(Self.graphqlURL, form, headers: headers(jar: jar, csrf: csrf), followRedirects: false),
                                             site: "Threads")
         let loginWall = cookie.isEmpty
-            ? OverseasHTTP.loginRequired("Threads", reason: "该帖子可能位于登录墙内")
-            : VideoParseError(.unknown, "无法获取帖子内容（可能为私人或受限内容，或 Cookie 已失效）")
-        if r.status == 429 { throw VideoParseError(.blocked, "Threads 请求过于频繁（HTTP 429），请稍后重试") }
+            ? OverseasHTTP.loginRequired("Threads", reason: "this post may be behind the login wall")
+            : VideoParseError(.unknown, "Couldn't get the post content (it may be private or restricted, or the cookies have expired)")
+        if r.status == 429 { throw VideoParseError(.blocked, "Too many requests to Threads (HTTP 429); try again later") }
         if (300..<400).contains(r.status) || r.status == 401 || r.status == 403 { throw loginWall }
-        guard r.status == 200 else { throw VideoParseError(.unknown, "Threads GraphQL 请求失败（HTTP \(r.status)）") }
-        // 未登录被拦时返回的是 HTML 登录页
+        guard r.status == 200 else { throw VideoParseError(.unknown, "Threads GraphQL request failed (HTTP \(r.status))") }
+        // When blocked for not being signed in, an HTML login page is returned
         guard let payload = r.json, payload.isObject else { throw loginWall }
         if !payload["errors"].array.isEmpty { throw loginWall }
         guard let post = Self.extractPost(payload, code: code) else { throw loginWall }
-        if Self.medias(post).isEmpty { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        if Self.medias(post).isEmpty { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         return build(link, code: code, post: post)
     }
 
@@ -125,13 +125,13 @@ struct ThreadsParser: VideoParser {
                                 cover: cover, text: text, timestamp: post["taken_at"].int64, url: url, medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func postCode(from url: String) -> String? {
         Rx(#"/(?:post|t)/([A-Za-z0-9_\-]+)"#).first(in: url)
     }
 
-    /// `{"postID":"<pk>","__relay_internal__pv__<名>relayprovider":false,...}`（键序同参考实现）
+    /// `{"postID":"<pk>","__relay_internal__pv__<name>relayprovider":false,...}` (key order same as the reference implementation)
     static func variables(pk: String) -> String {
         var pairs: [(String, OrderedJSON)] = [("postID", .string(pk))]
         for name in relayProviders {
@@ -140,7 +140,7 @@ struct ThreadsParser: VideoParser {
         return OrderedJSON.object(pairs).text
     }
 
-    /// data.data.edges[].node.thread_items[].post：优先 code 精确匹配，否则第一条
+    /// data.data.edges[].node.thread_items[].post: prefer an exact code match, otherwise the first
     static func extractPost(_ payload: JSON, code: String) -> JSON? {
         var fallback: JSON?
         for edge in payload["data"]["data"]["edges"].array {
@@ -154,7 +154,7 @@ struct ThreadsParser: VideoParser {
         return fallback
     }
 
-    /// media_type：1 图 / 2 视频 / 8 轮播 / 19 文字帖（取 linked_inline_media）
+    /// media_type: 1 image / 2 video / 8 carousel / 19 text post (take linked_inline_media)
     static func medias(_ post: JSON, depth: Int = 0) -> [Media] {
         switch post["media_type"].int {
         case 1:

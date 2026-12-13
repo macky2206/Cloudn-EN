@@ -1,17 +1,17 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的字幕处理（bilibili json2srt、srt_subtitles_timecode）。
+// Based on yt-dlp's (Unlicense) subtitle handling (bilibili json2srt, srt_subtitles_timecode).
 import Foundation
 
-/// 把各平台的字幕统一转成 SRT：WebVTT、B 站字幕 JSON、YouTube json3；SRT 原样返回
+/// Convert each platform's subtitles to SRT: WebVTT, Bilibili subtitle JSON, YouTube json3; SRT is returned as-is
 public enum SubtitleConverter {
-    /// 一条字幕（毫秒）
+    /// One subtitle cue (milliseconds)
     struct Cue: Equatable {
         var start: Int
         var end: Int
         var text: String
     }
 
-    /// 转换失败或没有任何字幕条目时返回 nil
+    /// Returns nil when conversion fails or there are no subtitle cues
     public static func toSRT(_ data: Data, format: SubtitleTrack.Format) -> Data? {
         let cues: [Cue]
         switch format {
@@ -31,7 +31,7 @@ public enum SubtitleConverter {
         return Data(srt(cues).utf8)
     }
 
-    // MARK: SRT 输出
+    // MARK: SRT output
 
     static func srt(_ cues: [Cue]) -> String {
         var out = ""
@@ -41,7 +41,7 @@ public enum SubtitleConverter {
         return out
     }
 
-    /// 毫秒 → `HH:MM:SS,mmm`
+    /// Milliseconds → `HH:MM:SS,mmm`
     static func timecode(_ ms: Int) -> String {
         let v = max(0, ms)
         let h = v / 3_600_000
@@ -56,8 +56,8 @@ public enum SubtitleConverter {
         return s.count >= width ? s : String(repeating: "0", count: width - s.count) + s
     }
 
-    /// 时间上限（约 100 年）：字幕文件 / 接口里的时间不可信，超大值、负数、inf / nan 都夹到 0...上限，
-    /// 后面的加减比较（开始 + 时长、相邻两条之差）才不会溢出崩溃
+    /// Time cap (about 100 years): times in subtitle files / APIs aren't trustworthy, so huge values, negatives and inf / nan are clamped to 0...cap,
+    /// so later arithmetic and comparisons (start + duration, difference between adjacent cues) don't overflow and crash
     static let maxMilliseconds = 100 * 365 * 24 * 3600 * 1000
 
     static func clampMilliseconds(_ ms: Int) -> Int { min(max(0, ms), maxMilliseconds) }
@@ -74,7 +74,7 @@ public enum SubtitleConverter {
 
     // MARK: WebVTT
 
-    /// `hh:mm:ss.ttt` 或 `mm:ss.ttt`（容忍逗号小数点）→ 毫秒
+    /// `hh:mm:ss.ttt` or `mm:ss.ttt` (tolerating a comma as decimal point) → milliseconds
     static func vttTime(_ raw: String) -> Int? {
         let s = raw.trimmed.replacingOccurrences(of: ",", with: ".")
         let parts = s.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
@@ -90,7 +90,7 @@ public enum SubtitleConverter {
 
     private static let vttTagRx = Rx(#"<[^>]*>"#)
 
-    /// 去掉 cue 文本里的标签（`<c>`、`<00:00:01.000>`、`<v 名字>`、`<b>` 等）并还原实体
+    /// Strip tags from cue text (`<c>`, `<00:00:01.000>`, `<v name>`, `<b>`, etc.) and restore entities
     static func cleanVTTText(_ line: String) -> String {
         var s = vttTagRx.replacing(in: line, with: "")
         let entities: [(String, String)] = [("&nbsp;", " "), ("&lrm;", ""), ("&rlm;", ""), ("&lt;", "<"), ("&gt;", ">"),
@@ -99,7 +99,7 @@ public enum SubtitleConverter {
         return s.trimmed
     }
 
-    /// 时间行 `00:00:01.000 --> 00:00:04.000 align:start position:0%` → (开始, 结束)
+    /// Timing line `00:00:01.000 --> 00:00:04.000 align:start position:0%` → (start, end)
     static func vttTiming(_ line: String) -> (Int, Int)? {
         let halves = line.components(separatedBy: "-->")
         guard halves.count == 2 else { return nil }
@@ -108,8 +108,8 @@ public enum SubtitleConverter {
         return (start, end)
     }
 
-    /// 逐行扫描：时间行开启一条 cue，严格的空行结束它（YouTube 自动字幕的 cue 里有只含空格的行，不能当分隔）；
-    /// 不在 cue 里的行（文件头、cue 标识、NOTE / STYLE / REGION 块）一律忽略
+    /// Scan line by line: a timing line opens a cue, a strictly empty line ends it (YouTube auto-subtitle cues contain whitespace-only lines, which must not count as separators);
+    /// lines outside a cue (file header, cue identifiers, NOTE / STYLE / REGION blocks) are ignored
     static func vttCues(_ text: String) -> [Cue] {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var cues: [Cue] = []
@@ -139,9 +139,9 @@ public enum SubtitleConverter {
         return cues
     }
 
-    /// YouTube 自动字幕的 VTT 是「滚动」式的：每条带上一条的末行，中间夹着 10 毫秒的重复条。
-    /// 时间相接（间隔 ≤100ms）时：文本与上一条完全相同 → 并入上一条（延长结束时间）；
-    /// 首行等于上一条末行且不止一行 → 去掉该行
+    /// YouTube auto-subtitle VTT "rolls": each cue carries the previous cue's last line, with 10 ms duplicate cues in between.
+    /// When times are adjacent (gap ≤100ms): text identical to the previous cue → merge into it (extend the end time);
+    /// first line equal to the previous cue's last line and more than one line → drop that line
     static func append(_ cue: Cue, to cues: inout [Cue]) {
         guard var last = cues.last, cue.start - last.end <= 100, cue.start >= last.start else {
             cues.append(cue)
@@ -162,9 +162,9 @@ public enum SubtitleConverter {
         cues.append(cue)
     }
 
-    // MARK: B 站字幕 JSON
+    // MARK: Bilibili subtitle JSON
 
-    /// `{"body":[{"from":1.2,"to":3.4,"content":"…"}]}`（秒）
+    /// `{"body":[{"from":1.2,"to":3.4,"content":"…"}]}` (seconds)
     static func biliCues(_ json: JSON) -> [Cue] {
         var cues: [Cue] = []
         for line in json["body"].array {
@@ -179,8 +179,8 @@ public enum SubtitleConverter {
 
     // MARK: YouTube json3
 
-    /// `{"events":[{"tStartMs":0,"dDurationMs":1000,"segs":[{"utf8":"…"}]}]}`；
-    /// 没有 segs 的是窗口定义，只有换行的是自动字幕的追加事件，都跳过
+    /// `{"events":[{"tStartMs":0,"dDurationMs":1000,"segs":[{"utf8":"…"}]}]}`;
+    /// entries without segs are window definitions, and newline-only ones are auto-subtitle append events; both are skipped
     static func json3Cues(_ json: JSON) -> [Cue] {
         let events = json["events"].array
         var cues: [Cue] = []

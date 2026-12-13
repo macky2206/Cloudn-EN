@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 tumblr 解析。
+// Based on yt-dlp's (Unlicense) tumblr parser.
 import Foundation
 
-/// Tumblr：先从登录页拿网页版公开的 API_TOKEN，再请求 `/api/v2/blog/<blog>/posts/<id>/permalink`
-/// 拿 NPF 内容块（转帖链 trail 里的原帖 + 本帖），取图片原图 / Tumblr 自家视频与音频（外站嵌入跳过）。
-/// 接口不可用时退回帖子页面（WhatsApp UA 可绕过同意页）的 og:image / og:video。
+/// Tumblr: first get the website's public API_TOKEN from the login page, then request `/api/v2/blog/<blog>/posts/<id>/permalink`
+/// for the NPF content blocks (the original post in the reblog trail + this post), taking original images / Tumblr's own video and audio (external embeds skipped).
+/// When the API is unavailable, fall back to og:image / og:video on the post page (a WhatsApp UA bypasses the consent page).
 struct TumblrParser: VideoParser {
     let platform = VideoPlatform.tumblr
 
@@ -23,7 +23,7 @@ struct TumblrParser: VideoParser {
             let expanded = try await OverseasHTTP.expandShareLink(link.url, until: Self.subdomainRx, site: "Tumblr")
             target = Self.blogAndID(expanded)
         }
-        guard let target else { throw VideoParseError(.unsupported, "无法从链接中识别 Tumblr 帖子") }
+        guard let target else { throw VideoParseError(.unsupported, "Couldn't recognize a Tumblr post in the link") }
         let blog = target.blog
         let id = target.id
 
@@ -31,15 +31,15 @@ struct TumblrParser: VideoParser {
             let items = Self.items(post)
             if !items.isEmpty { return build(post: post, blog: blog, id: id, items: items, pageTitle: "") }
             if Self.hasExternalVideo(post) {
-                throw VideoParseError(.unsupported, "该帖子的视频来自外部网站，请到原站解析")
+                throw VideoParseError(.unsupported, "This post's video comes from an external site; resolve it on the original site")
             }
         }
         let page = try await fetchPage(blog: blog, id: id)
-        if page.items.isEmpty { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        if page.items.isEmpty { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         return build(post: JSON(nil), blog: blog, id: id, items: page.items, pageTitle: page.title)
     }
 
-    /// 网页版 API；令牌或接口拿不到返回 nil（交给页面兜底），明确 404 直接报错
+    /// Website API; returns nil when the token or API is unavailable (leaving it to the page fallback), throws directly on an explicit 404
     private func fetchAPI(blog: String, id: String) async throws -> JSON? {
         let login = try await OverseasHTTP.send(.get("https://www.tumblr.com/login", headers: [("User-Agent", VideoHTTP.uaChrome)]),
                                                 site: "Tumblr")
@@ -48,7 +48,7 @@ struct TumblrParser: VideoParser {
         let headers: [(String, String)] = [("Accept", "application/json"), ("Authorization", "Bearer \(token)"),
                                            ("Referer", Self.referer), ("User-Agent", VideoHTTP.uaChrome)]
         let r = try await OverseasHTTP.send(.get(url, headers: headers), site: "Tumblr")
-        if r.status == 404 { throw VideoParseError(.notFound, "帖子不存在或已删除（HTTP 404）") }
+        if r.status == 404 { throw VideoParseError(.notFound, "The post doesn't exist or was deleted (HTTP 404)") }
         guard r.isSuccess, let json = r.json else { return nil }
         let post = json["response"]["timeline"]["elements"][0]
         return post.isObject ? post : nil
@@ -57,11 +57,11 @@ struct TumblrParser: VideoParser {
     private func fetchPage(blog: String, id: String) async throws -> (items: [Item], title: String) {
         let url = "https://\(blog).tumblr.com/post/\(id)"
         let r = try await OverseasHTTP.send(.get(url, headers: [("User-Agent", "WhatsApp/2.0")]), site: "Tumblr")
-        if r.status == 404 { throw VideoParseError(.notFound, "帖子不存在或已删除（HTTP 404）") }
+        if r.status == 404 { throw VideoParseError(.notFound, "The post doesn't exist or was deleted (HTTP 404)") }
         if Rx(#"(?:tumblr\.com|^)/(?:safe-mode|login_required|blog/view)"#).matches(r.url) {
-            throw VideoParseError(.unknown, "该帖子仅登录后可见（敏感内容或仅限仪表盘），暂不支持登录 Tumblr")
+            throw VideoParseError(.unknown, "This post is visible only when signed in (sensitive or dashboard-only content); signing in to Tumblr isn't supported yet")
         }
-        guard r.isSuccess else { throw VideoParseError(.unknown, "Tumblr 页面请求失败（HTTP \(r.status)）") }
+        guard r.isSuccess else { throw VideoParseError(.unknown, "Tumblr page request failed (HTTP \(r.status))") }
         return (Self.pageItems(r.text), Self.pageTitle(r.text))
     }
 
@@ -95,16 +95,16 @@ struct TumblrParser: VideoParser {
                                 cover: cover, text: text, timestamp: timestamp, url: url, medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 链接 → (博客名, 帖子 ID)
+    /// Link → (blog name, post ID)
     static func blogAndID(_ url: String) -> (blog: String, id: String)? {
         if let m = subdomainRx.firstMatch(in: url), m[1].lowercased() != "www" { return (m[1], m[2]) }
         if let m = pathRx.firstMatch(in: url) { return (m[1], m[2]) }
         return nil
     }
 
-    /// NPF 内容块：转帖链里的原帖内容在前，本帖追加内容在后
+    /// NPF content blocks: the original post's content from the reblog trail first, then this post's added content
     static func blocks(_ post: JSON) -> [JSON] {
         var out: [JSON] = []
         for entry in post["trail"].array { out.append(contentsOf: entry["content"].array) }
@@ -135,7 +135,7 @@ struct TumblrParser: VideoParser {
         return out.filter { seen.insert($0.url).inserted }
     }
 
-    /// NPF 图片的多档尺寸：has_original_dimensions 那档就是原图，否则取最宽
+    /// Sizes of an NPF image: the one with has_original_dimensions is the original, otherwise take the widest
     static func bestImage(_ media: [JSON]) -> String {
         if let original = media.first(where: { $0["has_original_dimensions"].bool }) {
             let url = original["url"].string
@@ -166,7 +166,7 @@ struct TumblrParser: VideoParser {
         return parts.joined(separator: "\n\n")
     }
 
-    /// 帖子页兜底：og:video（或 Tumblr 视频直链）+ og:image
+    /// Post page fallback: og:video (or a Tumblr video direct link) + og:image
     static func pageItems(_ html: String) -> [Item] {
         var out: [Item] = []
         var videos = OverseasHTTP.metaContent("og:video", in: html)

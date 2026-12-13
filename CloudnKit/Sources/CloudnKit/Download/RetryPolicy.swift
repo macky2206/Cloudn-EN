@@ -1,30 +1,30 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 下载重试策略：哪些状态码值得重试、每次重试前等多久
+/// Download retry policy: which status codes are worth retrying and how long to wait before each retry
 enum RetryPolicy {
-    /// 指数退避的起点与上限（秒）
+    /// Start and cap of exponential backoff (seconds)
     static let baseDelay: TimeInterval = 0.8
     static let maxDelay: TimeInterval = 30
-    /// Retry-After 最多照办这么久（个别服务器给几小时，没必要真等）
+    /// Honor Retry-After for at most this long (some servers say hours; no need to actually wait)
     static let maxRetryAfter: TimeInterval = 120
 
-    /// 408 请求超时、429 请求太频繁、5xx 服务器错误：过一会儿再试多半能好。
-    /// 403 / 404 / 410 / 412 等是直链失效，重试没用，走重新取链
+    /// 408 request timeout, 429 too many requests, 5xx server errors: usually fine if retried a bit later.
+    /// 403 / 404 / 410 / 412 and the like mean the direct link expired; retrying won't help, so re-fetch the link instead
     static func isRetryable(status: Int) -> Bool {
         status == 408 || status == 429 || (500...599).contains(status)
     }
 
-    /// 第 attempt 次重试（从 1 起）前等待的秒数：0.8、1.6、3.2 … 封顶 30 秒；服务器给了 Retry-After 时按它来
+    /// Seconds to wait before retry number attempt (from 1): 0.8, 1.6, 3.2 … capped at 30 seconds; follows Retry-After when the server gives one
     static func delay(attempt: Int, retryAfter: TimeInterval? = nil) -> TimeInterval {
         if let retryAfter, retryAfter > 0 { return min(retryAfter, maxRetryAfter) }
         let n = max(1, attempt)
-        // 2 的幂次封顶，避免溢出
+        // Cap the power of 2 to avoid overflow
         let factor = pow(2.0, Double(min(n - 1, 16)))
         return min(maxDelay, baseDelay * factor)
     }
 
-    /// 解析 Retry-After：秒数，或 HTTP 日期（如 `Wed, 21 Oct 2026 07:28:00 GMT`）；解析不了返回 nil
+    /// Parse Retry-After: seconds, or an HTTP date (e.g. `Wed, 21 Oct 2026 07:28:00 GMT`); nil if unparseable
     static func parseRetryAfter(_ value: String?, now: Date = Date()) -> TimeInterval? {
         guard let raw = value?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         if let seconds = Double(raw) { return seconds >= 0 ? seconds : nil }
@@ -36,20 +36,20 @@ enum RetryPolicy {
         return max(0, date.timeIntervalSince(now))
     }
 
-    /// 退避等待（可被取消）
+    /// Backoff wait (cancellable)
     static func sleep(attempt: Int, retryAfter: TimeInterval? = nil) async throws {
         let seconds = delay(attempt: attempt, retryAfter: retryAfter)
         try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 }
 
-/// 存储空间检查：开始下载前比较需要的空间与剩余空间，不够就提前失败，免得下到一半才写满
+/// Storage space check: compare needed vs. available space before downloading and fail early if short, rather than filling up halfway
 public enum DiskSpace {
-    /// url 所在卷的可用空间（iOS 用「重要用途可用空间」，系统会为它清理可清除的缓存）；拿不到返回 nil
+    /// Available space on url's volume (iOS uses "available capacity for important usage", for which the system purges purgeable caches); nil if unavailable
     public static func available(at url: URL) -> Int64? {
         var probe = url
         let fm = FileManager.default
-        // 目录可能还没建：往上找到存在的那一级
+        // The directory may not exist yet: walk up to the first level that does
         while !fm.fileExists(atPath: probe.path), probe.pathComponents.count > 1 {
             probe = probe.deletingLastPathComponent()
         }
@@ -68,22 +68,22 @@ public enum DiskSpace {
         return nil
     }
 
-    /// 需要的空间超过剩余空间时返回错误说明；任一方未知（≤ 0 / nil）时不拦
+    /// Returns an error description when needed space exceeds available space; doesn't block if either is unknown (≤ 0 / nil)
     public static func shortage(needed: Int64, available: Int64?) -> String? {
         guard needed > 0, let available, available >= 0, needed > available else { return nil }
-        return "存储空间不足：需要约 \(ByteFormat.string(needed))，剩余 \(ByteFormat.string(available))"
+        return "Not enough storage space: about \(ByteFormat.string(needed)) needed, \(ByteFormat.string(available)) available"
     }
 
-    /// 不够时抛出 TransferError
+    /// Throws TransferError when short
     static func ensure(needed: Int64, at url: URL) throws {
         guard needed > 0 else { return }
         if let message = shortage(needed: needed, available: available(at: url)) { throw TransferError(message, permanent: true) }
     }
 
-    /// 下载途中写满时的说明
-    public static let writeFailedMessage = "存储空间不足，写入失败：请清理空间后继续"
+    /// Message when storage fills up mid-download
+    public static let writeFailedMessage = "Not enough storage space; write failed. Free up space to continue"
 
-    /// 写盘出错是否因为空间不足（ENOSPC / 配额用完 / Cocoa 的空间不足错误，包括包在 underlying 里的）
+    /// Whether a disk write error was caused by lack of space (ENOSPC / quota exceeded / Cocoa's out-of-space error, including ones wrapped in underlying)
     public static func isOutOfSpace(_ error: Error) -> Bool {
         var current: NSError? = error as NSError
         var depth = 0

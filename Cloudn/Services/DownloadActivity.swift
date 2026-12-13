@@ -4,29 +4,29 @@ import CloudnKit
 import Foundation
 import UIKit
 
-/// 下载进度实时活动：有任务开始时创建，进度变化节流更新，全部结束后显示「下载完成」并稍后消失
+/// Live Activity for download progress: created when a task starts, updated with throttling as progress changes, and shows "Downloads finished" when all are done before disappearing a bit later
 @MainActor
 final class DownloadActivity {
     private var activity: Activity<DownloadActivityAttributes>?
     private var lastUpdate = Date.distantPast
     private var lastState: DownloadActivityAttributes.ContentState?
-    /// 本轮开始时已完成的任务，用来统计「本轮已完成」
+    /// Tasks already finished when this round started, used to count "finished this round"
     private var baselineCompleted = Set<UUID>()
 
-    /// 上次创建失败的时间（在后台时创建必然失败，不要每次进度刷新都重试）
+    /// Time of the last failed creation (creating in the background always fails, so don't retry on every progress refresh)
     private var lastStartFailure = Date.distantPast
-    /// 这一轮的实时活动被用户划掉（或被系统结束）：不再重建，等任务全部结束后的下一轮再显示
+    /// This round's Live Activity was swiped away by the user (or ended by the system): don't recreate it; show again next round after all tasks finish
     private var suppressed = false
-    /// 缓存主题色（避免每次刷新活动都做两次 trait color 解析）
+    /// Cached accent color (avoids resolving trait colors twice on every activity refresh)
     private var cachedAccentHex: String?
     private var cachedAccentPair: String?
 
-    /// 设置页开关（默认开启）
+    /// Settings toggle (on by default)
     private var enabled: Bool { UserDefaults.standard.object(forKey: "liveActivity") as? Bool ?? true }
 
     init() {
-        // 上一个进程留下的实时活动（进程被杀时没来得及结束）：接管第一个，多余的结束掉
-        // 已结束、已划掉的不能再更新，接管了也只会让这一轮不显示
+        // Live Activities left by a previous process (killed before it could end them): take over the first, end the extras
+        // Ended or swiped-away ones can't be updated; taking one over would only hide this round
         let existing = Activity<DownloadActivityAttributes>.activities
         let alive = existing.first { $0.activityState == .active || $0.activityState == .stale }
         activity = alive
@@ -58,7 +58,7 @@ final class DownloadActivity {
             return
         }
         let finished = finishedCount(items)
-        // 实时活动更新有频率预算：先做廉价的节流判断，跳过多余的汇总和颜色解析
+        // Live Activity updates have a frequency budget: do the cheap throttle check first, skipping unnecessary aggregation and color resolution
         let countsChanged = active.count != lastState?.active || finished != lastState?.finished
         guard countsChanged || Date().timeIntervalSince(lastUpdate) >= 5 else { return }
         let next = state(items, active: active, finished: finished)
@@ -78,7 +78,7 @@ final class DownloadActivity {
     }
 
     private func state(_ items: [DownloadItem], active: [DownloadItem], finished: Int? = nil) -> DownloadActivityAttributes.ContentState {
-        // 按 Double 累加：服务端报的大小不可信，几个离谱的大数相加会让 Int64 溢出崩溃
+        // Accumulate as Double: server-reported sizes aren't trustworthy, and adding a few absurdly large numbers would overflow Int64 and crash
         let total = active.reduce(0.0) { $0 + Double(max(0, $1.totalBytes)) }
         let received = active.reduce(0.0) { $0 + Double(max(0, $1.receivedBytes)) }
         let unknown = active.contains { $0.totalBytes <= 0 }
@@ -87,15 +87,15 @@ final class DownloadActivity {
         var note = ""
         var failedCount: Int? = nil
         if let main, case .torrent = main.request.kind, main.totalBytes <= 0 {
-            note = "正在获取种子信息"
+            note = "Fetching torrent info"
         } else if active.isEmpty {
-            // 没有进行中的任务时分清：真的全部完成，还是被暂停 / 失败
+            // With nothing in progress, distinguish: truly all finished, or paused / failed
             let paused = items.filter { $0.status == .paused }.count
             let failed = items.filter { $0.status == .failed }.count
             if paused > 0 {
-                note = "\(paused) 个已暂停，回到应用继续"
+                note = "\(paused) paused, return to the app to continue"
             } else if failed > 0 {
-                note = "\(failed) 个下载失败"
+                note = "\(failed) downloads failed"
                 failedCount = failed
             }
         }
@@ -116,7 +116,7 @@ final class DownloadActivity {
         return cachedAccentPair
     }
 
-    /// 当前主题色的浅色 / 深色两份（与应用里实际生效的一致）；用默认陶土色时为 nil
+    /// Light / dark versions of the current accent color (matching what's applied in the app); nil when using the default terracotta
     private static func computeAccentPair(hex: String) -> String? {
         guard let color = AppSettings.accentUIColor(hex: hex) else { return nil }
         func hexString(_ style: UIUserInterfaceStyle) -> String {
@@ -128,15 +128,15 @@ final class DownloadActivity {
         return hexString(.light) + "," + hexString(.dark)
     }
 
-    /// 切到后台：之后应用多半拿不到运行时间、进度不会再刷新，先把说明写上，免得锁屏上停着一个过时的进度。
-    /// 速度清零（不再刷新的速度只会误导），并设一个过期时间：过期后锁屏 / 灵动岛把进度显示为「未更新」
+    /// Going to the background: the app likely won't get run time afterwards and progress won't refresh, so write a note first to avoid a stale progress sitting on the Lock Screen.
+    /// Zero the speed (a speed that no longer refreshes only misleads) and set a stale date: after it, the Lock Screen / Dynamic Island shows the progress as "not updated"
     func enterBackground(_ items: [DownloadItem]) {
         guard let activity else { return }
         let active = items.filter { $0.status.isActive }
         guard !active.isEmpty else { return }
         var next = state(items, active: active)
         let foregroundOnly = active.contains { !$0.backgrounded && !($0.request.kind == .file) }
-        next.note = foregroundOnly ? "部分任务回到应用后继续" : "后台下载中，打开应用查看进度"
+        next.note = foregroundOnly ? "Some tasks continue when you return to the app" : "Downloading in the background; open the app to see progress"
         next.speed = 0
         lastState = next
         lastUpdate = Date()
@@ -150,7 +150,7 @@ final class DownloadActivity {
             lastState = state
             lastUpdate = Date()
         } catch {
-            // 只能在前台创建；失败（如在后台）就隔一会儿再试
+            // Can only be created in the foreground; if it fails (e.g. in the background), retry after a while
             activity = nil
             lastStartFailure = Date()
         }

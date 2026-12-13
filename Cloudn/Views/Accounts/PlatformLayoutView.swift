@@ -2,17 +2,17 @@
 import CloudnKit
 import SwiftUI
 
-/// 「我的」页平台的顺序与显示，存在 UserDefaults（逗号分隔的 rawValue）
+/// Order and visibility of platforms on the "Me" tab, stored in UserDefaults (comma-separated rawValues)
 enum PlatformLayout {
     enum Group: String, CaseIterable, Identifiable {
-        case drives = "网盘", videos = "视频平台"
+        case drives = "Drives", videos = "Video Platforms"
         var id: Self { self }
     }
 
     static func split(_ value: String) -> [String] { value.split(separator: ",").map(String.init) }
     static func join(_ kinds: some Sequence<AccountKind>) -> String { kinds.map(\.rawValue).joined(separator: ",") }
 
-    /// 按保存的顺序排；没出现过的（新加的平台）保持原有先后，排在后面
+    /// Sort by the saved order; ones never seen (newly added platforms) keep their original order, placed after
     static func ordered(_ kinds: [AccountKind], by saved: String) -> [AccountKind] {
         var rank: [String: Int] = [:]
         for (i, raw) in split(saved).enumerated() where rank[raw] == nil { rank[raw] = i }
@@ -21,7 +21,7 @@ enum PlatformLayout {
         }.map(\.element)
     }
 
-    /// 没自定义过时显示哪些：已登录的；一个都没登录时给前 4 个常用的（网盘、视频平台都是），免得空着、也看得到能登录什么
+    /// What to show when never customized: signed-in ones; when none are signed in, the first 4 common ones (for both drives and video platforms), so it isn't empty and you can see what can be signed in to
     static func defaultPinned(_ kinds: [AccountKind], drives: Bool, hidden: [String], hasAccount: (AccountKind) -> Bool) -> [AccountKind] {
         let candidates = kinds.filter { !hidden.contains($0.rawValue) }
         let mine = candidates.filter(hasAccount)
@@ -29,7 +29,7 @@ enum PlatformLayout {
     }
 }
 
-/// 排序与显示：系统列表的拖动把手排序（拖到边缘会自动滚动），开关决定是否在「我的」页显示
+/// Sort & display: sort with the system list's drag handles (auto-scrolls at the edge); toggles decide whether each shows on the "Me" tab
 struct PlatformLayoutView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -60,15 +60,15 @@ struct PlatformLayoutView: View {
                         .onMove { from, to in items.wrappedValue.move(fromOffsets: from, toOffset: to) }
                 } header: {
                     HStack {
-                        Text("已显示 \(items.wrappedValue.filter(pinned.contains).count) / \(items.wrappedValue.count)")
+                        Text("Showing \(items.wrappedValue.filter(pinned.contains).count) / \(items.wrappedValue.count)")
                             .contentTransition(.numericText())
                         Spacer()
-                        Text("拖动右侧把手排序")
+                        Text("Drag the handles on the right to reorder")
                     }
                 } footer: {
                     Text(group == .drives
-                         ? "关掉的网盘不在「我的」页显示，登录状态保留，解析与下载照常。蓝奏云、蓝奏优享、光鸭的公开分享无需登录；其余网盘未登录也能浏览分享。"
-                         : "小红书、知乎需要登录；抖音登录后可获取主页全部作品；X、Instagram、TikTok、Reddit、Facebook 登录可选，登录后可解析受限内容；其余平台无需登录。")
+                         ? "Drives turned off don't show on the \"Me\" tab; login state is kept and resolving and downloads work as usual. Public shares from Lanzou Cloud, Lanzou Plus and GuangYa need no login; other drives can browse shares without login too."
+                         : "Xiaohongshu and Zhihu require login; signing in to Douyin fetches all posts on a profile; signing in to X, Instagram, TikTok, Reddit and Facebook is optional and unlocks restricted content; other platforms need no login.")
                 }
                 .listRowBackground(Color.surface)
             }
@@ -76,7 +76,7 @@ struct PlatformLayoutView: View {
             .paperList()
             .animation(.snappy, value: group)
             .safeAreaInset(edge: .top, spacing: 0) {
-                Picker("类别", selection: $group) {
+                Picker("Category", selection: $group) {
                     ForEach(PlatformLayout.Group.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
@@ -84,21 +84,21 @@ struct PlatformLayoutView: View {
                 .padding(.vertical, 8)
                 .background(Color.paper)
             }
-            .navigationTitle("排序与显示")
+            .navigationTitle("Sort & Display")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
-                        Button { setAll(true) } label: { Label("全部显示", systemImage: "eye") }
-                        Button { setLoggedInOnly() } label: { Label("只显示已登录", systemImage: "person.crop.circle.badge.checkmark") }
+                        Button { setAll(true) } label: { Label("Show All", systemImage: "eye") }
+                        Button { setLoggedInOnly() } label: { Label("Show Signed-in Only", systemImage: "person.crop.circle.badge.checkmark") }
                         Divider()
-                        Button { resetOrder() } label: { Label("恢复默认顺序", systemImage: "arrow.counterclockwise") }
+                        Button { resetOrder() } label: { Label("Restore Default Order", systemImage: "arrow.counterclockwise") }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
-                    .accessibilityLabel("更多")
+                    .accessibilityLabel("More")
                 }
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .sensoryFeedback(.selection, trigger: pinned)
             .onAppear(perform: load)
@@ -119,17 +119,17 @@ struct PlatformLayoutView: View {
                     .foregroundStyle(on ? Color.ink : Color.ink2)
                 Group {
                     if let account {
-                        Text(app.accounts.isExpired(kind) ? "登录已失效" : "已登录 · \(account.nickname)")
+                        Text(app.accounts.isExpired(kind) ? "Login expired" : "Signed in · \(account.nickname)")
                             .foregroundStyle(app.accounts.isExpired(kind) ? Color.clayInk : Color.success)
                     } else {
-                        Text("未登录").foregroundStyle(Color.ink3)
+                        Text("Not signed in").foregroundStyle(Color.ink3)
                     }
                 }
                 .font(.caption)
                 .lineLimit(1)
             }
             Spacer(minLength: 8)
-            Toggle("在「我的」页显示\(kind.displayName)", isOn: Binding(
+            Toggle("Show \(kind.displayName) on the \"Me\" tab", isOn: Binding(
                 get: { on },
                 set: { show in
                     withAnimation(.snappy) { if show { pinned.insert(kind) } else { pinned.remove(kind) } }
@@ -160,7 +160,7 @@ struct PlatformLayoutView: View {
         videoPinned = PlatformLayout.join(videos.filter(pinned.contains))
         drivePinnedSet = true
         videoPinnedSet = true
-        // 旧的「隐藏网盘」设置已并入这里
+        // The old "Hidden drives" setting has been merged into this
         if !app.settings.hiddenDrives.isEmpty { app.settings.hiddenDrives = [] }
     }
 

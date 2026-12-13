@@ -2,12 +2,12 @@
 import CloudnKit
 import SwiftUI
 
-/// 批量解析进度：逐条显示等待 / 解析中 / 已加入下载 / 失败
+/// Batch resolve progress: shows waiting / resolving / added to downloads / failed for each item
 struct BatchView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let job: BatchJob
-    /// 失败的那条改用网页嗅探
+    /// Open the failed item with web sniffing instead
     @State private var sniffing: SniffLink?
 
     var body: some View {
@@ -25,9 +25,9 @@ struct BatchView: View {
                                 }
                             }
                             Spacer(minLength: 0)
-                            // 解析失败的：直接在网页里播放后抓取
+                            // Failed to resolve: play it in a web page and capture it directly
                             if case .failed = item.state {
-                                Button("网页嗅探") { sniffing = SniffLink(url: item.url) }
+                                Button("Web Sniff") { sniffing = SniffLink(url: item.url) }
                                     .font(.footnote)
                                     .buttonStyle(TextLinkButtonStyle())
                             }
@@ -37,7 +37,7 @@ struct BatchView: View {
                     }
                     .paperRow()
                 } header: {
-                    // 汇总 + 总进度：一眼看出进行到哪了
+                    // Summary + overall progress: see at a glance how far along it is
                     VStack(alignment: .leading, spacing: 8) {
                         Text(summary).font(.subheadline).foregroundStyle(Color.ink2)
                         ProgressLine(value: Double(job.doneCount + job.failedCount) / Double(max(1, job.items.count)))
@@ -45,18 +45,18 @@ struct BatchView: View {
                     .textCase(nil)
                     .padding(.bottom, 4)
                 } footer: {
-                    Text("逐条按最高画质加入下载，离开此页也会继续。")
+                    Text("Each item is added to downloads at the highest quality, and continues even if you leave this page.")
                 }
             }
             .paperList()
             .safeAreaInset(edge: .bottom) {
-                // 跑完了：直接去下载页看
+                // Finished: go straight to Downloads
                 if job.finished && job.doneCount > 0 {
                     Button {
                         app.selectedTab = .downloads
                         dismiss()
                     } label: {
-                        Label { Text("查看下载") } icon: { Image(icon: .download) }.frame(maxWidth: .infinity)
+                        Label { Text("View Downloads") } icon: { Image(icon: .download) }.frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PillButtonStyle(kind: .primary))
                     .floatingShadow()
@@ -71,15 +71,15 @@ struct BatchView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button("Close") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     if job.running {
-                        Button("停止") { job.cancel() }
+                        Button("Stop") { job.cancel() }
                     } else if job.failedCount > 0 {
-                        Button("重试失败的") { job.retryFailed(app: app) }
+                        Button("Retry Failed") { job.retryFailed(app: app) }
                     } else if !job.finished {
-                        Button("继续") { job.start(app: app) }
+                        Button("Continue") { job.start(app: app) }
                     }
                 }
             }
@@ -88,9 +88,9 @@ struct BatchView: View {
 
     private var summary: String {
         let total = job.items.count
-        var text = "\(job.doneCount) / \(total) 已加入下载"
-        if job.failedCount > 0 { text += " · \(job.failedCount) 个失败" }
-        if job.running { text += " · 解析中…" }
+        var text = "\(job.doneCount) / \(total) added to downloads"
+        if job.failedCount > 0 { text += " · \(job.failedCount) failed" }
+        if job.running { text += " · Resolving…" }
         return text
     }
 
@@ -107,8 +107,8 @@ struct BatchView: View {
     private func detail(_ state: BatchJob.State) -> String? {
         switch state {
         case .waiting: return nil
-        case .parsing: return "解析中…"
-        case .added(let n): return n > 1 ? "已加入下载 · \(n) 个文件" : "已加入下载"
+        case .parsing: return "Resolving…"
+        case .added(let n): return n > 1 ? "Added to downloads · \(n) files" : "Added to downloads"
         case .failed(let message): return message
         }
     }
@@ -119,7 +119,7 @@ struct BatchView: View {
     }
 }
 
-/// 要用网页嗅探打开的作品链接
+/// Post link to open with web sniffing
 private struct SniffLink: Identifiable {
     let url: String
     var id: String { url }

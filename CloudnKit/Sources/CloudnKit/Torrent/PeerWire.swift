@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// peer 地址
+/// Peer address
 public struct PeerAddress: Hashable, Sendable, CustomStringConvertible {
     public let host: String
     public let port: UInt16
@@ -13,7 +13,7 @@ public struct PeerAddress: Hashable, Sendable, CustomStringConvertible {
 
     public var description: String { host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)" }
 
-    /// 紧凑格式：IPv4 每个 6 字节、IPv6 每个 18 字节（地址 + 大端端口）
+    /// Compact format: 6 bytes per IPv4, 18 bytes per IPv6 (address + big-endian port)
     public static func compact(_ data: Data, ipv6: Bool = false) -> [PeerAddress] {
         let bytes = [UInt8](data)
         let size = ipv6 ? 18 : 6
@@ -36,7 +36,7 @@ public struct PeerAddress: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
-/// peer 线协议消息（BEP 3 + BEP 10 扩展消息）
+/// Peer wire protocol messages (BEP 3 + BEP 10 extension messages)
 enum PeerMessage: Equatable {
     case keepAlive
     case choke
@@ -51,7 +51,7 @@ enum PeerMessage: Equatable {
     case extended(id: UInt8, payload: Data)
     case other(UInt8)
 
-    /// 单条消息上限：最大的正常消息是 16KB 块或超大种子的位图
+    /// Per-message cap: the largest normal messages are 16KB blocks or the bitfield of a huge torrent
     static let maxLength = 4 * 1024 * 1024
 
     func encoded() -> Data {
@@ -74,12 +74,12 @@ enum PeerMessage: Equatable {
         return Data(PeerWire.be32(UInt32(body.count))) + body
     }
 
-    /// 解析去掉长度前缀后的消息体
+    /// Parse a message body with the length prefix removed
     static func decode(_ body: Data) throws -> PeerMessage {
         let b = [UInt8](body)
         guard let id = b.first else { return .keepAlive }
         func u32(_ at: Int) throws -> Int {
-            guard at + 4 <= b.count else { throw TransferError("peer 消息不完整") }
+            guard at + 4 <= b.count else { throw TransferError("Incomplete peer message") }
             return Int(PeerWire.readBE32(b, at))
         }
         switch id {
@@ -91,11 +91,11 @@ enum PeerMessage: Equatable {
         case 5: return .bitfield(Data(b[1...]))
         case 6: return .request(index: try u32(1), begin: try u32(5), length: try u32(9))
         case 7:
-            guard b.count >= 9 else { throw TransferError("peer 消息不完整") }
+            guard b.count >= 9 else { throw TransferError("Incomplete peer message") }
             return .piece(index: try u32(1), begin: try u32(5), block: Data(b[9...]))
         case 8: return .cancel(index: try u32(1), begin: try u32(5), length: try u32(9))
         case 20:
-            guard b.count >= 2 else { throw TransferError("peer 消息不完整") }
+            guard b.count >= 2 else { throw TransferError("Incomplete peer message") }
             return .extended(id: b[1], payload: Data(b[2...]))
         default: return .other(id)
         }
@@ -104,14 +104,14 @@ enum PeerMessage: Equatable {
 
 enum PeerWire {
     static let protocolName = Array("BitTorrent protocol".utf8)
-    /// 本客户端的 ut_metadata 扩展编号（对方发元数据给我们时用这个编号）
+    /// This client's ut_metadata extension number (the other side uses it when sending us metadata)
     static let localMetadataId: UInt8 = 1
-    /// ut_pex（BEP 11）：对方把它连着的 peer 告诉我们，DHT 不通时尤其有用
+    /// ut_pex (BEP 11): the other side tells us about peers it's connected to; especially useful when DHT doesn't work
     static let localPexId: UInt8 = 2
     static let blockSize = 16 * 1024
     static let metadataPieceSize = 16 * 1024
 
-    /// 握手：19 + 协议名 + 8 字节保留位（第 20 位 = 支持扩展协议）+ info_hash + peer_id
+    /// Handshake: 19 + protocol name + 8 reserved bytes (bit 20 = supports the extension protocol) + info_hash + peer_id
     static func handshake(infoHash: [UInt8], peerId: [UInt8]) -> Data {
         var d = Data([19])
         d.append(contentsOf: protocolName)
@@ -121,20 +121,20 @@ enum PeerWire {
         return d
     }
 
-    /// 校验对方握手，返回是否支持扩展协议
+    /// Verify the other side's handshake, returning whether it supports the extension protocol
     static func parseHandshake(_ data: Data, infoHash: [UInt8]) throws -> Bool {
         let b = [UInt8](data)
-        guard b.count == 68, b[0] == 19, Array(b[1..<20]) == protocolName else { throw TransferError("peer 握手无效") }
-        guard Array(b[28..<48]) == infoHash else { throw TransferError("peer 的种子不一致") }
+        guard b.count == 68, b[0] == 19, Array(b[1..<20]) == protocolName else { throw TransferError("Invalid peer handshake") }
+        guard Array(b[28..<48]) == infoHash else { throw TransferError("Peer has a different torrent") }
         return b[25] & 0x10 != 0
     }
 
-    /// 生成 peer_id：-CN0100- + 12 位随机
+    /// Generate a peer_id: -CN0100- + 12 random characters
     static func makePeerId() -> [UInt8] {
         Array("-CN0100-".utf8) + (0..<12).map { _ in UInt8.random(in: 0...255) }
     }
 
-    /// 扩展握手：声明 ut_metadata；已知元数据大小时一并告诉对方
+    /// Extension handshake: declare ut_metadata; also tell the other side the metadata size when known
     static func extendedHandshake(metadataSize: Int?) -> Data {
         let m = BValue.dict([("ut_metadata", .int(Int64(localMetadataId))), ("ut_pex", .int(Int64(localPexId)))])
         var pairs: [(String, BValue)] = [("m", m), ("v", BValue("Cloudn")), ("reqq", .int(250))]
@@ -156,7 +156,7 @@ enum PeerWire {
         case reject(piece: Int)
     }
 
-    /// ut_pex 消息里新增的 peer（IPv4 added + IPv6 added6）
+    /// Peers added in a ut_pex message (IPv4 added + IPv6 added6)
     static func parsePex(_ payload: Data) -> [PeerAddress] {
         guard let (v, _) = try? Bencode.decodePrefix(payload) else { return [] }
         var out: [PeerAddress] = []
@@ -167,7 +167,7 @@ enum PeerWire {
 
     static func parseMetadataMessage(_ payload: Data) throws -> MetadataMessage {
         let (head, used) = try Bencode.decodePrefix(payload)
-        guard let type = head["msg_type"]?.int, let piece = head["piece"]?.int else { throw TransferError("元数据消息无效") }
+        guard let type = head["msg_type"]?.int, let piece = head["piece"]?.int else { throw TransferError("Invalid metadata message") }
         switch type {
         case 0: return .request(piece: Int(piece))
         case 1:
@@ -190,7 +190,7 @@ enum PeerWire {
     }
 }
 
-/// 位图（第 0 块在最高位）
+/// Bitfield (piece 0 in the highest bit)
 struct Bitfield: Equatable {
     private(set) var bytes: [UInt8]
     let count: Int
@@ -204,7 +204,7 @@ struct Bitfield: Equatable {
         self.init(count: count)
         let src = [UInt8](data)
         for i in 0..<min(src.count, bytes.count) { bytes[i] = src[i] }
-        // 清掉超出块数的尾部位
+        // Clear trailing bits beyond the piece count
         if count % 8 != 0, !bytes.isEmpty { bytes[bytes.count - 1] &= UInt8(0xff << (8 - count % 8) & 0xff) }
     }
 

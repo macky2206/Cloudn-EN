@@ -2,23 +2,23 @@
 import Foundation
 import UserNotifications
 
-/// 下载完成 / 失败的本地通知（只在应用不在前台时发）。
-/// 后台期间完成（或失败）多个任务时合并成一条汇总（「12 个下载完成」），后来的替换先前的，不刷屏；
-/// 回到前台时计数清零。点通知打开应用后切到「下载」页
+/// Local notifications for finished / failed downloads (sent only when the app isn't in the foreground).
+/// Several tasks finishing (or failing) while in the background are merged into one summary ("12 downloads finished"), later ones replacing earlier ones, so it doesn't spam;
+/// counts reset on returning to the foreground. Tapping a notification opens the app on the Downloads tab
 enum Notifier {
-    /// 通知分组：系统通知中心里归在一起
+    /// Notification group: kept together in Notification Center
     static let threadIdentifier = "downloads"
-    /// 汇总通知的固定标识：同一标识再发会替换已送达的那条
+    /// Fixed identifier of the summary notification: posting again with it replaces the delivered one
     static let finishedIdentifier = "downloads.finished"
     static let failedIdentifier = "downloads.failed"
 
-    /// 这次在后台期间完成 / 失败的任务（名称；失败的带原因）
+    /// Tasks finished / failed during this background period (names; failed ones with reasons)
     @MainActor private static var finished: [String] = []
     @MainActor private static var failed: [(name: String, message: String)] = []
-    /// 上次响铃时间：替换汇总时短时间内不再响铃
+    /// Last time a sound played: when replacing the summary, don't play again within a short time
     @MainActor private static var lastSound = Date.distantPast
 
-    /// 第一次加入下载时请求权限；系统只会弹一次
+    /// Request permission the first time something is added to downloads; the system only prompts once
     static func requestAuthorizationIfNeeded() {
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
@@ -27,36 +27,36 @@ enum Notifier {
         }
     }
 
-    /// 一个任务下载完成（调用方已判断应用不在前台、用户打开了通知）
+    /// A task finished downloading (the caller has checked that the app isn't in the foreground and the user enabled notifications)
     @MainActor static func downloadFinished(_ name: String) {
         finished.append(name)
-        let (title, body) = summary(count: finished.count, names: finished, noun: "下载完成")
+        let (title, body) = summary(count: finished.count, names: finished, noun: "finished")
         post(title: title, body: body, identifier: finishedIdentifier)
     }
 
-    /// 一个任务下载失败
+    /// A task failed to download
     @MainActor static func downloadFailed(_ name: String, message: String) {
         failed.append((name, message))
         if failed.count == 1 {
-            post(title: "下载失败", body: "\(name)：\(message)", identifier: failedIdentifier)
+            post(title: "Download failed", body: "\(name): \(message)", identifier: failedIdentifier)
         } else {
-            let (title, body) = summary(count: failed.count, names: failed.map(\.name), noun: "下载失败")
+            let (title, body) = summary(count: failed.count, names: failed.map(\.name), noun: "failed")
             post(title: title, body: body, identifier: failedIdentifier)
         }
     }
 
-    /// 回到前台：重新开始计数（已送达的通知留在通知中心）
+    /// Back in the foreground: restart counting (delivered notifications stay in Notification Center)
     @MainActor static func resetSummary() {
         finished = []
         failed = []
     }
 
-    /// 1 个：标题「下载完成」、正文为文件名；多个：标题「12 个下载完成」、正文列出最近几个
+    /// 1: title "Download finished", body is the file name; several: title "12 downloads finished", body lists the most recent few
     static func summary(count: Int, names: [String], noun: String) -> (title: String, body: String) {
-        guard count > 1 else { return (noun, names.last ?? "") }
-        let recent = names.suffix(3).reversed().joined(separator: "、")
-        let body = count > 3 ? "\(recent) 等 \(count) 个文件" : recent
-        return ("\(count) 个\(noun)", body)
+        guard count > 1 else { return ("Download \(noun)", names.last ?? "") }
+        let recent = names.suffix(3).reversed().joined(separator: ", ")
+        let body = count > 3 ? "\(recent) and \(count - 3) more" : recent
+        return ("\(count) downloads \(noun)", body)
     }
 
     @MainActor private static func post(title: String, body: String, identifier: String) {
@@ -64,7 +64,7 @@ enum Notifier {
         content.title = title
         content.body = body
         content.threadIdentifier = threadIdentifier
-        // 连续替换汇总时只在隔了一会儿才响铃，避免一批任务完成时连响
+        // When replacing the summary repeatedly, only play a sound after a gap, so a batch finishing doesn't ring over and over
         let now = Date()
         if now.timeIntervalSince(lastSound) > 30 {
             content.sound = .default
@@ -83,8 +83,8 @@ enum Notifier {
     }
 }
 
-/// 点了下载通知：打开应用后切到「下载」页。
-/// AppDelegate 在启动时把自己设为通知中心代理（见 AppDelegate.swift），这里补上点通知的回调
+/// Tapped a download notification: open the app and switch to the Downloads tab.
+/// AppDelegate sets itself as the notification center delegate at launch (see AppDelegate.swift); this adds the tap callback
 extension AppDelegate {
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {

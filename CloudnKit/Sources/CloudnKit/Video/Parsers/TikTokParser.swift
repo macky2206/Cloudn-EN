@@ -231,7 +231,7 @@ struct TikTokParser: VideoParser {
         let play = firstNonNull(video, ["play_addr", "playAddr"])
         if let url = preferredVideoURL(play) {
             let w = firstInt(play, ["width"], fallback: video["width"].int)
-            /// String / array / object with url_list → list of direct links (the reference implementation's media_urls)
+            let h = firstInt(play, ["height"], fallback: video["height"].int)
             return [OverseasVariants.Option(url: url, quality: label(w, h, hevc: false))]
         }
         let download = firstNonNull(video, ["download_addr", "downloadAddr"])
@@ -248,7 +248,7 @@ struct TikTokParser: VideoParser {
         return ""
     }
 
-    /// 字符串 / 数组 / 带 url_list 的对象 → 直链列表（参考实现的 media_urls）
+    /// String / array / object with url_list → list of direct links (the reference implementation's media_urls)
     static func mediaURLs(_ data: JSON) -> [String] {
         if let s = data.raw as? String {
             if s.hasPrefix("//") { return ["https:" + s] }

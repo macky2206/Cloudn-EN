@@ -1,1 +1,10 @@
+.github/workflows/live.yml
+.github/workflows/release.yml
+.github/workflows/screenshots.yml
+.gitignore
+Cloudn.xcodeproj/project.pbxproj
+CloudnKit/Tests/Server/test_server.py
+Config/Info.plist
 README.md
+design/icon/gen_appicon.py
+design/icons/gen_solid.py

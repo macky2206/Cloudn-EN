@@ -11,6 +11,6 @@ CloudnKit/.build/
 CloudnKit/.swiftpm/
 *.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/
 __pycache__/
-# 截图工作流写进 wip-shots 分支的预览图（不进 main）
+# Preview images the screenshots workflow writes to the wip-shots branch (not committed to main)
 preview/
 /xtool/

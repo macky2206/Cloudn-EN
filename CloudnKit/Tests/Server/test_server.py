@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""下载引擎集成测试用的本地服务器：Range、无 Range、慢速、HLS。"""
+"""Local server for download engine integration tests: Range, no Range, slow, HLS."""
 import http.server, re, sys, time, socketserver
 
 def payload(size):

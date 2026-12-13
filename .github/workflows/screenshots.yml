@@ -1,8 +1,8 @@
 name: Screenshots
 
-# 在模拟器里以截图模式（-CloudnScreenshot <页面>，仅 Debug 构建，固定演示数据，见 Cloudn/App/ScreenshotMode.swift）启动应用，
-# 逐页截 4 种条件：浅色 light / 深色 dark / 最大辅助字号 a11y / iPad，按「页面-条件.png」命名，打包成 screenshots 产物：
-# 用来检查界面和给 README 配图
+# Launches the app in the simulator in screenshot mode (-CloudnScreenshot <screen>, Debug builds only, fixed demo data, see Cloudn/App/ScreenshotMode.swift),
+# captures each screen under 4 conditions: light / dark / largest accessibility text a11y / iPad, named "screen-condition.png", and packages them as the screenshots artifact:
+# used to check the UI and for README images
 on:
   workflow_dispatch:
   push:
@@ -66,7 +66,7 @@ jobs:
           echo "PHONE=$PHONE" >> "$GITHUB_ENV"
           echo "PAD=$PAD" >> "$GITHUB_ENV"
           echo "iPhone: $PHONE_NAME $PHONE / iPad: $PAD_NAME $PAD / $RUNTIME"
-          # iPhone 先开始启动，和编译并行；iPad 等 iPhone 截完再启动（两台同时跑时首次启动应用会卡很久）
+          # Start booting the iPhone first, in parallel with the build; boot the iPad after the iPhone is done (with both running, the app's first launch hangs for a long time)
           xcrun simctl boot "$PHONE"
 
       - name: Build for simulator
@@ -78,9 +78,9 @@ jobs:
             grep -E 'error:|BUILD (SUCCEEDED|FAILED)' build.log | head -200
             return $status
           }
-          # 本地签名（ad-hoc）才有钥匙串等权限；不行再退回不签名
+          # Only a local (ad-hoc) signature gets Keychain and similar entitlements; fall back to unsigned if that fails
           build CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
-            || { echo "::warning::ad-hoc 签名构建失败，改为不签名"; build CODE_SIGNING_ALLOWED=NO; }
+            || { echo "::warning::ad-hoc signed build failed, building unsigned instead"; build CODE_SIGNING_ALLOWED=NO; }
 
       - name: Locate app
         run: |
@@ -95,41 +95,41 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p "$SHOTS"
-          # 页面:等待秒数（页面清单见 Cloudn/App/ScreenshotMode.swift 的 Screen）
+          # screen:wait seconds (see Screen in Cloudn/App/ScreenshotMode.swift for the screen list)
           SCREENS="resolve:6 resolve-empty:5 clipboard:6 detect:5 resolving:5 collecting:6 resolve-failed:6
             video:6 video-added:6 video-bili:6 collection:6 batch:6
             share:6 share-select:7 share-password:6 share-expired:6 share-guest:6 save:8
             sniffer:8 sniffer-list:9 sniffer-record:9
             downloads:10 downloads-empty:5 downloads-group:8 preview-image:6 preview-text:6
             me:6 me-empty:5 account-list:6 drive:6 settings:5 github:9"
-          prepare() {  # 启动完成 → 干净的状态栏 → 安装
+          prepare() {  # boot complete → clean status bar → install
             xcrun simctl boot "$1" 2>/dev/null || true
             xcrun simctl bootstatus "$1" -b
             xcrun simctl status_bar "$1" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
               --cellularMode active --cellularBars 4 --operatorName '' --batteryState charged --batteryLevel 100
             xcrun simctl install "$1" "$APP"
           }
-          launch() {  # udid 页面 [其他启动参数…]
+          launch() {  # udid screen [other launch args…]
             local udid=$1 screen=$2
             shift 2
             xcrun simctl terminate "$udid" "$BID" >/dev/null 2>&1 || true
             xcrun simctl launch "$udid" "$BID" -CloudnScreenshot "$screen" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "$@"
           }
-          collect_log() {  # 应用日志（截图模式的临时目录里）一并放进产物，排查用
+          collect_log() {  # include the app log (in screenshot mode's temp dir) in the artifact for troubleshooting
             local dir
             dir=$(xcrun simctl get_app_container "$1" "$BID" data 2>/dev/null) || return 0
             cp "$dir/tmp/CloudnScreenshot/support/logs/cloudn.log" "$SHOTS/log-$2.txt" 2>/dev/null || true
           }
-          snap() {  # udid 文件名：几乎全白的图（应用还在启动）多等一会儿重截，最多两次
+          snap() {  # udid filename: an almost all-white image (app still launching) waits a bit and retakes, at most twice
             local file="$SHOTS/$2.png" try
             for try in 1 2 3; do
-              xcrun simctl io "$1" screenshot --type=png "$file" >/dev/null 2>&1 || { echo "::warning::$2 截图失败"; return; }
+              xcrun simctl io "$1" screenshot --type=png "$file" >/dev/null 2>&1 || { echo "::warning::$2 screenshot failed"; return; }
               [ "$(stat -f%z "$file")" -gt 150000 ] && return
-              echo "$2 像是还没画出来，重截（${try}）"
+              echo "$2 looks like it hasn't rendered yet, retaking (${try})"
               sleep 5
             done
           }
-          shoot_all() {  # udid 条件
+          shoot_all() {  # udid condition
             local udid=$1 condition=$2 entry screen wait
             for entry in $SCREENS; do
               screen=${entry%%:*}; wait=${entry##*:}
@@ -141,18 +141,18 @@ jobs:
           }
 
           prepare "$PHONE"
-          # 第一次启动较慢（dyld 缓存、字体），先空跑一次
+          # The first launch is slow (dyld cache, fonts), so do a dry run first
           launch "$PHONE" resolve; sleep 15
           xcrun simctl ui "$PHONE" appearance light
           shoot_all "$PHONE" light
           xcrun simctl ui "$PHONE" appearance dark
           shoot_all "$PHONE" dark
-          # 最大辅助字号（浅色）
+          # Largest accessibility text size (light)
           xcrun simctl ui "$PHONE" appearance light
           xcrun simctl ui "$PHONE" content_size accessibility-extra-extra-extra-large
           shoot_all "$PHONE" a11y
           xcrun simctl ui "$PHONE" content_size large
-          # 主题色：赭石（浅色下对比度最低的预设）、墨黑（与正文同色），浅色 / 深色各一套
+          # Accent colors: ochre (the lowest-contrast preset in light mode) and ink (same as body text), one set each for light / dark
           THEME_SCREENS="resolve:6 video:6 share-select:7 downloads-group:8 me:6"
           for theme in ochre:A0682A ink:2B2A27; do
             name=${theme%%:*}; hex=${theme##*:}
@@ -177,14 +177,14 @@ jobs:
           collect_log "$PAD" ipad
           ls -la "$SHOTS"
           {
-            echo "## 截图（${PHONE_NAME} / ${PAD_NAME}）"
+            echo "## Screenshots (${PHONE_NAME} / ${PAD_NAME})"
             echo
-            echo "条件：light 浅色 · dark 深色 · a11y 最大辅助字号 · ipad iPad 浅色 · ochre / ink 赭石 / 墨黑主题色"
+            echo "Conditions: light · dark · a11y largest accessibility text · ipad iPad light · ochre / ink accent colors"
             echo
             ls "$SHOTS" | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # 调试用（仅 wip-shots 分支）：把缩小的 JPEG 提交回该分支，方便不下载产物也能查看
+      # For debugging (wip-shots branch only): commit downscaled JPEGs back to that branch so they can be viewed without downloading the artifact
       - name: Publish previews to wip-shots
         if: always() && github.ref == 'refs/heads/wip-shots'
         run: |
@@ -199,7 +199,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          # 按提交命名，修改前后的截图各自留在对应的运行里（保留 90 天）
+          # Named by commit, so before/after screenshots stay in their respective runs (kept 90 days)
           name: screenshots-${{ github.sha }}
           path: screenshots
           retention-days: 90

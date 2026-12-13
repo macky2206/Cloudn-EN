@@ -1,14 +1,14 @@
 name: Release
 
-# 推送 v* 标签（如 v1.0.0）时：构建未签名 IPA，按 docs/release-notes/<标签>.md 发布 GitHub Release。
-# 应用内「检查更新」读取 Releases 里第一个 .ipa 附件。
+# On pushing a v* tag (e.g. v1.0.0): build an unsigned IPA and publish a GitHub Release using docs/release-notes/<tag>.md.
+# The in-app "Check for Updates" reads the first .ipa asset in Releases.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "要发布的标签（如 v1.0.0）；标签不存在时在当前分支的最新提交上创建"
+        description: "Tag to release (e.g. v1.0.0); if the tag doesn't exist it is created on the latest commit of the current branch"
         required: true
 
 permissions:
@@ -28,10 +28,10 @@ jobs:
       - name: Check out tag
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
-          # 标签已存在就构建标签所指的提交；否则构建当前提交，发布时由 gh 在这个提交上创建标签
+          # If the tag exists, build the commit it points to; otherwise build the current commit, and gh creates the tag on it when publishing
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then git checkout -q "$TAG"; fi
           echo "TARGET_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          echo "构建 $TAG @ $(git rev-parse --short HEAD)"
+          echo "Building $TAG @ $(git rev-parse --short HEAD)"
       - uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
@@ -40,8 +40,8 @@ jobs:
           TAG="${{ steps.tag.outputs.tag }}"
           VERSION=$(grep -m1 'MARKETING_VERSION' Cloudn.xcodeproj/project.pbxproj | sed -E 's/.*= *([^;]+);/\1/')
           echo "tag=$TAG marketing=$VERSION"
-          [ "v$VERSION" = "$TAG" ] || { echo "::error::标签 $TAG 与 MARKETING_VERSION $VERSION 不一致"; exit 1; }
-          [ -f "docs/release-notes/$TAG.md" ] || { echo "::error::缺少 docs/release-notes/$TAG.md"; exit 1; }
+          [ "v$VERSION" = "$TAG" ] || { echo "::error::Tag $TAG doesn't match MARKETING_VERSION $VERSION"; exit 1; }
+          [ -f "docs/release-notes/$TAG.md" ] || { echo "::error::Missing docs/release-notes/$TAG.md"; exit 1; }
       - name: Build unsigned IPA
         run: |
           set -o pipefail
@@ -111,6 +111,6 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add altstore.json
-            git commit -m "更新侧载软件源 altstore.json ($TAG)"
+            git commit -m "Update sideload source altstore.json ($TAG)"
             git push origin main || true
           fi

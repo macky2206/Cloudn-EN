@@ -19,7 +19,7 @@
 	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<!-- 网盘直链、BT tracker 等常有 http 地址 -->
+		<!-- Drive direct links, BT trackers, etc. often use http URLs -->
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
@@ -27,7 +27,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>BitTorrent 种子</string>
+			<string>BitTorrent Torrent</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -44,7 +44,7 @@
 			<key>UTTypeIdentifier</key>
 			<string>org.bittorrent.torrent</string>
 			<key>UTTypeDescription</key>
-			<string>BitTorrent 种子</string>
+			<string>BitTorrent Torrent</string>
 			<key>UTTypeConformsTo</key>
 			<array>
 				<string>public.data</string>

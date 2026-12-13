@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**18 / 302 files done · 361 / 8744 source lines (4.1%)**
+**27 / 302 files done · 426 / 8744 source lines (4.9%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -8,11 +8,11 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 
 | File | Original | Remaining | Status |
 |---|---:|---:|---|
-| `.github/workflows/live.yml` | 6 | 6 | ⬜ todo |
-| `.github/workflows/release.yml` | 8 | 8 | ⬜ todo |
-| `.github/workflows/screenshots.yml` | 21 | 21 | ⬜ todo |
-| `.gitignore` | 1 | 1 | ⬜ todo |
-| `Cloudn.xcodeproj/project.pbxproj` | 2 | 2 | ⬜ todo |
+| `.github/workflows/live.yml` | 6 | 0 | ✅ done |
+| `.github/workflows/release.yml` | 8 | 0 | ✅ done |
+| `.github/workflows/screenshots.yml` | 21 | 0 | ✅ done |
+| `.gitignore` | 1 | 0 | ✅ done |
+| `Cloudn.xcodeproj/project.pbxproj` | 2 | 0 | ✅ done |
 | `Cloudn/App/AppDelegate.swift` | 4 | 4 | ⬜ todo |
 | `Cloudn/App/AppModel.swift` | 61 | 61 | ⬜ todo |
 | `Cloudn/App/CloudnApp.swift` | 14 | 14 | ⬜ todo |
@@ -285,16 +285,16 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Tests/CloudnKitTests/XunleiKoulingTests.swift` | 9 | 9 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/YouTubeTests.swift` | 20 | 20 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/ZhihuBiliWeiboTests.swift` | 53 | 53 | ⬜ todo |
-| `CloudnKit/Tests/Server/test_server.py` | 5 | 5 | ⬜ todo |
+| `CloudnKit/Tests/Server/test_server.py` | 5 | 4 | ✅ done |
 | `CloudnShare/ShareViewController.swift` | 33 | 33 | ⬜ todo |
 | `CloudnWidget/CloudnWidgetBundle.swift` | 32 | 32 | ⬜ todo |
 | `CloudnWidget/DownloadActivityAttributes.swift` | 11 | 11 | ⬜ todo |
-| `Config/Info.plist` | 3 | 3 | ⬜ todo |
+| `Config/Info.plist` | 3 | 0 | ✅ done |
 | `PRIVACY.md` | 36 | 0 | ✅ done |
 | `README.md` | 130 | 1 | ✅ done |
 | `altstore.json` | 8 | 0 | ✅ done |
-| `design/icon/gen_appicon.py` | 2 | 2 | ⬜ todo |
-| `design/icons/gen_solid.py` | 17 | 17 | ⬜ todo |
+| `design/icon/gen_appicon.py` | 2 | 0 | ✅ done |
+| `design/icons/gen_solid.py` | 17 | 0 | ✅ done |
 | `docs/release-notes/v1.0.0.md` | 25 | 0 | ✅ done |
 | `docs/release-notes/v1.1.0.md` | 18 | 0 | ✅ done |
 | `docs/release-notes/v1.1.1.md` | 7 | 0 | ✅ done |

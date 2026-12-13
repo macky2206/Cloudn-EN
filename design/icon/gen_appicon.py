@@ -1,5 +1,5 @@
-# 应用图标：纸色底 + 陶土实心云，云里挖出向下箭头
-# 用法：python gen_appicon.py <输出目录>（依赖 picosvg、cairosvg）
+# App icon: paper-colored background + solid terracotta cloud with a down arrow cut out
+# Usage: python gen_appicon.py <output dir> (requires picosvg, cairosvg)
 import sys, cairosvg
 from picosvg import svg_pathops as sp
 from picosvg.svg_types import SVGPath, SVGCircle, SVGRect

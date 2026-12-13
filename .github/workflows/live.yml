@@ -1,7 +1,7 @@
 name: Live parse check
 
-# 每日用真实链接解析海外平台与 Google 云端硬盘 / OneDrive / 阿里云盘分享，接口一变就能当天发现（失败时 GitHub 会给仓库所有者发邮件）。
-# 国内平台从海外服务器访问会被拦，不在这里巡检。
+# Daily: parse international platforms and Google Drive / OneDrive / Aliyun Drive shares with real links, so API changes are caught the same day (GitHub emails the repo owner on failure).
+# Chinese platforms block access from overseas servers, so they aren't checked here.
 on:
   schedule:
     - cron: "37 1 * * *"
@@ -10,7 +10,7 @@ on:
 jobs:
   live:
     name: Live parse (macOS)
-    # macOS：YouTube 签名求解要用 JavaScriptCore
+    # macOS: YouTube signature solving needs JavaScriptCore
     runs-on: macos-15
     timeout-minutes: 40
     steps:
@@ -28,9 +28,9 @@ jobs:
         if: always()
         run: |
           {
-            echo "## 在线巡检 $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "## Live check $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo
-            echo "| 平台 | 结果 | 说明 |"
+            echo "| Platform | Result | Notes |"
             echo "|---|---|---|"
-            sort "${{ runner.temp }}/live-report.md" 2>/dev/null || echo "| - | ❌ | 没有生成报告（编译失败？） |"
+            sort "${{ runner.temp }}/live-report.md" 2>/dev/null || echo "| - | ❌ | No report generated (build failed?) |"
           } >> "$GITHUB_STEP_SUMMARY"

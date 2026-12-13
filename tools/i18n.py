@@ -3,6 +3,7 @@
 
   python tools/i18n.py dump <file>          print lines containing Chinese, with line numbers
   python tools/i18n.py apply <file> <json>  replace lines: JSON object {"<lineno>": "<new line>"}
+  python tools/i18n.py batch <json>         apply many files: {"<file>": {"<lineno>": "<new line>"}}, then mark them done
   python tools/i18n.py done <file>...       mark files finished (remaining Chinese is functional)
   python tools/i18n.py progress             regenerate TRANSLATION_PROGRESS.md
 """
@@ -36,19 +37,34 @@ def dump(f):
             print(f"{i}\t{l}")
 
 
-def apply(f, mapping_path):
+def apply(f, mapping_path=None, mapping=None):
     p = ROOT / f
     raw = p.read_bytes().decode("utf-8")
     nl = "\r\n" if "\r\n" in raw else "\n"
     lines = raw.split(nl)
-    mapping = json.loads(Path(mapping_path).read_text(encoding="utf-8"))
+    if mapping is None:
+        mapping = json.loads(Path(mapping_path).read_text(encoding="utf-8"))
     for k, v in mapping.items():
         i = int(k) - 1
         if not 0 <= i < len(lines):
             sys.exit(f"line {k} out of range in {f}")
-        lines[i] = v
+        old = lines[i]
+        lines[i] = old[: len(old) - len(old.lstrip())] + v.lstrip()  # keep original indentation
     p.write_bytes(nl.join(lines).encode("utf-8"))
     print(f"{f}: {len(mapping)} lines replaced, {cjk_lines(nl.join(lines))} lines with Chinese remain")
+
+
+def batch(path):
+    files = json.loads(Path(path).read_text(encoding="utf-8"))
+    for f, m in files.items():
+        apply(f, mapping=m)
+    mark_done(files)
+
+
+def dump_many(files):
+    for f in files:
+        print(f"===== {f}")
+        dump(f)
 
 
 def mark_done(files):
@@ -96,5 +112,5 @@ def progress():
 
 if __name__ == "__main__":
     cmd, *a = sys.argv[1:] or ["progress"]
-    {"dump": lambda: dump(a[0]), "apply": lambda: apply(a[0], a[1]),
+    {"dump": lambda: dump_many(a), "batch": lambda: batch(a[0]), "apply": lambda: apply(a[0], a[1]),
      "done": lambda: mark_done(a), "progress": progress}[cmd]()

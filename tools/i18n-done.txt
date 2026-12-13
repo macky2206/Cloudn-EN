@@ -212,10 +212,12 @@ CloudnKit/Sources/CloudnKit/Video/VideoParseService.swift
 CloudnKit/Tests/CloudnKitTests/AliyunDriveTests.swift
 CloudnKit/Tests/CloudnKitTests/BackgroundHandoffTests.swift
 CloudnKit/Tests/CloudnKitTests/ChunkSchedulerTests.swift
+CloudnKit/Tests/CloudnKitTests/Cloud189Tests.swift
 CloudnKit/Tests/CloudnKitTests/CollectionProgressTests.swift
 CloudnKit/Tests/CloudnKitTests/CollectionsSubtitlesTests.swift
 CloudnKit/Tests/CloudnKitTests/CredentialRenewalTests.swift
 CloudnKit/Tests/CloudnKitTests/CryptoTests.swift
+CloudnKit/Tests/CloudnKitTests/DomesticParserTests.swift
 CloudnKit/Tests/CloudnKitTests/DouyinRaceTests.swift
 CloudnKit/Tests/CloudnKitTests/DownloadEngineTests.swift
 CloudnKit/Tests/CloudnKitTests/DownloadImportTests.swift
@@ -259,6 +261,7 @@ CloudnKit/Tests/CloudnKitTests/StabilityTests.swift
 CloudnKit/Tests/CloudnKitTests/TSRemuxerTests.swift
 CloudnKit/Tests/CloudnKitTests/TorrentTests.swift
 CloudnKit/Tests/CloudnKitTests/UpdateCheckerTests.swift
+CloudnKit/Tests/CloudnKitTests/Upload115Tests.swift
 CloudnKit/Tests/CloudnKitTests/UploadDriveTests.swift
 CloudnKit/Tests/CloudnKitTests/UploadSupportTests.swift
 CloudnKit/Tests/CloudnKitTests/VideoTests.swift

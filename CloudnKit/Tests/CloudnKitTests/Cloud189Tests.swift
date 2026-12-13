@@ -2,7 +2,7 @@ import XCTest
 @testable import CloudnKit
 
 final class Cloud189Tests: XCTestCase {
-    // MARK: 链接识别
+    // MARK: Link detection
 
     func testShareTargets() {
         XCTAssertEqual(Cloud189Resolver.shareTarget("https://cloud.189.cn/t/AbCdEf123")?.id, "AbCdEf123")
@@ -28,7 +28,7 @@ final class Cloud189Tests: XCTestCase {
         XCTAssertEqual(p?.pwd, "ab12")
     }
 
-    // MARK: 凭据
+    // MARK: Credentials
 
     func testCredentialForms() throws {
         let cred = Cloud189Credential(accessToken: "acc", refreshToken: "ref", sessionKey: "sk", sessionSecret: "ss", loginName: "u@189.cn")
@@ -58,7 +58,7 @@ final class Cloud189Tests: XCTestCase {
         XCTAssertEqual(merged, Cloud189Credential(accessToken: "a1", refreshToken: "r1", sessionKey: "s2", sessionSecret: "x2", loginName: "n"))
     }
 
-    // MARK: 分享
+    // MARK: Shares
 
     func testShareMetaAndBigIds() throws {
         let info = try XCTUnwrap(JSON(text: #"{"res_code":0,"shareId":123456789,"shareMode":1,"isFolder":true,"fileId":72311113563862345,"fileName":"电影","fileSize":0}"#))
@@ -102,15 +102,15 @@ final class Cloud189Tests: XCTestCase {
     }
 
     func testShareErrors() throws {
-        XCTAssertEqual(Cloud189Resolver.shareError(JSON(text: #"{"res_code":"ShareNotFound","res_message":"x"}"#)!)?.message, "天翼云盘分享不存在或已被取消")
-        XCTAssertEqual(Cloud189Resolver.shareError(JSON(text: #"{"res_code":"ShareAuditWaiting"}"#)!)?.message, "天翼云盘分享正在审核中，请稍后再试")
+        XCTAssertEqual(Cloud189Resolver.shareError(JSON(text: #"{"res_code":"ShareNotFound","res_message":"x"}"#)!)?.message, "The Tianyi Cloud share doesn't exist or was cancelled")
+        XCTAssertEqual(Cloud189Resolver.shareError(JSON(text: #"{"res_code":"ShareAuditWaiting"}"#)!)?.message, "The Tianyi Cloud share is under review; try again later")
         XCTAssertNil(Cloud189Resolver.shareError(JSON(text: #"{"res_code":0}"#)!))
         XCTAssertNil(Cloud189Resolver.apiError(JSON(text: #"{"res_code":0,"res_message":"成功"}"#)!, status: 200))
         XCTAssertEqual(Cloud189Resolver.apiError(JSON(text: #"{"errorCode":"InvalidSessionKey","errorMsg":"x"}"#)!, status: 400), Cloud189Resolver.expired)
-        XCTAssertEqual(Cloud189Resolver.apiError(JSON(text: #"{"res_code":"FileAlreadyExists"}"#)!, status: 200)?.message, "目标位置已有同名文件")
+        XCTAssertEqual(Cloud189Resolver.apiError(JSON(text: #"{"res_code":"FileAlreadyExists"}"#)!, status: 200)?.message, "A file with the same name already exists at the destination")
         XCTAssertEqual(Cloud189Resolver.apiError(JSON(text: #"{"errorVO":{"errorCode":"ShareCreateOverload"}}"#)!, status: 200)?.message,
-                       "今日分享次数已达上限，请明天再试")
-        XCTAssertEqual(Cloud189Resolver.apiError(JSON(text: #"{"res_code":"Other","res_message":"出错了"}"#)!, status: 200)?.message, "天翼云盘：出错了")
+                       "Today's share limit is reached; try again tomorrow")
+        XCTAssertEqual(Cloud189Resolver.apiError(JSON(text: #"{"res_code":"Other","res_message":"出错了"}"#)!, status: 200)?.message, "Tianyi Cloud: 出错了")
         XCTAssertEqual(Cloud189Resolver.apiError(JSON(text: "{}")!, status: 500)?.code, 500)
         XCTAssertTrue(Cloud189Resolver.isSessionError(#"{"res_code":"InvalidSessionKey"}"#))
         XCTAssertTrue(Cloud189Resolver.isSessionError("userSessionBO is null"))
@@ -122,7 +122,7 @@ final class Cloud189Tests: XCTestCase {
         XCTAssertEqual(Cloud189Resolver.cleanDownloadURL("//x.cn/y"), "https://x.cn/y")
     }
 
-    // MARK: 请求签名
+    // MARK: Request signing
 
     func testSignatureSorting() {
         let sig = Cloud189Resolver.sign([("shareId", "456"), ("fileId", "123"), ("dt", "1"), ("Timestamp", "1700000000000"), ("AppKey", "600100422")])
@@ -164,7 +164,7 @@ final class Cloud189Tests: XCTestCase {
         XCTAssertEqual(Cloud189Resolver.query([("a", "1&2"), ("b", "x y")]), "a=1%262&b=x%20y")
     }
 
-    // MARK: 我的网盘
+    // MARK: My Drive
 
     func testDriveParsing() throws {
         XCTAssertEqual(Cloud189Resolver.taskInfos([ShareFile(fid: "1", name: "a\"b", size: 0, isDirectory: true),
@@ -197,7 +197,7 @@ final class Cloud189Tests: XCTestCase {
         XCTAssertNotNil(PasswordLogins.provider(for: .cloud189))
     }
 
-    // MARK: 上传
+    // MARK: Uploads
 
     func testPartSize() {
         let mb: Int64 = 1 << 20
@@ -251,7 +251,7 @@ final class Cloud189Tests: XCTestCase {
         XCTAssertEqual(h["SessionKey"], "sk-1")
         XCTAssertEqual(h["PkId"], "pk1")
         XCTAssertEqual(h["X-Request-Date"], "1700000000000")
-        // EncryptionText 用私钥解开就是 uuid
+        // EncryptionText decrypted with the private key is the uuid
         let cipher = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(h["EncryptionText"])))
         XCTAssertEqual(Self.decrypt(Array(cipher)), Array("0123456789abcdef0123".utf8))
         let k = Cloud189Resolver.randomUUIDKey()
@@ -260,12 +260,12 @@ final class Cloud189Tests: XCTestCase {
 
     // MARK: RSA
 
-    /// 测试用 512 位密钥（openssl genrsa 512）
+    /// 512-bit test key (openssl genrsa 512)
     static let testPublicKey = "MFwwDQYJKoZIhvcNAQEBBQADSwAwSAJBALhhXKM0EVBf9E461bt5jSoGuWOb//3iFUk7WXYBLPb/bFa/FD/nVsKeoYep7E0jrk4uW3sXK8z1b/k1nHXPNWECAwEAAQ=="
     static let testModulus = "b8615ca33411505ff44e3ad5bb798d2a06b9639bfffde215493b5976012cf6ff6c56bf143fe756c29ea187a9ec4d23ae4e2e5b7b172bccf56ff9359c75cf3561"
     static let testPrivate = "72da73525684d2847332a803ab9cb40a91d5b9eedb2fd33d5f38d12968e211994af02a8435eaeb86890307f1aa4f80619d03992805914119d64d54f69dd5b681"
 
-    /// 私钥解密并去掉 PKCS#1 v1.5 填充
+    /// Decrypt with the private key and strip PKCS#1 v1.5 padding
     static func decrypt(_ cipher: [UInt8]) -> [UInt8]? {
         guard let n = BigUInt(hex: testModulus), let d = BigUInt(hex: testPrivate) else { return nil }
         let em = BigUInt(bytes: cipher).power(d, modulus: n).bytes(length: 64)
@@ -285,12 +285,12 @@ final class Cloud189Tests: XCTestCase {
         XCTAssertEqual(hex.count, 128)
         XCTAssertEqual(hex, hex.uppercased())
         XCTAssertEqual(Self.decrypt(try XCTUnwrap(Crypto.bytes(hex: hex))), Array("13800138000".utf8))
-        // 超过 k - 11 字节不能加密
+        // More than k - 11 bytes can't be encrypted
         XCTAssertNil(Cloud189RSA.encrypt([UInt8](repeating: 1, count: 54), key: key))
         XCTAssertNil(Cloud189RSA.parse("bm90IGEga2V5"))
     }
 
-    // MARK: 登录
+    // MARK: Sign-in
 
     func testLoginParams() throws {
         let redirect = "https://open.e.189.cn/api/logbox/separate/web/index.html?appId=9317140619&lt=LT123&reqId=REQ456"
@@ -315,9 +315,9 @@ final class Cloud189Tests: XCTestCase {
 
     func testLoginErrors() {
         XCTAssertNil(Cloud189Login.loginError(JSON(text: #"{"result":0,"toUrl":"https://x"}"#)!))
-        XCTAssertEqual(Cloud189Login.loginError(JSON(text: #"{"result":-133,"mobile":"x"}"#)!)?.message, "天翼云盘要求短信验证新设备，请改用网页登录")
-        XCTAssertEqual(Cloud189Login.loginError(JSON(text: #"{"result":-2,"msg":"密码错误"}"#)!)?.message, "天翼云盘登录失败：密码错误")
-        XCTAssertEqual(Cloud189Login.loginError(JSON(text: #"{"result":-1,"msg":"请输入验证码"}"#)!)?.message, "天翼云盘要求输入验证码，请改用网页登录")
+        XCTAssertEqual(Cloud189Login.loginError(JSON(text: #"{"result":-133,"mobile":"x"}"#)!)?.message, "Tianyi Cloud requires SMS to verify the new device; use web sign-in instead")
+        XCTAssertEqual(Cloud189Login.loginError(JSON(text: #"{"result":-2,"msg":"密码错误"}"#)!)?.message, "Tianyi Cloud sign-in failed: 密码错误")
+        XCTAssertEqual(Cloud189Login.loginError(JSON(text: #"{"result":-1,"msg":"请输入验证码"}"#)!)?.message, "Tianyi Cloud requires a verification code; use web sign-in instead")
     }
 
     func testCookieJar() {
@@ -327,13 +327,13 @@ final class Cloud189Tests: XCTestCase {
         XCTAssertEqual(jar.header, "a=3; b=2")
     }
 
-    // MARK: 新设备短信校验
+    // MARK: New-device SMS verification
 
     func testJarDeviceId() {
         let jar = Cloud189Login.Jar(header: "JSESSIONID=abc; LT=x=y", deviceId: "DEV1")
         XCTAssertEqual(jar.header, "JSESSIONID=abc; LT=x=y")
         XCTAssertEqual(jar.header(for: "https://open.e.189.cn/api/logbox/oauth2/loginSubmit.do"), "JSESSIONID=abc; LT=x=y; DEVICEID=DEV1")
-        // cloud.189.cn 不带 DEVICEID
+        // cloud.189.cn has no DEVICEID
         XCTAssertEqual(jar.header(for: "https://cloud.189.cn/api/portal/unifyLoginForPC.action"), "JSESSIONID=abc; LT=x=y")
         jar.merge([("DEVICEID", "DEV2"), ("c", "1")])
         XCTAssertEqual(jar.deviceId, "DEV2")
@@ -407,20 +407,20 @@ final class Cloud189Tests: XCTestCase {
     }
 
     func testSMSErrors() {
-        XCTAssertNil(Cloud189Login.smsError(JSON(text: #"{"result":0,"msg":"发送成功"}"#)!, action: "发送验证码"))
-        XCTAssertNil(Cloud189Login.smsError(JSON(text: #"{"result":"0"}"#)!, action: "验证"))
-        XCTAssertEqual(Cloud189Login.smsError(JSON(text: #"{"result":-1,"msg":"短信验证码错误"}"#)!, action: "验证")?.message,
-                       "天翼云盘验证失败：短信验证码错误")
-        XCTAssertEqual(Cloud189Login.smsError(JSON(text: #"{"result":-9}"#)!, action: "发送验证码")?.message, "天翼云盘发送验证码失败（-9）")
-        XCTAssertEqual(Cloud189Login.smsError(JSON(text: #"{"result":-2,"msg":"请输入图形验证码"}"#)!, action: "发送验证码")?.message,
-                       "天翼云盘要求输入图形验证码，请改用网页登录")
-        XCTAssertEqual(Cloud189Login.smsError(JSON(text: #"{"result":-3,"msg":"登录信息已失效"}"#)!, action: "验证")?.message,
-                       "天翼云盘登录已超时，请重新用账号密码登录后再获取验证码")
+        XCTAssertNil(Cloud189Login.smsError(JSON(text: #"{"result":0,"msg":"发送成功"}"#)!, action: "send the verification code"))
+        XCTAssertNil(Cloud189Login.smsError(JSON(text: #"{"result":"0"}"#)!, action: "verify"))
+        XCTAssertEqual(Cloud189Login.smsError(JSON(text: #"{"result":-1,"msg":"短信验证码错误"}"#)!, action: "verify")?.message,
+                       "Tianyi Cloud failed to verify: 短信验证码错误")
+        XCTAssertEqual(Cloud189Login.smsError(JSON(text: #"{"result":-9}"#)!, action: "send the verification code")?.message, "Tianyi Cloud failed to send the verification code (-9)")
+        XCTAssertEqual(Cloud189Login.smsError(JSON(text: #"{"result":-2,"msg":"请输入图形验证码"}"#)!, action: "send the verification code")?.message,
+                       "Tianyi Cloud requires an image CAPTCHA; use web sign-in instead")
+        XCTAssertEqual(Cloud189Login.smsError(JSON(text: #"{"result":-3,"msg":"登录信息已失效"}"#)!, action: "verify")?.message,
+                       "Tianyi Cloud sign-in timed out; sign in with your password again, then get the code")
     }
 
     func testSentMessage() {
-        XCTAssertEqual(Cloud189Login.sentMessage(mobile: "138****8000"), "验证码已发送到 138****8000，用于验证新设备")
-        XCTAssertEqual(Cloud189Login.sentMessage(mobile: "A1B2C3D4E5F6A7B8C9D0"), "验证码已发送到账号绑定的手机，用于验证新设备")
+        XCTAssertEqual(Cloud189Login.sentMessage(mobile: "138****8000"), "Verification code sent to 138****8000 to verify the new device")
+        XCTAssertEqual(Cloud189Login.sentMessage(mobile: "A1B2C3D4E5F6A7B8C9D0"), "Verification code sent to the account's bound phone to verify the new device")
     }
 
     func testPendingTTL() {
@@ -445,15 +445,15 @@ final class Cloud189Tests: XCTestCase {
         Cloud189Login.pending.set(nil)
         do {
             _ = try await Cloud189Login(client: .shared).sendSMS(phone: "13800138000")
-            XCTFail("应提示先用账号密码登录")
+            XCTFail("should ask to sign in with the password first")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("账号密码"))
+            XCTAssertTrue(error.localizedDescription.contains("Password"))
         }
         do {
             _ = try await Cloud189Login(client: .shared).loginSMS(SMSChallenge(phone: "1", state: [:]), code: "123456")
-            XCTFail("缺少现场应报错")
+            XCTFail("should throw when the challenge state is missing")
         } catch {
-            XCTAssertEqual(error.localizedDescription, "验证码已失效，请重新获取")
+            XCTAssertEqual(error.localizedDescription, "The verification code expired; request a new one")
         }
     }
 }

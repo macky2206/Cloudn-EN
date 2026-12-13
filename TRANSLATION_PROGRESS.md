@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**294 / 302 files done · 8242 / 8744 source lines (94.3%)**
+**297 / 302 files done · 8366 / 8744 source lines (95.7%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -223,13 +223,13 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Tests/CloudnKitTests/AliyunDriveTests.swift` | 10 | 2 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/BackgroundHandoffTests.swift` | 28 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/ChunkSchedulerTests.swift` | 9 | 0 | ✅ done |
-| `CloudnKit/Tests/CloudnKitTests/Cloud189Tests.swift` | 44 | 44 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/Cloud189Tests.swift` | 44 | 16 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/CollectionProgressTests.swift` | 24 | 4 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/CollectionsSubtitlesTests.swift` | 27 | 14 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/CredentialRenewalTests.swift` | 19 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/CryptoTests.swift` | 2 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DomesticBatch2Tests.swift` | 58 | 58 | ⬜ todo |
-| `CloudnKit/Tests/CloudnKitTests/DomesticParserTests.swift` | 40 | 40 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/DomesticParserTests.swift` | 40 | 22 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DomesticVariantsTests.swift` | 50 | 50 | ⬜ todo |
 | `CloudnKit/Tests/CloudnKitTests/DouyinRaceTests.swift` | 6 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/DownloadEngineTests.swift` | 6 | 0 | ✅ done |
@@ -275,7 +275,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Tests/CloudnKitTests/TSRemuxerTests.swift` | 34 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/TorrentTests.swift` | 17 | 1 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/UpdateCheckerTests.swift` | 13 | 11 | ✅ done |
-| `CloudnKit/Tests/CloudnKitTests/Upload115Tests.swift` | 40 | 40 | ⬜ todo |
+| `CloudnKit/Tests/CloudnKitTests/Upload115Tests.swift` | 40 | 4 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/UploadDriveTests.swift` | 22 | 7 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/UploadSupportTests.swift` | 4 | 0 | ✅ done |
 | `CloudnKit/Tests/CloudnKitTests/VideoTests.swift` | 1 | 0 | ✅ done |

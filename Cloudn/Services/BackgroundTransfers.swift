@@ -2,12 +2,12 @@
 import CloudnKit
 import Foundation
 
-/// 系统后台下载会话：应用退到后台时，单文件任务剩余的部分切成小段（≤32MB）交给它继续下载（锁屏、进程被系统回收也不中断）。
-/// 每段下完就按偏移写回引擎的数据文件；某段因网络问题失败时在后台从这一段的起点重试两次，
-/// 仍失败（或服务器拒绝）才把任务退回前台引擎，从已写回的位置续传（已写回的段都保留）。
+/// System background download session: when the app goes to the background, the remaining part of single-file tasks is split into small segments (≤32MB) handed to it to continue (not interrupted by locking or the system reclaiming the process).
+/// Each finished segment is written back into the engine's data file by offset; a segment failing from network problems is retried twice in the background from its start,
+/// and only if it still fails (or the server refuses) is the task returned to the foreground engine, resuming from the written-back position (written-back segments are kept).
 ///
-/// 没有用 resume data 续传失败的段：我们的请求自带 Range 头，系统续传时如何改写 Range 没有文档保证，
-/// 拼错了位置会悄悄写坏文件；段已经切得很小，从段起点重下的代价有限。
+/// Failed segments aren't resumed with resume data: our requests carry their own Range header, and how the system rewrites Range when resuming isn't documented;
+/// getting the position wrong would silently corrupt the file; segments are already small, so re-downloading from a segment's start costs little.
 final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     static let identifier = "com.mengangs.Cloudn.background"
 
@@ -15,12 +15,12 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     private let staging: URL
     private var session: URLSession!
     private let lock = NSLock()
-    /// 系统唤醒应用处理会话事件时交来的回调：所有分片写回完成后才能调用，否则应用可能在拷贝途中被挂起
+    /// Callback handed over when the system wakes the app to handle session events: may only be called after all segments are written back, or the app may be suspended mid-copy
     private var systemCompletion: (() -> Void)?
     private var eventsFinished = false
     private var pendingApplies = 0
     private var lastProgress: [Int: Date] = [:]
-    /// 各段（按 taskDescription）在后台已重试的次数
+    /// Number of background retries per segment (by taskDescription)
     private var retries: [String: Int] = [:]
     static let maxRetries = 2
 
@@ -29,22 +29,22 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         self.staging = staging
         super.init()
         let fm = FileManager.default
-        // 上个进程挪到暂存目录、还没来得及写回就被杀掉的分段：没有任务会再引用它们，会话建好之前清掉
+        // Segments a previous process moved to the staging folder but was killed before writing back: no task will reference them again, so clean up before the session is created
         if let leftovers = try? fm.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil), !leftovers.isEmpty {
-            Log.info("清理后台下载暂存文件：\(leftovers.count) 个")
+            Log.info("Cleaning up background download staging files: \(leftovers.count)")
             for file in leftovers { try? fm.removeItem(at: file) }
         }
         try? fm.createDirectory(at: staging, withIntermediateDirectories: true)
         let config = URLSessionConfiguration.background(withIdentifier: Self.identifier)
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
-        // 与 HTTPClient 一致：Cookie 由各网盘显式放进请求头，不让系统 Cookie 罐混进来
+        // Same as HTTPClient: each drive puts cookies in request headers explicitly; don't let the system cookie jar mix in
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.httpMaximumConnectionsPerHost = 16
-        // 后台会话的配置创建后改不了：代理以应用启动时的设置为准
+        // A background session's configuration can't change after creation: the proxy follows the setting at app launch
         NetworkProxy.apply(to: config)
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
@@ -62,12 +62,12 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         }
     }
 
-    /// 取消某个任务在会话里的全部分片（暂停、删除、换直链、失败退回前台时）。已下完、写回了的段不受影响
+    /// Cancel all of a task's segments in the session (when pausing, deleting, switching direct links, or returning to the foreground on failure). Segments already downloaded and written back are unaffected
     func cancel(itemId: UUID) {
         cancel(itemIds: [itemId])
     }
 
-    /// 批量取消（回到前台收回多个任务时）
+    /// Batch cancel (when reclaiming several tasks on returning to the foreground)
     func cancel(itemIds: Set<UUID>) {
         guard !itemIds.isEmpty else { return }
         session.getAllTasks { [weak self] tasks in
@@ -84,7 +84,7 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         }
     }
 
-    /// 启动时核对：标记为后台下载、但会话里已没有对应分片的任务退回前台
+    /// Check at launch: tasks marked as background downloads whose segments no longer exist in the session are returned to the foreground
     func reconcile() {
         session.getAllTasks { [engine] tasks in
             let active = Set(tasks.compactMap { BackgroundChunkJob.parse(taskDescription: $0.taskDescription)?.itemId })
@@ -96,13 +96,13 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         lock.lock()
         systemCompletion = handler
         lock.unlock()
-        // 会话事件可能在交来回调之前就已处理完（会话在应用初始化时就建好了），这里补一次
+        // Session events may have been processed before the callback was handed over (the session is created at app init), so do it once more here
         callSystemCompletionIfIdle()
     }
 
     // MARK: URLSessionDownloadDelegate
 
-    /// 跳到别的主机时去掉 Authorization（GitHub 私有附件 302 到已签名的存储地址，带着 Token 会被拒）
+    /// Drop Authorization when redirected to another host (GitHub private assets 302 to a signed storage URL, which rejects a token)
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         guard let newHost = request.url?.host?.lowercased(), newHost != task.originalRequest?.url?.host?.lowercased(),
@@ -118,9 +118,9 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let job = BackgroundChunkJob.parse(taskDescription: downloadTask.taskDescription) else { return }
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
-        // 408 / 429 / 5xx：服务器一时忙不过来，这一段在后台重下（403 / 404 等直链失效的才退回前台重新取链）
+        // 408 / 429 / 5xx: the server is temporarily overwhelmed, so re-download this segment in the background (only expired direct links like 403 / 404 go back to the foreground to re-fetch)
         if Self.isRetryable(status: status), retryLater(downloadTask, reason: "HTTP \(status)") { return }
-        // 回调返回后系统会删除临时文件，必须在这里同步挪走
+        // The system deletes the temp file once the callback returns, so it must be moved synchronously here
         let file = staging.appendingPathComponent(UUID().uuidString)
         do {
             try FileManager.default.moveItem(at: location, to: file)
@@ -143,7 +143,7 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let job = BackgroundChunkJob.parse(taskDescription: downloadTask.taskDescription) else { return }
-        // 进度只用于显示，半秒报一次
+        // Progress is only for display; report every half second
         let now = Date()
         lock.lock()
         let due = now.timeIntervalSince(lastProgress[downloadTask.taskIdentifier] ?? .distantPast) > 0.5
@@ -160,15 +160,15 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         lastProgress[task.taskIdentifier] = nil
         lock.unlock()
         guard let error, let job = BackgroundChunkJob.parse(taskDescription: task.taskDescription) else { return }
-        // 我们自己取消的（暂停 / 删除 / 退回前台）不算失败
+        // Ones we cancelled ourselves (pause / delete / return to foreground) don't count as failures
         if (error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled { return }
-        // 网络问题：这一段从它自己的起点在后台重下，其余段不受影响
+        // Network problem: re-download this segment from its own start in the background; other segments are unaffected
         if Self.isTransient(error), retryLater(task, reason: error.localizedDescription) { return }
-        Log.error("后台分段失败：\(error.localizedDescription)")
+        Log.error("Background segment failed: \(error.localizedDescription)")
         fail(job.itemId)
     }
 
-    /// 这一段按原请求（同一 Range）在后台重新下载；超过次数返回 false，由调用方按失败处理
+    /// Re-download this segment in the background with the original request (same Range); returns false when over the limit, and the caller treats it as failed
     private func retryLater(_ task: URLSessionTask, reason: String) -> Bool {
         guard let request = task.originalRequest, let description = task.taskDescription else { return false }
         lock.lock()
@@ -177,10 +177,10 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         retries[description] = retry ? attempt : nil
         lock.unlock()
         guard retry else { return false }
-        Log.info("后台分段出错（\(reason)），第 \(attempt) 次重试")
+        Log.info("Background segment error (\(reason)), retry \(attempt)")
         let again = session.downloadTask(with: request)
         again.taskDescription = description
-        // 稍等一会儿再开始，别立刻撞上同一个问题
+        // Wait a moment before starting so we don't hit the same problem immediately
         again.earliestBeginDate = Date().addingTimeInterval(Double(attempt) * 5)
         again.resume()
         return true
@@ -190,7 +190,7 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         status == 408 || status == 429 || (500...599).contains(status)
     }
 
-    /// 换个时间再试多半能好的网络错误
+    /// Network errors that will likely be fine if retried later
     static func isTransient(_ error: Error) -> Bool {
         guard let code = (error as? URLError)?.code else { return false }
         let transient: [URLError.Code] = [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
@@ -206,9 +206,9 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
         callSystemCompletionIfIdle()
     }
 
-    // MARK: 内部
+    // MARK: Internal
 
-    /// 任何一个分片失败，整个任务退回前台续传，并撤掉它在会话里的其余分片
+    /// If any segment fails, the whole task returns to the foreground to resume, and its other segments in the session are withdrawn
     private func fail(_ itemId: UUID) {
         cancel(itemId: itemId)
         beginApply()

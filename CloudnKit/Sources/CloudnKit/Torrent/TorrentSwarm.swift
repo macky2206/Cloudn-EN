@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 一次 BT 下载的共享状态：元数据拼装、分块分配、peer 地址池。各 peer 连接各跑一个任务，只在这里协调
+/// Shared state of one BT download: metadata assembly, piece allocation, peer address pool. Each peer connection runs its own task, coordinated only here
 actor TorrentSwarm {
     struct BlockRequest: Hashable, Sendable {
         let index: Int
@@ -10,7 +10,7 @@ actor TorrentSwarm {
     }
 
     private struct ActivePiece {
-        /// 0 未请求 / 1 已请求 / 2 已收到
+        /// 0 not requested / 1 requested / 2 received
         var state: [UInt8]
         var requesters: [[Int]]
         var blocks: [Int: Data] = [:]
@@ -18,7 +18,7 @@ actor TorrentSwarm {
         let size: Int
     }
 
-    /// 同时在拼的分块上限（控制内存：每个分块在校验前整块留在内存里）
+    /// Cap on pieces being assembled at once (controls memory: each piece stays whole in memory until verified)
     static let maxActivePieces = 48
     static let maxMetadataSize = 64 * 1024 * 1024
 
@@ -54,14 +54,14 @@ actor TorrentSwarm {
     private var connected = Set<PeerAddress>()
     private var failures: [PeerAddress: Int] = [:]
     private var nextPeer = 0
-    // 诊断：哪一步找不到节点，界面与日志里都能看到
+    // Diagnostics: which step can't find peers, visible in the UI and logs
     private var trackerOK = 0
     private var trackerFailed = 0
     private var dhtResponded = 0
     private var dhtLookups = 0
     private var handshakes = 0
     private(set) var trackers: [String]
-    /// 写盘失败等无法靠重下解决的错误：设置后整个下载停下并报这个错
+    /// Errors re-downloading can't fix, such as disk write failures: once set, the whole download stops and reports this error
     private(set) var failure: String?
 
     init(infoHash: [UInt8], selection: [Int]?, trackers: [String], workRoot: URL, stateURL: URL,
@@ -76,7 +76,7 @@ actor TorrentSwarm {
         self.metadataOnly = metadataOnly
     }
 
-    /// 已有元数据（缓存 / 种子文件）时直接建立下载计划
+    /// With metadata already available (cache / torrent file), set up the download plan directly
     func begin(with info: TorrentInfo?) throws {
         guard let info, self.info == nil else { return }
         do {
@@ -98,7 +98,7 @@ actor TorrentSwarm {
     var downloadedBytes: Int64 { verifiedBytes }
     var metadataSizeIfKnown: Int? { info.map { $0.rawInfo.count } ?? (metadataSize > 0 ? metadataSize : nil) }
 
-    // MARK: 元数据就绪后建立下载计划
+    // MARK: Set up the download plan once metadata is ready
 
     private func setupDownload(_ info: TorrentInfo) throws {
         self.info = info
@@ -120,7 +120,7 @@ actor TorrentSwarm {
             neededBytes += size
             if have[i] { verifiedBytes += size } else { remaining += 1; pending.append(i) }
         }
-        // 随机顺序：不同客户端各下各的，整个种子的分块更均匀，也不会全挤在稀缺块上
+        // Random order: different clients download different pieces, spreading the torrent's pieces more evenly and avoiding crowding on rare pieces
         order = pending.shuffled()
         orderPos = 0
         let storage = TorrentStorage(info: info, root: workRoot, selected: chosen)
@@ -130,14 +130,14 @@ actor TorrentSwarm {
         saveState(force: true)
     }
 
-    // MARK: 元数据（BEP 9）
+    // MARK: Metadata (BEP 9)
 
     func setMetadataSize(_ size: Int) {
         guard info == nil, metadataSize == 0, size > 0, size <= Self.maxMetadataSize else { return }
         metadataSize = size
     }
 
-    /// 还没拿到、且最近 15 秒没向别人要过的元数据块
+    /// Metadata pieces not yet received and not requested from anyone in the last 15 seconds
     func nextMetadataPiece(now: Date = Date()) -> Int? {
         guard info == nil, metadataSize > 0 else { return nil }
         let count = (metadataSize + PeerWire.metadataPieceSize - 1) / PeerWire.metadataPieceSize
@@ -166,28 +166,28 @@ actor TorrentSwarm {
         do {
             parsed = try TorrentInfo.parse(info: raw, expectedHash: infoHash)
         } catch {
-            // 校验不过（有人发了错的数据）：整份重新要
-            Log.error("BT 元数据无效：\(error.localizedDescription)")
+            // Verification failed (someone sent bad data): request the whole thing again
+            Log.error("BT metadata invalid: \(error.localizedDescription)")
             metadataSize = 0
             return
         }
         TorrentMetadataCache.save(parsed, in: cacheDir)
-        Log.info("BT 元数据就绪：\(parsed.name)，\(parsed.pieceCount) 块，\(parsed.files.count) 个文件")
+        Log.info("BT metadata ready: \(parsed.name), \(parsed.pieceCount) pieces, \(parsed.files.count) files")
         do {
             try setupDownload(parsed)
         } catch {
-            // 建文件失败是本地存储的问题（不是元数据坏了），重新要元数据也没用
-            Log.error("BT 建立文件失败：\(error.localizedDescription)")
+            // Failing to create files is a local storage problem (not bad metadata), so requesting metadata again won't help
+            Log.error("BT failed to create files: \(error.localizedDescription)")
             failure = failure ?? TorrentStorage.writeFailureMessage(error)
         }
     }
 
-    // MARK: 分块分配
+    // MARK: Piece allocation
 
     func assign(peer: Int, has: Bitfield, max limit: Int) -> [BlockRequest] {
         guard let info, limit > 0 else { return [] }
         var out: [BlockRequest] = []
-        // 先补齐正在拼的分块，尽快凑满整块去校验
+        // Fill in pieces being assembled first, to complete whole pieces for verification as soon as possible
         for index in active.keys.sorted() where has[index] {
             take(index, peer: peer, into: &out, limit: limit, info: info)
             if out.count >= limit { return out }
@@ -199,7 +199,7 @@ actor TorrentSwarm {
             take(index, peer: peer, into: &out, limit: limit, info: info)
         }
         if out.isEmpty {
-            // 收尾阶段：剩下的块都已有人在下，允许同一块再向另一个 peer 要一份，谁先到用谁的
+            // Endgame: all remaining blocks are already being downloaded, so allow requesting the same block from another peer; whichever arrives first wins
             for index in active.keys.sorted() where has[index] {
                 guard var p = active[index] else { continue }
                 for b in p.state.indices where p.state[b] == 1 && !p.requesters[b].contains(peer) && p.requesters[b].count < 2 {
@@ -244,7 +244,7 @@ actor TorrentSwarm {
         return nil
     }
 
-    /// 连接断开 / 被 choke：没收到的块退回待分配
+    /// Connection dropped / choked: blocks not received go back to be allocated
     func release(peer: Int, _ blocks: [BlockRequest]) {
         for r in blocks {
             guard var p = active[r.index] else { continue }
@@ -256,7 +256,7 @@ actor TorrentSwarm {
         }
     }
 
-    /// 收到一块数据；凑满整个分块时返回完整数据（调用方在 actor 外校验、落盘，再报 pieceResult）
+    /// Received a block; returns the full data when the whole piece is complete (the caller verifies and writes it outside the actor, then reports pieceResult)
     func deliver(peer: Int, index: Int, begin: Int, block data: Data) -> Data? {
         guard var p = active[index], begin % PeerWire.blockSize == 0 else { return nil }
         let b = begin / PeerWire.blockSize
@@ -292,13 +292,13 @@ actor TorrentSwarm {
             }
             saveState(force: remaining == 0)
         } else {
-            Log.error("BT 分块 \(index) 校验失败，重新下载")
+            Log.error("BT piece \(index) failed verification, re-downloading")
             retry.append(index)
         }
         reportProgress()
     }
 
-    /// 校验通过但写盘失败：这块退回待下载，并记下错误让整个下载停下（多半是空间满了，重下也写不进去）
+    /// Verified but the disk write failed: the piece goes back to be downloaded, and the error is recorded so the whole download stops (most likely full storage, so re-downloading can't write either)
     func pieceWriteFailed(_ index: Int, message: String) {
         verifying.remove(index)
         if !have[index] { retry.append(index) }
@@ -322,7 +322,7 @@ actor TorrentSwarm {
 
     func flush() { saveState(force: true) }
 
-    // MARK: peer 地址池
+    // MARK: Peer address pool
 
     func addPeers(_ peers: [PeerAddress]) {
         for p in peers where !seen.contains(p) && seen.count < 5000 {
@@ -364,16 +364,16 @@ actor TorrentSwarm {
         publishNote()
     }
 
-    /// 「Tracker 2/9 有响应 · DHT 35 个节点回应 · 已发现 120 · 已握手 8」
+    /// "Trackers 2/9 responding · DHT 35 nodes responded · 120 discovered · 8 handshaken"
     var statusNote: String {
         var parts: [String] = []
-        if trackerOK + trackerFailed > 0 { parts.append("Tracker \(trackerOK)/\(trackerOK + trackerFailed) 有响应") }
-        parts.append("DHT \(dhtResponded) 个节点回应")
-        parts.append("已发现 \(seen.count)")
-        parts.append("已握手 \(handshakes)")
+        if trackerOK + trackerFailed > 0 { parts.append("Trackers \(trackerOK)/\(trackerOK + trackerFailed) responding") }
+        parts.append("DHT \(dhtResponded) nodes responded")
+        parts.append("\(seen.count) discovered")
+        parts.append("\(handshakes) handshaken")
         var note = parts.joined(separator: " · ")
-        // 引导节点也一个都没回：多半是所在网络或代理（VPN）不转发 UDP
-        if dhtLookups > 0 && dhtResponded == 0 { note += "。DHT 无回应，可能是网络或代理不转发 UDP，可关闭代理后重试" }
+        // Not even the bootstrap nodes responded: most likely the network or proxy (VPN) doesn't forward UDP
+        if dhtLookups > 0 && dhtResponded == 0 { note += ". No DHT response; the network or proxy may not forward UDP. Try again with the proxy off" }
         return note
     }
 
@@ -384,7 +384,7 @@ actor TorrentSwarm {
         return nextPeer
     }
 
-    /// 连接结束：出过力的 peer 排回队尾稍后再连；连不上的最多再试一次
+    /// Connection ended: peers that contributed go back to the end of the queue to reconnect later; unreachable ones get at most one more try
     func peerEnded(_ address: PeerAddress, useful: Bool) {
         connected.remove(address)
         if useful {

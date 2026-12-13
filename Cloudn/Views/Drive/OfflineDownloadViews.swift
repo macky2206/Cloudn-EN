@@ -3,7 +3,7 @@ import CloudnKit
 import SwiftUI
 
 extension AppModel {
-    /// 已登录、支持离线下载的网盘（按「我的」页的显示顺序）
+    /// Signed-in drives that support offline download (in the "Me" tab's display order)
     var offlineDrives: [SharePlatform] {
         let order = PlatformLayout.ordered(AccountKind.allCases.filter(\.isDrive),
                                            by: UserDefaults.standard.string(forKey: "accounts.driveOrder") ?? "")
@@ -14,7 +14,7 @@ extension AppModel {
     }
 }
 
-/// 离线任务列表：进行中的每几秒刷新一次，右上角添加
+/// Offline task list: in-progress tasks refresh every few seconds; add from the top right
 struct OfflineTasksView: View {
     let platform: SharePlatform
     let folderId: String
@@ -32,13 +32,13 @@ struct OfflineTasksView: View {
     var body: some View {
         List {
             if let errorMessage, tasks.isEmpty {
-                EmptyStateCard(icon: .warning, title: "加载失败", detail: errorMessage, actionTitle: "重试") {
+                EmptyStateCard(icon: .warning, title: "Failed to Load", detail: errorMessage, actionTitle: "Retry") {
                     Task { await load() }
                 }
                 .inList()
             } else if !loading && tasks.isEmpty {
-                EmptyStateCard(icon: .magnet, title: "还没有离线任务", detail: "添加磁力或网址链接，由网盘服务器下载，不占手机流量",
-                               actionTitle: "添加任务") { adding = true }
+                EmptyStateCard(icon: .magnet, title: "No Offline Tasks Yet", detail: "Add a magnet or URL link and the drive's servers download it, without using your phone's data",
+                               actionTitle: "Add Task") { adding = true }
                     .inList()
             }
             if !tasks.isEmpty {
@@ -47,7 +47,7 @@ struct OfflineTasksView: View {
                         row(task)
                             .paperRow()
                             .swipeActions {
-                                Button { remove(task) } label: { Label("删除", glyph: .trash) }.tint(Color.swipeDestructive)
+                                Button { remove(task) } label: { Label("Delete", glyph: .trash) }.tint(Color.swipeDestructive)
                             }
                     }
                 } footer: {
@@ -59,18 +59,18 @@ struct OfflineTasksView: View {
         .readableWidth()
         .overlay { if loading && tasks.isEmpty { Spinner(size: 28) } }
         .refreshable { await load() }
-        .navigationTitle("离线下载")
+        .navigationTitle("Offline Download")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { adding = true } label: { Image(icon: .plus) }
-                    .accessibilityLabel("添加离线任务")
+                    .accessibilityLabel("Add Offline Task")
             }
         }
         .sheet(isPresented: $adding, onDismiss: { Task { await load() } }) {
             AddOfflineTaskView(platform: platform, folderId: folderId, folderTitle: folderTitle)
         }
-        // 有进行中的任务时轮询；离开页面自动停止
+        // Poll while there are tasks in progress; stops automatically when leaving the page
         .task(id: hasRunning) {
             if tasks.isEmpty && loading { await load() }
             while hasRunning, !Task.isCancelled {
@@ -110,10 +110,10 @@ struct OfflineTasksView: View {
         let size = task.size > 0 ? ByteFormat.string(task.size) : nil
         let state: String
         switch task.state {
-        case .waiting: state = "排队中"
-        case .running: state = task.progress.map { "下载中 \(Int(($0 * 100).rounded()))%" } ?? "下载中"
-        case .done: state = "已完成，存在网盘里"
-        case .failed(let reason): state = reason.isEmpty ? "失败" : "失败：\(reason)"
+        case .waiting: state = "Queued"
+        case .running: state = task.progress.map { "Downloading \(Int(($0 * 100).rounded()))%" } ?? "Downloading"
+        case .done: state = "Done, saved in the drive"
+        case .failed(let reason): state = reason.isEmpty ? "Failed" : "Failed: \(reason)"
         }
         return [state, size].compactMap { $0 }.joined(separator: " · ")
     }
@@ -153,7 +153,7 @@ struct OfflineTasksView: View {
     }
 }
 
-/// 添加离线任务：粘贴链接（每行一个）→ 选网盘与保存位置 → 提交
+/// Add offline tasks: paste links (one per line) → choose drive and save location → submit
 struct AddOfflineTaskView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -165,7 +165,7 @@ struct AddOfflineTaskView: View {
     @State private var picking = false
     @State private var submitting = false
     @FocusState private var editing: Bool
-    /// 从某个网盘目录进来时固定网盘，不显示网盘选择
+    /// When entered from a drive folder, the drive is fixed and the drive picker is hidden
     private let fixedPlatform: Bool
 
     init(platform: SharePlatform? = nil, folderId: String? = nil, folderTitle: String? = nil, links: String = "") {
@@ -193,7 +193,7 @@ struct AddOfflineTaskView: View {
             Form {
                 Group {
                     Section {
-                        TextField("磁力链接或网址，每行一个", text: $links, axis: .vertical)
+                        TextField("Magnet links or URLs, one per line", text: $links, axis: .vertical)
                             .lineLimit(3...8)
                             .font(.mono)
                             .textInputAutocapitalization(.never)
@@ -201,23 +201,23 @@ struct AddOfflineTaskView: View {
                             .focused($editing)
                     } footer: {
                         if !unsupported.isEmpty {
-                            Text("有 \(unsupported.count) 个链接\(platform?.displayName ?? "")不支持离线，将跳过")
+                            Text("\(unsupported.count) links aren't supported for offline by \(platform?.displayName ?? "this drive") and will be skipped")
                                 .foregroundStyle(Color.clayInk)
                         }
                     }
 
                     Section {
                         if !fixedPlatform {
-                            Picker("网盘", selection: $platform) {
+                            Picker("Drive", selection: $platform) {
                                 ForEach(app.offlineDrives) { p in
                                     Text(p.displayName).tag(Optional(p))
                                 }
                             }
                         }
                         Button { picking = true } label: {
-                            LabeledContent("保存到") {
+                            LabeledContent("Save To") {
                                 HStack(spacing: 4) {
-                                    Text(folderTitle.isEmpty ? "根目录" : folderTitle).lineLimit(1)
+                                    Text(folderTitle.isEmpty ? "Root folder" : folderTitle).lineLimit(1)
                                     IconView(.chevronRight, size: 12)
                                 }
                                 .foregroundStyle(Color.ink2)
@@ -232,20 +232,20 @@ struct AddOfflineTaskView: View {
                 .listRowBackground(Color.surface)
             }
             .paperList()
-            .navigationTitle("离线下载")
+            .navigationTitle("Offline Download")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if submitting { Spinner() } else {
-                        Button("添加") { submit() }
+                        Button("Add") { submit() }
                             .disabled(downloader == nil || lines.count == unsupported.count)
                     }
                 }
             }
             .sheet(isPresented: $picking) {
                 if let platform, let manager {
-                    DriveFolderPicker(platform: platform, manager: manager, excluding: "", actionVerb: "保存到") { id, title in
+                    DriveFolderPicker(platform: platform, manager: manager, excluding: "", actionVerb: "Save to") { id, title in
                         folderId = id
                         folderTitle = title
                     }
@@ -256,7 +256,7 @@ struct AddOfflineTaskView: View {
                 if links.isEmpty { editing = true }
             }
             .onChange(of: platform) { _, _ in
-                // 换了网盘：保存位置回到根目录
+                // Switched drives: the save location goes back to the root folder
                 guard !fixedPlatform else { return }
                 folderId = ""
                 folderTitle = ""
@@ -285,11 +285,11 @@ struct AddOfflineTaskView: View {
                 }
             }
             if added.isEmpty {
-                app.show(failure ?? "添加失败", error: true)
+                app.show(failure ?? "Failed to add", error: true)
                 return
             }
-            let summary = added.count == 1 ? "已添加离线任务：\(added[0])" : "已添加 \(added.count) 个离线任务"
-            app.show(failure.map { "\(summary)，\(targets.count - added.count) 个失败：\($0)" } ?? "\(summary)，可在\(platform.displayName)「离线下载」里查看",
+            let summary = added.count == 1 ? "Offline task added: \(added[0])" : "Added \(added.count) offline tasks"
+            app.show(failure.map { "\(summary); \(targets.count - added.count) failed: \($0)" } ?? "\(summary); view them under \(platform.displayName) \"Offline Download\"",
                      error: failure != nil)
             dismiss()
         }

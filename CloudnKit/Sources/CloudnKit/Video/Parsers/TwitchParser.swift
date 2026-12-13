@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 twitch 解析。
+// Based on yt-dlp's (Unlicense) twitch parser.
 import Foundation
 
-/// Twitch：只支持剪辑（clip）与回放（VOD），不支持直播。
-/// - 剪辑：GQL（网页端公开 Client-ID）取 videoQualities + playbackAccessToken，直链 mp4 拼上 sig/token；
-/// - 回放：GQL 取 videoPlaybackAccessToken，向 usher.ttvnw.net 要 HLS 主播放列表（只要 H.264，兼容性最好）。
+/// Twitch: only clips and VODs are supported, not live streams.
+/// - Clips: GQL (the website's public Client-ID) for videoQualities + playbackAccessToken; append sig/token to the direct mp4;
+/// - VODs: GQL for videoPlaybackAccessToken, then request the HLS master playlist from usher.ttvnw.net (H.264 only, for best compatibility).
 struct TwitchParser: VideoParser {
     let platform = VideoPlatform.twitch
 
@@ -26,15 +26,15 @@ struct TwitchParser: VideoParser {
         switch link.kind {
         case "clip": return try await parseClip(link.id)
         case "vod": return try await parseVOD(link.id)
-        default: throw VideoParseError(.unsupported, "暂不支持 Twitch 直播与频道页，请复制剪辑（clip）或回放（videos）链接")
+        default: throw VideoParseError(.unsupported, "Twitch live streams and channel pages aren't supported yet; copy a clip or VOD (videos) link")
         }
     }
 
-    // MARK: 剪辑
+    // MARK: Clips
 
     private func parseClip(_ slug: String) async throws -> VideoParseResult {
-        guard !slug.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 Twitch 剪辑") }
-        // 先走参考实现的持久化查询；哈希失效时退回等价的明文查询
+        guard !slug.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a Twitch clip in the link") }
+        // Try the reference implementation's persisted query first; fall back to the equivalent plain query when the hash is outdated
         let persistedQuery: [String: Any] = ["version": 1, "sha256Hash": Self.clipQueryHash]
         let variables: [String: Any] = ["slug": slug]
         let operation: [String: Any] = [
@@ -52,14 +52,14 @@ struct TwitchParser: VideoParser {
             clip = json["data"]["clip"]
             if !clip.isObject {
                 if let message = json["errors"][0]["message"].string.nilIfBlank {
-                    throw VideoParseError(.unknown, "Twitch 接口返回错误：\(message)")
+                    throw VideoParseError(.unknown, "The Twitch API returned an error: \(message)")
                 }
-                throw VideoParseError(.notFound, "Twitch 剪辑不存在或已删除")
+                throw VideoParseError(.notFound, "The Twitch clip doesn't exist or was deleted")
             }
         }
         let streams = Self.clipStreams(clip)
         guard !streams.isEmpty else {
-            throw VideoParseError(.unsupported, "这个 Twitch 剪辑没有可下载的播放地址")
+            throw VideoParseError(.unsupported, "This Twitch clip has no downloadable playback URL")
         }
 
         let title = clip["title"].string
@@ -75,26 +75,26 @@ struct TwitchParser: VideoParser {
                                 url: "https://clips.twitch.tv/\(slug)", medias: medias)
     }
 
-    // MARK: 回放
+    // MARK: VODs
 
     private func parseVOD(_ id: String) async throws -> VideoParseResult {
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 Twitch 回放 ID") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a Twitch VOD ID in the link") }
         let json = try await gql(["query": Self.vodQuery(id: id)])
         let token = json["data"]["videoPlaybackAccessToken"]
         let video = json["data"]["video"]
         guard token.isObject, !token["value"].string.isEmpty else {
             if json["data"].isObject && !video.isObject {
-                throw VideoParseError(.notFound, "Twitch 回放不存在或已删除")
+                throw VideoParseError(.notFound, "The Twitch VOD doesn't exist or was deleted")
             }
             if let message = json["errors"][0]["message"].string.nilIfBlank {
-                throw VideoParseError(.unknown, "Twitch 接口返回错误：\(message)")
+                throw VideoParseError(.unknown, "The Twitch API returned an error: \(message)")
             }
-            throw VideoParseError(.unknown, "Twitch 回放播放令牌获取失败")
+            throw VideoParseError(.unknown, "Failed to get the Twitch VOD playback token")
         }
 
         let playlist = Self.usherURL(id: id, token: token["value"].string, signature: token["signature"].string,
                                      random: Int.random(in: 1_000_000..<10_000_000))
-        // 预取一次主播放列表：订阅者专享等限制在这里以 403 + JSON 报出来
+        // Prefetch the master playlist once: restrictions like subscriber-only are reported here as 403 + JSON
         let r = try await OverseasHTTP.send(.get(playlist, headers: mediaHeaders.sortedPairs), site: "Twitch")
         if !r.isSuccess {
             throw Self.usherError(status: r.status, body: r.json ?? JSON(nil))
@@ -103,7 +103,7 @@ struct TwitchParser: VideoParser {
         let title = video["title"].string
         let base = FileNames.base(title, fallback: "twitch_v\(id)")
         let media = VideoMedia(url: playlist, kind: .video, fileName: "\(base).mp4", isHLS: true, headers: mediaHeaders,
-                               quality: "源画质（HLS）")
+                               quality: "Source (HLS)")
         let owner = video["owner"]
         return VideoParseResult(platform: platform, title: title, author: owner.string("displayName", "login"),
                                 avatar: owner["profileImageURL"].string, cover: Self.vodThumbnail(video),
@@ -120,14 +120,14 @@ struct TwitchParser: VideoParser {
         let r = try await OverseasHTTP.send(request, site: "Twitch")
         switch r.status {
         case 200..<300: break
-        case 429: throw VideoParseError(.blocked, "Twitch 接口请求过于频繁（HTTP 429），请稍后重试")
-        default: throw VideoParseError(.unknown, "Twitch 接口请求失败（HTTP \(r.status)）")
+        case 429: throw VideoParseError(.blocked, "Too many requests to the Twitch API (HTTP 429); try again later")
+        default: throw VideoParseError(.unknown, "Twitch API request failed (HTTP \(r.status))")
         }
-        guard let json = r.json else { throw VideoParseError(.unknown, "Twitch 接口返回的不是合法 JSON") }
+        guard let json = r.json else { throw VideoParseError(.unknown, "The Twitch API didn't return valid JSON") }
         return json
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func clipQuery(slug: String) -> String {
         let s = gqlString(slug)
@@ -143,18 +143,18 @@ struct TwitchParser: VideoParser {
             + "videoPlaybackAccessToken(id: \(s), \(playerParams)) { value signature } }"
     }
 
-    /// GQL 字符串字面量（转义引号与反斜杠）
+    /// GQL string literal (escaping quotes and backslashes)
     static func gqlString(_ s: String) -> String {
         let escaped = s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         return "\"" + escaped + "\""
     }
 
-    /// 剪辑：assets[0]（横屏原始比例）或旧结构的 videoQualities 里取最高清，拼上 sig/token
+    /// Clip: take the highest quality from assets[0] (original landscape ratio) or the older videoQualities, appending sig/token
     static func bestClipStream(_ clip: JSON) -> ClipStream? {
         clipStreams(clip).first
     }
 
-    /// 剪辑的各档清晰度：按 (分辨率, 帧率) 从高到低（同值保持原顺序），每档都拼上 sig/token
+    /// Clip qualities: by (resolution, frame rate) high to low (ties keep original order), each with sig/token appended
     static func clipStreams(_ clip: JSON) -> [ClipStream] {
         var qualities = clip["assets"][0]["videoQualities"].array
         if qualities.isEmpty { qualities = clip["videoQualities"].array }
@@ -193,20 +193,20 @@ struct TwitchParser: VideoParser {
         return "https://usher.ttvnw.net/vod/\(id).m3u8?\(query)"
     }
 
-    /// usher 的错误体：`[{"error":"...","error_code":"vod_manifest_restricted"}]`
+    /// usher's error body: `[{"error":"...","error_code":"vod_manifest_restricted"}]`
     static func usherError(status: Int, body: JSON) -> VideoParseError {
         let info = body.isArray ? body[0] : body
         let code = info["error_code"].string
         if code == "vod_manifest_restricted" || code == "unauthorized_entitlements" {
-            return VideoParseError(.unsupported, "该 Twitch 回放仅限频道订阅者观看，暂不支持下载")
+            return VideoParseError(.unsupported, "This Twitch VOD is for channel subscribers only; downloading isn't supported yet")
         }
         let message = info["error"].string
-        if status == 404 { return VideoParseError(.notFound, "Twitch 回放不存在或已删除") }
-        if !message.isEmpty { return VideoParseError(.unknown, "Twitch：\(message)（\(code)）") }
-        return VideoParseError(.unknown, "Twitch 回放播放列表获取失败（HTTP \(status)）")
+        if status == 404 { return VideoParseError(.notFound, "The Twitch VOD doesn't exist or was deleted") }
+        if !message.isEmpty { return VideoParseError(.unknown, "Twitch: \(message) (\(code))") }
+        return VideoParseError(.unknown, "Failed to get the Twitch VOD playlist (HTTP \(status))")
     }
 
-    /// 回放封面：处理中的 404 占位图不要
+    /// VOD cover: skip the 404 placeholder used while processing
     static func vodThumbnail(_ video: JSON) -> String {
         let url = video["previewThumbnailURL"].string
         if url.contains("/404_processing_") { return "" }

@@ -1,12 +1,12 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的国内平台解析（头条/贴吧/公众号/豆瓣/酷安/皮皮虾/最右）共用的小工具。
+// Small utilities shared by the Chinese platform parsers (Toutiao/Tieba/Official Accounts/Douban/Coolapk/Pipixia/Zuiyou), based on ParseHub (MIT, z-mio/ParseHub).
 import Foundation
 
-/// 不依赖 DOM 库的 HTML 小工具：实体解码、去标签、按 class 取元素、取属性。
+/// HTML utilities without a DOM library: entity decoding, tag stripping, getting elements by class, getting attributes.
 enum DomesticHTML {
     private static let entityRegex = try! NSRegularExpression(pattern: "&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);")
 
-    /// HTML 实体解码（&amp; &lt; &#39; &#x3c; 等）
+    /// HTML entity decoding (&amp; &lt; &#39; &#x3c; etc.)
     static func unescape(_ s: String) -> String {
         guard s.contains("&") else { return s }
         let ns = s as NSString
@@ -49,7 +49,7 @@ enum DomesticHTML {
         }
     }
 
-    /// 正文 HTML → 纯文本：换行标签转换行，去标签，解实体，压缩空行
+    /// Body HTML → plain text: line-break tags become newlines, tags stripped, entities decoded, blank lines collapsed
     static func text(_ html: String) -> String {
         var s = Rx(#"<br\s*/?>"#, ignoreCase: true).replacing(in: html, with: "\n")
         s = Rx(#"</(?:p|div|section|h[1-6]|li)>"#, ignoreCase: true).replacing(in: s, with: "\n")
@@ -60,12 +60,12 @@ enum DomesticHTML {
         return s.trimmed
     }
 
-    /// 所有 `<name ...>` 开始标签（整段标签文本）
+    /// All `<name ...>` opening tags (whole tag text)
     static func openTags(_ name: String, in html: String) -> [String] {
         Rx("<" + name + #"\b[^>]*>"#, ignoreCase: true).allMatches(in: html).map { $0[0] }
     }
 
-    /// 标签里某个属性的值（已解实体）；`src` 不会误匹配 `data-src`
+    /// Value of an attribute in a tag (entities decoded); `src` won't falsely match `data-src`
     static func attribute(_ name: String, in tag: String) -> String? {
         let rx = Rx(#"\s"# + Rx.escape(name) + #"\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#, ignoreCase: true)
         guard let m = rx.firstMatch(in: tag) else { return nil }
@@ -73,7 +73,7 @@ enum DomesticHTML {
         return unescape(value)
     }
 
-    /// 第一个 class 含 `cls` 的元素的内部 HTML（按同名标签计数找配对的闭合标签）
+    /// Inner HTML of the first element whose class contains `cls` (finds the matching closing tag by counting same-named tags)
     static func element(class cls: String, in html: String) -> String? {
         let pattern = #"<([a-zA-Z][a-zA-Z0-9]*)(?=[\s>])[^>]*?\sclass\s*=\s*(["'])(?:[^"']*\s)?"#
             + Rx.escape(cls) + #"(?:\s[^"']*)?\2[^>]*>"#
@@ -99,7 +99,7 @@ enum DomesticHTML {
         return ns.substring(from: start)
     }
 
-    /// 由直链路径猜图片扩展名
+    /// Guess the image extension from the direct link path
     static func imageExtension(_ url: String, fallback: String = "jpg") -> String {
         let path = URL(string: url)?.path ?? url.substringBefore("?")
         let ext = (path as NSString).pathExtension.lowercased()
@@ -110,7 +110,7 @@ enum DomesticHTML {
         }
     }
 
-    /// 协议相对 / 明文地址补成 https
+    /// Add https to protocol-relative / plain-http URLs
     static func absolute(_ url: String) -> String {
         if url.hasPrefix("//") { return "https:" + url }
         if url.hasPrefix("http://") || url.hasPrefix("https://") { return url }
@@ -118,8 +118,8 @@ enum DomesticHTML {
     }
 }
 
-/// 宽松的 JS 对象字面量（键无引号、单引号字符串、尾随逗号、注释、`'0' * 1` 这类隐式转换），
-/// 也能按原样解析普通 JSON；对象保留键顺序（最右按「最后一个键」取图）。
+/// Lenient JS object literal (unquoted keys, single-quoted strings, trailing commas, comments, implicit conversions like `'0' * 1`),
+/// which also parses plain JSON as-is; objects keep key order (Zuiyou takes images by "the last key").
 indirect enum JSLiteral {
     case object([(String, JSLiteral)])
     case array([JSLiteral])
@@ -139,7 +139,7 @@ indirect enum JSLiteral {
         return pairs.last(where: { $0.0 == key })?.1
     }
 
-    /// 对象的值（按出现顺序）
+    /// The object's values (in order of appearance)
     var orderedValues: [JSLiteral] {
         guard case .object(let pairs) = self else { return [] }
         return pairs.map { $0.1 }
@@ -160,7 +160,7 @@ indirect enum JSLiteral {
         }
     }
 
-    /// 转成 Foundation 对象，再包成 JSON 访问
+    /// Convert to Foundation objects, then wrap for JSON access
     var foundation: Any {
         switch self {
         case .object(let pairs):
@@ -182,13 +182,13 @@ indirect enum JSLiteral {
 struct JSLiteralParser {
     private let s: [Unicode.Scalar]
     private var i = 0
-    /// 当前嵌套层数：网页里的数据不可信，`[[[[…` 嵌套几万层会把递归解析的栈撑爆（直接崩溃）
+    /// Current nesting depth: web page data isn't trustworthy, and `[[[[…` nested tens of thousands deep would overflow the recursive parser's stack (an outright crash)
     private var depth = 0
     static let maxDepth = 256
 
     init(_ text: String) { s = Array(text.unicodeScalars) }
 
-    /// 解析开头的一个值，忽略其后的内容
+    /// Parse the leading value, ignoring what follows
     mutating func parseTop() -> JSLiteral? {
         skipSpace()
         return parseValue()
@@ -222,7 +222,7 @@ struct JSLiteralParser {
 
     private mutating func parseValue() -> JSLiteral? {
         guard var value = parsePrimary() else { return nil }
-        // 尾随的「 * 1」隐式转换、「|| 默认值」、「.replace(...)」之类：吃掉，保留首个值
+        // Trailing implicit conversions like " * 1", "|| default", ".replace(...)": consume them, keeping the first value
         while true {
             skipSpace()
             guard let c = peek() else { break }
@@ -271,7 +271,7 @@ struct JSLiteralParser {
         return value
     }
 
-    /// `.html(false)`、`.replace(/x/, 'y')` 这类方法调用
+    /// Method calls like `.html(false)`, `.replace(/x/, 'y')`
     private mutating func skipPostfix() {
         while true {
             let save = i
@@ -450,7 +450,7 @@ struct JSLiteralParser {
         case "NaN": return .double(Double.nan)
         case "Infinity": return .double(Double.infinity)
         default:
-            // 变量引用 / 函数调用：取不到值，按 null 处理
+            // Variable reference / function call: no value available, treated as null
             skipSpace()
             if peek() == "(" { skipBalanced() }
             return .null
@@ -458,17 +458,17 @@ struct JSLiteralParser {
     }
 }
 
-/// 同一个视频的一档清晰度（国内各解析器的中间形态）：先按「默认档（最高画质）在前」列出来，
-/// 再用 `medias` 统一换成同组的 VideoMedia（去重、限量、文件名互不相同）
+/// One quality of the same video (intermediate form for the Chinese parsers): listed first with "the default (highest quality) first",
+/// then converted uniformly by `medias` into VideoMedia of the same group (deduped, limited, with distinct file names)
 struct DomesticVariant: Equatable, Sendable {
     var url: String
-    /// 选择器上显示的短标签，如「1080P」「720P · H.265」「超清」
+    /// Short label shown in the picker, e.g. "1080P", "720P · H.265", "Ultra HD"
     var label: String
-    /// 字节数；未知为 -1
+    /// Byte count; -1 when unknown
     var size: Int64 = -1
     var isHLS: Bool = false
     var audioURL: String = ""
-    /// 这一档单独需要的请求头（为 nil 时用调用方给的）
+    /// Request headers this quality needs on its own (uses the caller's when nil)
     var headers: [String: String]?
 
     init(url: String, label: String, size: Int64 = -1, isHLS: Bool = false, audioURL: String = "", headers: [String: String]? = nil) {
@@ -480,10 +480,10 @@ struct DomesticVariant: Equatable, Sendable {
         self.headers = headers
     }
 
-    /// 每个视频最多列出的档数
+    /// Maximum qualities listed per video
     static let maxCount = 6
 
-    /// 「短边 + P」（如 1920×1080 → 1080P），H.265 加后缀；宽高未知时用 fallback
+    /// "Short side + P" (e.g. 1920×1080 → 1080P), with a suffix for H.265; uses fallback when width/height are unknown
     static func label(width: Int, height: Int, hevc: Bool = false, fallback: String = "") -> String {
         let side = width > 0 && height > 0 ? min(width, height) : max(width, height, 0)
         var text = side > 0 ? "\(side)P" : fallback
@@ -491,13 +491,13 @@ struct DomesticVariant: Equatable, Sendable {
         return text
     }
 
-    /// 编码名是否为 H.265 / HEVC（含字节系的 bytevc1）
+    /// Whether the codec name is H.265 / HEVC (including ByteDance's bytevc1)
     static func isHEVC(_ codec: String) -> Bool {
         let c = codec.lowercased()
         return c.contains("265") || c.contains("hevc") || c.contains("hvc1") || c.contains("hev1") || c.contains("bytevc1")
     }
 
-    /// 去掉空地址、按地址去重（保留先出现的），最多 maxCount 档
+    /// Remove empty URLs, dedupe by URL (keeping the first), up to maxCount
     static func normalized(_ list: [DomesticVariant], limit: Int = DomesticVariant.maxCount) -> [DomesticVariant] {
         var seen = Set<String>()
         var out: [DomesticVariant] = []
@@ -508,15 +508,15 @@ struct DomesticVariant: Equatable, Sendable {
         return out
     }
 
-    /// 标签 → 文件名后缀（「720P · H.265」→「720P_H.265」）
+    /// Label → file name suffix ("720P · H.265" → "720P_H.265")
     static func fileSuffix(_ label: String) -> String {
         let replaced = label.replacingOccurrences(of: "·", with: " ")
             .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).joined(separator: "_")
         return FileNames.sanitize(replaced)
     }
 
-    /// 各档 → VideoMedia：第一档文件名为「base.ext」，其余为「base_标签.ext」；
-    /// 只剩一档时不设清晰度组（与以前的单条结果一致）
+    /// Qualities → VideoMedia: the first's file name is "base.ext", the rest "base_label.ext";
+    /// when only one remains, no quality group is set (same as the old single result)
     static func medias(_ list: [DomesticVariant], base: String, ext: String = "mp4", group: String = "video",
                        kind: MediaKind = .video, headers: [String: String]) -> [VideoMedia] {
         let items = normalized(list)

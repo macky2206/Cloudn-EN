@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 内置的公共 tracker（磁力链接自带的 tracker 往往已失效；可在设置里关掉）
+/// Built-in public trackers (trackers in magnet links are often dead; can be turned off in Settings)
 public enum TorrentDefaults {
     public static let publicTrackers = [
         "udp://tracker.opentrackr.org:1337/announce",
@@ -11,14 +11,14 @@ public enum TorrentDefaults {
         "udp://open.demonii.com:1337/announce",
         "udp://tracker.tiny-vps.com:6969/announce",
         "https://tracker.tamersunion.org:443/announce",
-        // 有的网络屏蔽 UDP：同一批 tracker 的 HTTP(S) 入口
+        // Some networks block UDP: HTTP(S) endpoints of the same trackers
         "http://tracker.opentrackr.org:1337/announce",
         "https://tracker.gbitt.info:443/announce"
     ]
 }
 
-/// BT 下载：DHT + tracker 找 peer，先用 ut_metadata 取元数据（磁力链接），再多 peer 并发下载、逐块 SHA1 校验。
-/// 只下载不上传（不监听端口、不做种）；断点续传靠工作目录里的已校验分块位图。
+/// BT download: find peers via DHT + trackers, fetch metadata via ut_metadata first (magnet links), then download from many peers in parallel with per-piece SHA1 verification.
+/// Download only, no upload (doesn't listen on a port or seed); resuming relies on the verified-piece bitmap in the work directory.
 struct TorrentTransfer {
     let magnet: MagnetLink
     let selection: [Int]?
@@ -33,23 +33,23 @@ struct TorrentTransfer {
 
     static let maxPeers = 40
     static let pipeline = 32
-    /// 一直找不到任何 peer 时放弃
+    /// Give up when no peers can be found at all
     static let noPeerTimeout: TimeInterval = 120
-    /// 磁力链接长时间拿不到元数据时放弃
+    /// Give up when a magnet link can't get metadata for a long time
     static let metadataTimeout: TimeInterval = 600
 
-    /// 下载完成返回产物（单文件或目录），在 workDir/bt 下
+    /// Returns the output (single file or directory) when done, under workDir/bt
     func run() async throws -> URL {
         let swarm = try await start()
-        guard let storage = await swarm.storage else { throw TransferError("种子信息不完整") }
+        guard let storage = await swarm.storage else { throw TransferError("Incomplete torrent info") }
         await swarm.flush()
         return storage.outputURL
     }
 
-    /// 只取元数据（解析页列出文件用）
+    /// Only fetch metadata (for listing files on the Resolve page)
     func fetchMetadata() async throws -> TorrentInfo {
         let swarm = try await start()
-        guard let info = await swarm.info else { throw TransferError("没有拿到种子信息") }
+        guard let info = await swarm.info else { throw TransferError("Couldn't get torrent info") }
         return info
     }
 
@@ -68,17 +68,17 @@ struct TorrentTransfer {
             group.addTask { await discover(swarm, peerId: peerId) }
             while !(await swarm.isComplete) {
                 try Task.checkCancellation()
-                // 写盘失败（空间满了等）重下也没用：整个下载失败，提示原因
+                // Re-downloading won't fix a disk write failure (full storage, etc.): the whole download fails with the reason
                 if let failure = await swarm.failure { throw TransferError(failure, permanent: true) }
                 for address in await swarm.takeConnectable(limit: Self.maxPeers) {
                     group.addTask { await runPeer(address, swarm: swarm, peerId: peerId) }
                 }
                 let elapsed = Date().timeIntervalSince(began)
                 if await swarm.knownCount == 0, elapsed > Self.noPeerTimeout {
-                    throw TransferError("没有找到可用的节点（可能已无人做种，或网络屏蔽了 BT）")
+                    throw TransferError("No usable peers found (there may be no seeders left, or the network blocks BT)")
                 }
                 if await swarm.info == nil, elapsed > Self.metadataTimeout {
-                    throw TransferError("长时间没有拿到种子信息，请稍后再试")
+                    throw TransferError("Couldn't get torrent info for a long time; try again later")
                 }
                 try await Task.sleep(nanoseconds: 500_000_000)
             }
@@ -87,7 +87,7 @@ struct TorrentTransfer {
         return swarm
     }
 
-    // MARK: 找 peer
+    // MARK: Finding peers
 
     private func discover(_ swarm: TorrentSwarm, peerId: [UInt8]) async {
         let dht = DHTLookup(network: network, infoHash: magnet.infoHash)
@@ -112,10 +112,10 @@ struct TorrentTransfer {
                                 let peers = try await TrackerClient.announce(t, announce, network: network, client: client)
                                 await swarm.recordTracker(ok: true)
                                 await swarm.addPeers(peers)
-                                Log.info("tracker 返回 \(peers.count) 个节点：\(t)")
+                                Log.info("Tracker returned \(peers.count) peers: \(t)")
                             } catch {
                                 await swarm.recordTracker(ok: false)
-                                Log.info("tracker 无响应：\(t)（\(error.localizedDescription)）")
+                                Log.info("Tracker no response: \(t) (\(error.localizedDescription))")
                             }
                         }
                     }
@@ -123,18 +123,18 @@ struct TorrentTransfer {
                         group.addTask {
                             let responded = await dht.findPeers { await swarm.addPeers($0) }
                             await swarm.recordDHT(responded)
-                            Log.info("DHT 查找：\(responded) 个节点回应")
+                            Log.info("DHT lookup: \(responded) nodes responded")
                         }
                     }
                 }
                 let note = await swarm.statusNote
-                Log.info("BT 找节点：\(note)")
+                Log.info("BT peer search: \(note)")
             }
             try? await Task.sleep(nanoseconds: 3_000_000_000)
         }
     }
 
-    // MARK: 单个 peer
+    // MARK: Single peer
 
     private func runPeer(_ address: PeerAddress, swarm: TorrentSwarm, peerId: [UInt8]) async {
         let pid = await swarm.registerPeer()
@@ -185,7 +185,7 @@ struct TorrentTransfer {
                     try await stream.send(PeerMessage.extended(id: id, payload: PeerWire.metadataRequest(piece: piece)).encoded())
                     lastSent = Date()
                 }
-                // 一直不给数据（choke 着、没有我们要的块、不支持取元数据）的连接让给别人
+                // Connections that never give data (choking, lacking the pieces we want, not supporting metadata) make way for others
                 if Date().timeIntervalSince(lastUseful) > (info == nil ? 45 : 75) { break }
                 if Date().timeIntervalSince(lastSent) > 90 {
                     try await stream.send(PeerMessage.keepAlive.encoded())
@@ -213,7 +213,7 @@ struct TorrentTransfer {
                     useful = true
                     if let full = await swarm.deliver(peer: pid, index: index, begin: begin, block: block) {
                         guard await swarm.pieceHash(index) == TorrentInfo.sha1(full) else {
-                            // 校验失败：数据有问题，这块重新下载
+                            // Verification failed: the data is bad, re-download this piece
                             await swarm.pieceResult(index, ok: false)
                             continue
                         }
@@ -221,8 +221,8 @@ struct TorrentTransfer {
                             do {
                                 try storage.write(piece: index, data: full)
                             } catch {
-                                // 写盘失败不是数据的问题，重下只会反复失败：记下错误，整个下载停下
-                                Log.error("BT 写入失败：\(error.localizedDescription)")
+                                // A disk write failure isn't a data problem, and re-downloading would just fail repeatedly: record the error and stop the whole download
+                                Log.error("BT write failed: \(error.localizedDescription)")
                                 await swarm.pieceWriteFailed(index, message: TorrentStorage.writeFailureMessage(error))
                                 throw error
                             }
@@ -234,7 +234,7 @@ struct TorrentTransfer {
                         if let id = head["m"]?["ut_metadata"]?.int, id > 0, id < 256 { metadataId = UInt8(id) }
                         if let size = head["metadata_size"]?.int { await swarm.setMetadataSize(Int(size)) }
                         if info == nil {
-                            Log.info("BT peer \(address)：\(head["v"]?.string ?? "未知客户端")，ut_metadata=\(metadataId.map { "\($0)" } ?? "无")，" +
+                            Log.info("BT peer \(address): \(head["v"]?.string ?? "unknown client"), ut_metadata=\(metadataId.map { "\($0)" } ?? "none"), " +
                                      "metadata_size=\(head["metadata_size"]?.int ?? 0)")
                         }
                     }
@@ -250,12 +250,12 @@ struct TorrentTransfer {
                         lastUseful = Date()
                         useful = true
                     case .reject(let piece):
-                        Log.info("BT peer \(address) 拒绝提供种子信息（第 \(piece) 块）")
+                        Log.info("BT peer \(address) refused to provide torrent info (piece \(piece))")
                         await swarm.metadataRejected(piece)
                         metadataPiece = nil
                         metadataId = nil
                     case .request(let piece):
-                        // 不对外提供元数据
+                        // We don't serve metadata
                         if let id = metadataId { try await stream.send(PeerMessage.extended(id: id, payload: PeerWire.metadataReject(piece: piece)).encoded()) }
                     }
                 default:
@@ -263,7 +263,7 @@ struct TorrentTransfer {
                 }
             }
         } catch {
-            // 连接失败 / 断开 / 超时：换别的 peer
+            // Connection failed / dropped / timed out: switch to another peer
         }
         await swarm.release(peer: pid, outstanding)
         if let metadataPiece { await swarm.metadataRejected(metadataPiece) }
@@ -276,9 +276,9 @@ struct TorrentTransfer {
     }
 }
 
-/// 解析页用：拿种子信息、列出文件
+/// For the Resolve page: get torrent info and list files
 public enum TorrentMetadata {
-    /// onStatus 回报已连接 / 已知的 peer 数，以及找节点的诊断信息
+    /// onStatus reports connected / known peer counts, and peer-search diagnostics
     public static func fetch(_ magnet: MagnetLink, cacheDirectory: URL, extraTrackers: [String] = [],
                              network: TorrentNetwork = TorrentNetworks.system, client: HTTPClient = .shared,
                              onStatus: (@Sendable (Int, Int, String) -> Void)? = nil) async throws -> TorrentInfo {

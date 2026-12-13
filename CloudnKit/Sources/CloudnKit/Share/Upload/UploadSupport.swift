@@ -4,11 +4,11 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// 上传到「我的网盘」：协议参考 OpenList drivers（AGPL-3.0）与 SheltonZhu/115driver
+/// Upload to "My Drive": protocols based on OpenList drivers (AGPL-3.0) and SheltonZhu/115driver
 public protocol DriveUploader: Sendable {
-    /// 单个文件大小上限（字节）；nil 表示由服务端判断
+    /// Per-file size limit (bytes); nil means the server decides
     var uploadSizeLimit: Int64? { get }
-    /// 把本地文件上传到 folderId（与「我的网盘」列表用的目录 id 一致）
+    /// Upload a local file to folderId (the same folder id the "My Drive" list uses)
     func upload(_ file: URL, name: String, to folderId: String, progress: UploadProgress) async throws
 }
 
@@ -17,14 +17,14 @@ public extension DriveUploader {
 }
 
 public enum UploadPhase: Sendable, Equatable {
-    /// 计算校验值（秒传与分片校验要用）
+    /// Compute checksums (needed for instant upload and chunk verification)
     case hashing
     case uploading
-    /// 通知网盘合并 / 等网盘处理完
+    /// Tell the drive to merge / wait for the drive to finish processing
     case finishing
 }
 
-/// 上传进度回报：阶段 + 0...1
+/// Upload progress report: stage + 0...1
 public struct UploadProgress: Sendable {
     private let report: @Sendable (UploadPhase, Double) -> Void
     public init(_ report: @escaping @Sendable (UploadPhase, Double) -> Void) { self.report = report }
@@ -32,15 +32,15 @@ public struct UploadProgress: Sendable {
 
     public func callAsFunction(_ phase: UploadPhase, _ fraction: Double) { report(phase, min(1, max(0, fraction))) }
 
-    /// 读文件算摘要时的进度回调
+    /// Progress callback while reading the file to compute digests
     public func hashing(total: Int64) -> (Int64) -> Void {
         { done in self(.hashing, total > 0 ? Double(done) / Double(total) : 1) }
     }
 }
 
-// MARK: - 请求体与传输
+// MARK: - Request body and transfer
 
-/// 上传的数据：内存里的一段，或文件里的一段
+/// Data to upload: a slice in memory, or a slice of a file
 public enum UploadBody: Sendable {
     case data(Data)
     case file(URL, offset: Int64, length: Int64)
@@ -56,14 +56,14 @@ public enum UploadBody: Sendable {
 extension HTTPClient {
     private static let uploader = UploadSession()
 
-    /// 上传：带发送进度回调（已发送字节数），超时放宽到 10 分钟。文件中间的一段超过 8MB 时先切到临时文件再传
+    /// Upload with a send-progress callback (bytes sent), timeout relaxed to 10 minutes. A slice from the middle of a file larger than 8MB is cut into a temp file first
     public func upload(_ request: HTTPRequest, body: UploadBody, progress: (@Sendable (Int64) -> Void)? = nil) async throws -> HTTPResponse {
         guard let url = URL(string: request.url) else { throw HTTPError.invalidURL(request.url) }
         var urlRequest = URLRequest(url: url, timeoutInterval: max(request.timeout, 600))
         urlRequest.httpMethod = request.method
         urlRequest.httpShouldHandleCookies = false
         for (k, v) in request.headers { urlRequest.setValue(v, forHTTPHeaderField: k) }
-        // 不显式给 Content-Type 时 CFNetwork 会补一个表单类型，签名里算的是空串就对不上
+        // Without an explicit Content-Type, CFNetwork adds a form type, and the signature computed over an empty string won't match
         if urlRequest.value(forHTTPHeaderField: "Content-Type") == nil { urlRequest.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type") }
         switch body {
         case .data(let d):
@@ -83,7 +83,7 @@ extension HTTPClient {
 }
 
 extension FileChunks {
-    /// 把文件里的一段复制成新文件（1MB 一块）
+    /// Copy a slice of a file into a new file (1MB at a time)
     static func copy(_ source: URL, offset: Int64, length: Int64, to dest: URL) throws {
         _ = FileManager.default.createFile(atPath: dest.path, contents: nil)
         let input = try FileHandle(forReadingFrom: source)
@@ -93,14 +93,14 @@ extension FileChunks {
         try input.seek(toOffset: UInt64(offset))
         var remaining = length
         while remaining > 0 {
-            guard let d = try input.read(upToCount: Int(min(remaining, 1 << 20))), !d.isEmpty else { throw CloudnError("读取文件失败") }
+            guard let d = try input.read(upToCount: Int(min(remaining, 1 << 20))), !d.isEmpty else { throw CloudnError("Failed to read file") }
             try output.write(contentsOf: d)
             remaining -= Int64(d.count)
         }
     }
 }
 
-/// 基于代理的上传会话：拿发送进度、收响应体；任务被取消时取消请求
+/// Delegate-based upload session: gets send progress and receives the response body; cancels the request when the task is cancelled
 final class UploadSession: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum Source { case data(Data), file(URL) }
 
@@ -173,7 +173,7 @@ final class UploadSession: NSObject, URLSessionDataDelegate, @unchecked Sendable
             return
         }
         guard let http = task.response as? HTTPURLResponse, let url = task.originalRequest?.url else {
-            h.completion(.failure(HTTPError.network("无响应")))
+            h.completion(.failure(HTTPError.network("no response")))
             return
         }
         h.completion(.success(HTTPClient.makeResponse(http, data: h.data, fallbackURL: url)))
@@ -182,7 +182,7 @@ final class UploadSession: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
 // MARK: - multipart/form-data
 
-/// multipart/form-data：普通字段 + 一个文件字段。大文件写成临时文件再上传，不整个放进内存
+/// multipart/form-data: plain fields + one file field. Large files are written to a temp file before uploading, not held in memory
 public struct MultipartForm: Sendable {
     public let boundary = "----CloudnBoundary" + UUID().uuidString.replacingOccurrences(of: "-", with: "")
     public var fields: [(String, String)] = []
@@ -203,12 +203,12 @@ public struct MultipartForm: Sendable {
 
     var tail: Data { Data("\r\n--\(boundary)--\r\n".utf8) }
 
-    /// 文件内容放在内存里的版本（分片、小文件）
+    /// Version with file content in memory (chunks, small files)
     public func body(fileField: String, fileName: String, mime: String = "application/octet-stream", content: Data) -> Data {
         head(fileField: fileField, fileName: fileName, mime: mime) + content + tail
     }
 
-    /// 写成临时文件（整文件上传）；调用方用完删除
+    /// Write to a temp file (whole-file upload); the caller deletes it when done
     public func write(fileField: String, fileName: String, mime: String = "application/octet-stream", file: URL) throws -> URL {
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("cloudn-form-\(UUID().uuidString)")
         _ = FileManager.default.createFile(atPath: out.path, contents: nil)
@@ -221,10 +221,10 @@ public struct MultipartForm: Sendable {
     }
 }
 
-// MARK: - 签名与小工具
+// MARK: - Signing and small utilities
 
 public enum UploadUtil {
-    /// RFC 1123 GMT 时间（OSS / HTTP Date）
+    /// RFC 1123 GMT time (OSS / HTTP Date)
     public static func httpDate(_ date: Date = Date()) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -233,27 +233,27 @@ public enum UploadUtil {
         return f.string(from: date)
     }
 
-    /// 简单取 XML 标签内容（<UploadId>…</UploadId>）
+    /// Simply extract an XML tag's content (<UploadId>…</UploadId>)
     public static func xmlValue(_ tag: String, in text: String) -> String? {
         guard let a = text.range(of: "<\(tag)>"), let b = text.range(of: "</\(tag)>", range: a.upperBound..<text.endIndex) else { return nil }
         return String(text[a.upperBound..<b.lowerBound])
     }
 
-    /// 分片数与第 i 片（从 0 开始）的范围
+    /// Number of chunks and the range of chunk i (from 0)
     public static func parts(size: Int64, partSize: Int64) -> [(offset: Int64, length: Int64)] {
         guard size > 0 else { return [] }
         let p = max(1, partSize)
         return stride(from: Int64(0), to: size, by: Int(p)).map { ($0, min(p, size - $0)) }
     }
 
-    /// URL 路径里的对象名：逐段百分号编码、保留 /
+    /// Object name in a URL path: percent-encode each segment, keeping /
     public static func encodePath(_ key: String) -> String {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~/")
         return key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
     }
 
-    /// OSS / S3 分片合并的 XML
+    /// XML for OSS / S3 multipart completion
     public static func completeXML(_ etags: [String], s3Namespace: Bool = false) -> String {
         var s = s3Namespace ? "<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">" : "<CompleteMultipartUpload>"
         for (i, e) in etags.enumerated() { s += "<Part><PartNumber>\(i + 1)</PartNumber><ETag>\(e)</ETag></Part>" }
@@ -261,7 +261,7 @@ public enum UploadUtil {
     }
 }
 
-/// 阿里云 OSS V1 签名（AccessKey / STS 临时凭证）
+/// Aliyun OSS V1 signature (AccessKey / STS temporary credentials)
 public struct OSSSigner: Sendable {
     public let accessKeyId: String
     public let accessKeySecret: String
@@ -284,7 +284,7 @@ public struct OSSSigner: Sendable {
                                                   "restore", "callback", "callback-var", "policy", "stat", "sequential",
                                                   "x-oss-enable-sha1"]
 
-    /// 签好的请求头（含 x-oss-date、安全令牌、Authorization）。query 为 [(键, 值)]，值为空写成「键」
+    /// Signed request headers (with x-oss-date, security token, Authorization). query is [(key, value)]; an empty value is written as just the key
     public func headers(method: String, bucket: String, key: String, query: [(String, String)], contentType: String,
                         contentMD5: String = "", extra: [(String, String)] = [], date: Date = Date()) -> [(String, String)] {
         let d = UploadUtil.httpDate(date)
@@ -307,7 +307,7 @@ public struct OSSSigner: Sendable {
     }
 }
 
-/// AWS S3 SigV4（迅雷的对象存储走 S3 协议时用）
+/// AWS S3 SigV4 (used when Xunlei's object storage uses the S3 protocol)
 public struct S3SigV4: Sendable {
     public let accessKeyId: String
     public let secret: String
@@ -327,7 +327,7 @@ public struct S3SigV4: Sendable {
         return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
 
-    /// 返回要加的请求头（host 由 URLSession 自己带，这里只参与签名）
+    /// Returns the headers to add (host is added by URLSession itself and only takes part in signing here)
     public func headers(method: String, host: String, path: String, query: [(String, String)], payload: Data?,
                         date: Date = Date()) -> [(String, String)] {
         let f = DateFormatter()

@@ -1,23 +1,23 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 zuiyou 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) zuiyou parser.
 import Foundation
 
-/// 最右：`POST share.xiaochuankeji.cn/planck/share/post/detail_h5 {"pid": n}` → data.post。
-/// imgs[] 每项的 urls 是「规格 → {urls:[...]}」，取最后一个规格的最后一个地址（与参考实现一致，依赖键顺序，
-/// 所以用保序的 JSLiteral 解析）；img.video 为真时视频在 post.videos[img.id].url。
+/// Zuiyou: `POST share.xiaochuankeji.cn/planck/share/post/detail_h5 {"pid": n}` → data.post.
+/// Each imgs[] item's urls is "spec → {urls:[...]}"; take the last URL of the last spec (same as the reference implementation, which depends on key order,
+/// so it's parsed with the order-preserving JSLiteral); when img.video is true the video is at post.videos[img.id].url.
 struct ZuiyouParser: VideoParser {
     let platform = VideoPlatform.zuiyou
 
     private var headers: [String: String] { ["User-Agent": VideoHTTP.uaChrome] }
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
-        guard let pid = Int(link.id) else { throw VideoParseError(.unsupported, "无法从链接里取到最右帖子 pid") }
+        guard let pid = Int(link.id) else { throw VideoParseError(.unsupported, "Couldn't get the Zuiyou post pid from the link") }
         let r = try await VideoHTTP.send(.postJSON("https://share.xiaochuankeji.cn/planck/share/post/detail_h5", ["pid": pid],
                                                    headers: headers.sortedPairs))
-        try VideoHTTP.requireSuccess(r, "最右帖子")
+        try VideoHTTP.requireSuccess(r, "Zuiyou post")
         guard let root = JSLiteral.parse(r.text), let post = root["data"]?["post"], case .object = post else {
             let msg = r.json?["msg"].string ?? ""
-            throw VideoParseError(.notFound, msg.isEmpty ? "最右帖子不存在或已删除" : "最右：\(msg)")
+            throw VideoParseError(.notFound, msg.isEmpty ? "The Zuiyou post doesn't exist or was deleted" : "Zuiyou: \(msg)")
         }
         let content = post["content"]?.stringValue ?? ""
         let base = FileNames.base(String(content.prefix(40)), fallback: "zuiyou_\(link.id)")
@@ -36,14 +36,14 @@ struct ZuiyouParser: VideoParser {
                                          headers: headers))
             }
         }
-        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         let member = post["member"]?.json ?? JSON(nil)
         return VideoParseResult(platform: platform, title: String(content.prefix(40)), author: member["name"].string,
                                 cover: cover, text: content, timestamp: post["ct"]?.json.int64 ?? 0,
                                 url: "https://share.xiaochuankeji.cn/hybrid/share/post?pid=\(link.id)", medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     struct Item: Equatable {
         let url: String

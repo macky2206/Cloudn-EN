@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 parse-video（MIT，wujunwei928/parse-video）的 huoshan 解析。
+// Based on parse-video's (MIT, wujunwei928/parse-video) huoshan parser.
 import Foundation
 
-/// 抖音火山版：`share.huoshan.com/api/item/info?item_id={id}` → data.item_info.url / cover。
-/// 分享短链 share.huoshan.com/hotsoon/s/xxx 在解析器内逐跳展开（kind = "share"），从落地页取 item_id；
-/// 新版分享链可能直接落到抖音分享页，此时按抖音分享页（_ROUTER_DATA）解析。
+/// Douyin Huoshan: `share.huoshan.com/api/item/info?item_id={id}` → data.item_info.url / cover.
+/// Short share links share.huoshan.com/hotsoon/s/xxx are expanded hop by hop inside the parser (kind = "share"), taking item_id from the landing page;
+/// newer share links may land directly on a Douyin share page, which is then parsed as a Douyin share page (_ROUTER_DATA).
 struct HuoshanParser: VideoParser {
     let platform = VideoPlatform.huoshan
 
@@ -24,15 +24,15 @@ struct HuoshanParser: VideoParser {
                 return try await parseDouyin(awemeID, url: landing)
             }
         }
-        guard !itemID.isEmpty else { throw VideoParseError(.unsupported, "抖音火山版分享链接展开失败，请复制完整链接后重试") }
+        guard !itemID.isEmpty else { throw VideoParseError(.unsupported, "Failed to expand the Douyin Huoshan share link; copy the full link and try again") }
 
         let payload = try await VideoHTTP.getJSON("https://share.huoshan.com/api/item/info?item_id=\(itemID)", headers: headers,
-                                                  what: "抖音火山版作品")
+                                                  what: "Douyin Huoshan post")
         guard let info = Self.itemInfo(payload) else {
-            throw VideoParseError(.notFound, "抖音火山版作品不存在或已删除")
+            throw VideoParseError(.notFound, "The Douyin Huoshan post doesn't exist or was deleted")
         }
         let media = VideoMedia(url: info.url, kind: .video, fileName: "huoshan_\(itemID).mp4", headers: headers)
-        return VideoParseResult(platform: platform, title: "火山视频 \(itemID)", cover: info.cover,
+        return VideoParseResult(platform: platform, title: "Huoshan video \(itemID)", cover: info.cover,
                                 url: "https://share.huoshan.com/pages/item/index.html?item_id=\(itemID)", medias: [media])
     }
 
@@ -46,7 +46,7 @@ struct HuoshanParser: VideoParser {
         return current
     }
 
-    /// 已迁到抖音的作品：走抖音分享页（不需要浏览器内核的那条回退路线），结果仍记在火山名下
+    /// Posts migrated to Douyin: go through the Douyin share page (the fallback route that doesn't need a browser engine), still recorded under Huoshan
     private func parseDouyin(_ awemeID: String, url: String) async throws -> VideoParseResult {
         let link = DetectedVideoLink(platform: .douyin, kind: "video", id: awemeID, url: "https://www.iesdouyin.com/share/video/\(awemeID)/")
         let r = try await DouyinParser(extractor: nil).parse(link, cookie: "")
@@ -54,7 +54,7 @@ struct HuoshanParser: VideoParser {
                                 timestamp: r.timestamp, url: url, medias: r.medias, notice: r.notice)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func itemInfo(_ payload: JSON) -> (url: String, cover: String)? {
         let info = payload["data"]["item_info"]

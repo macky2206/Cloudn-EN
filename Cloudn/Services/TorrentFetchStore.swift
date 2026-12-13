@@ -3,7 +3,7 @@ import CloudnKit
 import Foundation
 import Observation
 
-/// 磁力链接的种子信息获取放在应用层：离开种子页不会中断，回来时接着看同一次查找的进度与结果
+/// Fetching torrent info for magnet links lives at the app level: leaving the torrent page doesn't interrupt it, and coming back shows the same lookup's progress and results
 @MainActor
 @Observable
 final class TorrentFetchStore {
@@ -22,7 +22,7 @@ final class TorrentFetchStore {
 
     private(set) var statuses: [String: Status] = [:]
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
-    /// 每次开始的编号：被取消的旧查找收尾时据此认出自己已不是当前那次
+    /// Number for each start: a cancelled old lookup uses it to recognize it's no longer the current one when finishing
     @ObservationIgnored private var tokens: [String: UUID] = [:]
     @ObservationIgnored private let cacheDirectory: URL
     @ObservationIgnored private let extraTrackers: () -> [String]
@@ -34,7 +34,7 @@ final class TorrentFetchStore {
 
     func status(_ magnet: MagnetLink) -> Status { statuses[magnet.hexHash] ?? Status() }
 
-    /// 没在查、也没有结果时才开始；失败后再调用即重试
+    /// Start only when not already looking up and there's no result; calling again after a failure retries
     func start(_ magnet: MagnetLink) {
         let key = magnet.hexHash
         if tasks[key] != nil || statuses[key]?.info != nil { return }
@@ -54,7 +54,7 @@ final class TorrentFetchStore {
             } catch {
                 self?.update(key, token) { $0.error = error.localizedDescription }
             }
-            // 取消后又重新开始的：tasks 里已是新的那次，不能清掉
+            // Cancelled and then restarted: tasks already holds the new one, so don't clear it
             if self?.tokens[key] == token {
                 self?.tasks[key] = nil
                 self?.tokens[key] = nil
@@ -62,19 +62,19 @@ final class TorrentFetchStore {
         }
     }
 
-    /// 已交给下载任务自己去取：停掉这边的查找，免得两份一起连节点
+    /// Handed off to the download task to fetch itself: stop the lookup here so both don't connect to peers at once
     func cancel(_ magnet: MagnetLink) {
         tasks[magnet.hexHash]?.cancel()
         tasks[magnet.hexHash] = nil
         tokens[magnet.hexHash] = nil
     }
 
-    /// 只接受当前这次查找的回报：被取消的旧查找晚到的进度、错误不能盖掉重新开始后的状态
+    /// Only accept reports from the current lookup: late progress or errors from a cancelled old lookup must not overwrite the restarted state
     private func update(_ key: String, _ token: UUID, _ change: (inout Status) -> Void) {
         guard tokens[key] == token else { return }
         var s = statuses[key] ?? Status()
         change(&s)
-        // 节点进度回报很频繁：没变化不写，免得种子页跟着重绘
+        // Peer progress reports are frequent: don't write when unchanged, so the torrent page doesn't redraw
         if statuses[key] != s { statuses[key] = s }
     }
 }

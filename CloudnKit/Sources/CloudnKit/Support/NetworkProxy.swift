@@ -7,9 +7,9 @@ import FoundationNetworking
 import Network
 #endif
 
-/// 应用内网络代理（设置页「网络代理」）。不设置时跟随系统（含 VPN / 系统代理）。
+/// In-app network proxy (Settings › Network Proxy). When unset, follows the system (including VPN / system proxy).
 ///
-/// 改了之后各会话在下一次发请求时换成新配置；正在进行的请求照旧走原来的连接直到结束。
+/// After a change, each session switches to the new config on its next request; in-flight requests keep their original connection until they finish.
 public struct NetworkProxy: Equatable, Sendable {
     public enum Kind: String, Sendable, CaseIterable, Identifiable {
         case http, socks5
@@ -33,7 +33,7 @@ public struct NetworkProxy: Equatable, Sendable {
     nonisolated(unsafe) private static var _current: NetworkProxy?
     nonisolated(unsafe) private static var _generation = 0
 
-    /// 当前生效的代理；nil 表示跟随系统
+    /// The proxy currently in effect; nil means follow the system
     public static var current: NetworkProxy? {
         get { lock.lock(); defer { lock.unlock() }; return _current }
         set {
@@ -45,13 +45,13 @@ public struct NetworkProxy: Equatable, Sendable {
         }
     }
 
-    /// 每改一次代理加一，长期持有 URLSession 的地方据此重建会话
+    /// Incremented on every proxy change; long-lived URLSession holders use it to rebuild their session
     static var generation: Int {
         lock.lock(); defer { lock.unlock() }
         return _generation
     }
 
-    /// 把当前代理写进会话配置
+    /// Write the current proxy into a session configuration
     public static func apply(to config: URLSessionConfiguration) {
         current?.apply(to: config)
     }
@@ -63,7 +63,7 @@ public struct NetworkProxy: Equatable, Sendable {
     }
 
     #if canImport(Network)
-    /// 同一份代理配置也给 WKWebView 的数据仓库用（登录页、嗅探、隐藏网页）
+    /// The same proxy config is also used for WKWebView's data store (login pages, sniffing, hidden web views)
     public var proxyConfiguration: ProxyConfiguration? {
         guard let p = NWEndpoint.Port(rawValue: UInt16(port)) else { return nil }
         let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(host.trimmingCharacters(in: .whitespaces)), port: p)
@@ -75,7 +75,7 @@ public struct NetworkProxy: Equatable, Sendable {
     #endif
 }
 
-/// 随代理设置重建的 URLSession：代理一变，下一次取会话时换新的，旧会话等手上的请求结束后释放
+/// A URLSession rebuilt with proxy settings: when the proxy changes, the next fetch gets a new session, and the old one is released once its requests finish
 final class ProxyAwareSession: @unchecked Sendable {
     private let lock = NSLock()
     private let make: () -> URLSession

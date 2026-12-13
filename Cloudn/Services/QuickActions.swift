@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import UIKit
 
-/// 主屏幕长按图标的快捷操作：粘贴并解析、下载列表、最近收藏的几条链接
+/// Home Screen long-press quick actions: Paste and Resolve, Downloads, and a few recently bookmarked links
 @MainActor
 enum QuickActions {
     private static let prefix = "com.mengangs.Cloudn.quick."
@@ -9,9 +9,9 @@ enum QuickActions {
     private static let downloads = prefix + "downloads"
     private static let bookmark = prefix + "bookmark"
 
-    /// 系统最多显示 4 个：固定「粘贴并解析」，其余优先放收藏，收藏不够再放「下载列表」
+    /// The system shows at most 4: "Paste and Resolve" is fixed, the rest prefer bookmarks, with "Downloads" filling in when there aren't enough
     static func items(bookmarks: [Bookmark]) -> [UIApplicationShortcutItem] {
-        var items = [UIApplicationShortcutItem(type: paste, localizedTitle: "粘贴并解析", localizedSubtitle: nil,
+        var items = [UIApplicationShortcutItem(type: paste, localizedTitle: "Paste and Resolve", localizedSubtitle: nil,
                                                icon: UIApplicationShortcutIcon(systemImageName: "doc.on.clipboard"))]
         for b in bookmarks.prefix(3) {
             items.append(UIApplicationShortcutItem(type: bookmark, localizedTitle: b.title.isEmpty ? b.source : b.title,
@@ -20,7 +20,7 @@ enum QuickActions {
                                                    userInfo: ["text": b.text as NSString]))
         }
         if items.count < 4 {
-            items.append(UIApplicationShortcutItem(type: downloads, localizedTitle: "下载列表", localizedSubtitle: nil,
+            items.append(UIApplicationShortcutItem(type: downloads, localizedTitle: "Downloads", localizedSubtitle: nil,
                                                    icon: UIApplicationShortcutIcon(systemImageName: "arrow.down.circle")))
         }
         return items
@@ -34,13 +34,13 @@ enum QuickActions {
     static func perform(_ item: UIApplicationShortcutItem, model: AppModel) -> Bool {
         switch item.type {
         case paste:
-            // 冷启动时界面还没起来，稍等再读剪贴板（系统的粘贴授权提示要有界面才能弹）
+            // On a cold launch the UI isn't up yet, so wait a moment before reading the clipboard (the system paste permission prompt needs UI to appear)
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 let text = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 if text.isEmpty {
                     model.selectedTab = .resolve
-                    model.show("剪贴板里没有内容")
+                    model.show("The clipboard is empty")
                 } else {
                     model.pendingInput = text
                     model.selectedTab = .resolve
@@ -59,7 +59,7 @@ enum QuickActions {
     }
 }
 
-/// 应用已在运行时，快捷操作从场景代理进来（冷启动的那次在 AppDelegate 的场景配置里处理）
+/// When the app is already running, quick actions arrive via the scene delegate (the cold-launch one is handled in AppDelegate's scene configuration)
 final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                      completionHandler: @escaping (Bool) -> Void) {

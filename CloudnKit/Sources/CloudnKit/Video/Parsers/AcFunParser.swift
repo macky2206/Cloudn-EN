@@ -1,8 +1,8 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 YunX（AGPL-3.0）的 AcFunParser。
+// Based on YunX's (AGPL-3.0) AcFunParser.
 import Foundation
 
-/// AcFun：作品页带 ajaxpipe=1 时内嵌 window.videoInfo，ksPlayJson 里是各清晰度 m3u8。
+/// AcFun: with ajaxpipe=1 the post page embeds window.videoInfo; ksPlayJson holds the m3u8 for each quality.
 struct AcFunParser: VideoParser {
     let platform = VideoPlatform.acfun
     static let referer = "https://www.acfun.cn/"
@@ -11,13 +11,13 @@ struct AcFunParser: VideoParser {
         var headers = ["User-Agent": VideoHTTP.uaChrome, "Referer": Self.referer]
         if !cookie.isEmpty { headers["Cookie"] = cookie }
         let html = try await VideoHTTP.getText("https://www.acfun.cn/v/ac\(link.id)?quickViewId=videoInfo_new&ajaxpipe=1",
-                                               headers: headers, what: "AcFun 视频")
+                                               headers: headers, what: "AcFun video")
         guard let raw = VideoHTTP.extractInlineJSON(html, key: "window.videoInfo") else {
-            throw VideoParseError(.notFound, "AcFun 页面里没有 videoInfo（可能已删除）")
+            throw VideoParseError(.notFound, "No videoInfo in the AcFun page (it may have been deleted)")
         }
-        guard let info = Self.decodeVideoInfo(raw) else { throw VideoParseError(.unknown, "AcFun 视频信息解析失败") }
+        guard let info = Self.decodeVideoInfo(raw) else { throw VideoParseError(.unknown, "Failed to parse AcFun video info") }
         let variants = Self.variants(info)
-        guard !variants.isEmpty else { throw VideoParseError(.unknown, "AcFun 未取到视频流地址") }
+        guard !variants.isEmpty else { throw VideoParseError(.unknown, "AcFun returned no video stream URL") }
         let title = info["title"].string
         return VideoParseResult(
             platform: platform, title: title, author: info["user"]["name"].string, cover: info["coverUrl"].string,
@@ -25,7 +25,7 @@ struct AcFunParser: VideoParser {
             medias: DomesticVariant.medias(variants, base: FileNames.base(title, fallback: "acfun_\(link.id)"), headers: headers))
     }
 
-    /// ajaxpipe 返回的内嵌 JSON 被多转义了一层：先按原样解析，不行再还原引号
+    /// The embedded JSON returned by ajaxpipe is escaped one extra level: parse as-is first, then restore quotes if that fails
     static func decodeVideoInfo(_ raw: String) -> JSON? {
         if let j = JSON(text: raw), j.isObject { return j }
         let unescaped = raw.replacingOccurrences(of: "\\\\\"", with: "\\\"")
@@ -35,12 +35,12 @@ struct AcFunParser: VideoParser {
         return nil
     }
 
-    /// 取清晰度最高的一档（representation 按 4K → 360P 降序）
+    /// Take the highest quality (representation is in descending order 4K → 360P)
     static func pickM3U8(_ info: JSON) -> (url: String, quality: String)? {
         variants(info).first.map { (url: $0.url, quality: $0.label) }
     }
 
-    /// 各档清晰度的 m3u8（每档一个子列表，按 representation 原顺序 4K → 360P），第一档为默认
+    /// m3u8 for each quality (one sub-playlist each, in representation's original order 4K → 360P); the first is the default
     static func variants(_ info: JSON) -> [DomesticVariant] {
         let current = info["currentVideoInfo"]
         let ks = current["ksPlayJson"].isObject ? current["ksPlayJson"] : (JSON(text: current["ksPlayJson"].string) ?? JSON(nil))

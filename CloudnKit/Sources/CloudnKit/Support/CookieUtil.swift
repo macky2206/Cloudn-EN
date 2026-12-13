@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// Cookie 字符串工具（请求头形态 `a=1; b=2`）。
+/// Cookie string utilities (request-header form `a=1; b=2`).
 public enum CookieUtil {
-    /// `a=1; b=2` → 有序键值对（重复键保留最后一个）
+    /// `a=1; b=2` → ordered key-value pairs (duplicate keys keep the last one)
     public static func parse(_ cookie: String) -> [(name: String, value: String)] {
         var result: [(String, String)] = []
         for part in cookie.split(separator: ";") {
@@ -24,7 +24,7 @@ public enum CookieUtil {
         parse(cookie).first(where: { $0.name == name })?.value
     }
 
-    /// 设置或替换一个键
+    /// Set or replace a key
     public static func setting(_ name: String, _ value: String, in cookie: String) -> String {
         var pairs = parse(cookie)
         if let i = pairs.firstIndex(where: { $0.name == name }) { pairs[i].value = value } else { pairs.append((name, value)) }
@@ -35,7 +35,7 @@ public enum CookieUtil {
         build(parse(cookie).filter { $0.name != name })
     }
 
-    /// 只把 `tracked` 里的键从响应 Cookie 合并回原 Cookie（夸克/UC 的 __puus/__pus 续期）
+    /// Merge only the keys in `tracked` from response cookies back into the original cookie (Quark/UC __puus/__pus renewal)
     public static func merge(_ original: String, with cookies: [(name: String, value: String)], tracked: Set<String>) -> String {
         var merged = original
         for c in cookies where tracked.contains(c.name) && !c.value.isEmpty {
@@ -44,7 +44,7 @@ public enum CookieUtil {
         return merged
     }
 
-    /// 合并两段 Cookie 串（后者覆盖前者同名键）
+    /// Merge two cookie strings (the latter overrides same-named keys in the former)
     public static func join(_ a: String, _ b: String) -> String {
         var pairs = parse(a)
         for (n, v) in parse(b) {
@@ -53,7 +53,7 @@ public enum CookieUtil {
         return build(pairs)
     }
 
-    /// 切分被逗号拼接过的 Set-Cookie 头：只在「逗号后紧跟 name=」处切，避开 Expires 里的逗号
+    /// Split Set-Cookie headers joined with commas: split only where a comma is followed by name=, avoiding commas inside Expires
     static func splitSetCookieHeader(_ raw: String) -> [(String, String)] {
         let entries = Rx(#",\s*(?=[^;,\s=]+=)"#).replacing(in: raw, with: "\n").split(separator: "\n")
         var result: [(String, String)] = []
@@ -62,7 +62,7 @@ public enum CookieUtil {
             guard let eq = kv.firstIndex(of: "="), eq != kv.startIndex else { continue }
             let name = String(kv[..<eq])
             let lower = name.lowercased()
-            // 属性名不是 Cookie
+            // Attribute names aren't cookies
             if ["expires", "path", "domain", "max-age", "samesite"].contains(lower) { continue }
             result.append((name, String(kv[kv.index(after: eq)...])))
         }

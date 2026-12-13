@@ -4,12 +4,12 @@ import CommonCrypto
 import CryptoKit
 import Foundation
 
-/// 登录凭据备份：全部账号序列化后用口令加密（PBKDF2-SHA256 派生密钥 + AES-GCM），
-/// 导出成文件，可在新设备 / 重装后导入。口令不保存，忘了就无法解密。
+/// Login credential backup: all accounts serialized and encrypted with a passphrase (PBKDF2-SHA256 key derivation + AES-GCM),
+/// exported as a file that can be imported on a new device / after reinstalling. The passphrase isn't saved; if you forget it, the backup can't be decrypted.
 enum AuthBackup {
     static let iterations: UInt32 = 200_000
     static let fileExtension = "cloudnauth"
-    /// 导入时接受的 PBKDF2 次数上限（导出用 20 万次，留足余量）
+    /// Maximum PBKDF2 iterations accepted on import (export uses 200,000, leaving plenty of headroom)
     static let maxIterations: UInt32 = 5_000_000
 
     struct Envelope: Codable {
@@ -22,7 +22,7 @@ enum AuthBackup {
     struct Payload: Codable {
         var exportedAt: Date
         var accounts: [String: Account]
-        /// 附加账号（多账号）；旧备份没有该字段
+        /// Additional accounts (multi-account); absent in old backups
         var extras: [String: [Account]]?
     }
 
@@ -37,9 +37,9 @@ enum AuthBackup {
 
         var errorDescription: String? {
             switch self {
-            case .emptyPassphrase: return "请输入口令"
-            case .badFile: return "不是有效的 Cloudn 认证备份文件"
-            case .wrongPassphrase: return "口令错误，或备份文件已损坏"
+            case .emptyPassphrase: return "Please enter a passphrase"
+            case .badFile: return "Not a valid Cloudn credential backup file"
+            case .wrongPassphrase: return "Wrong passphrase, or the backup file is corrupted"
             }
         }
     }
@@ -62,7 +62,7 @@ enum AuthBackup {
         guard !passphrase.isEmpty else { throw Failure.emptyPassphrase }
         guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data), envelope.version == 1,
               let salt = Data(base64Encoded: envelope.salt), let combined = Data(base64Encoded: envelope.box),
-              // 次数来自文件：损坏 / 恶意的超大值（如 40 亿次）会让派生密钥算上几个小时，界面一直卡住
+              // Iterations come from the file: a corrupted / malicious huge value (e.g. 4 billion) would make key derivation take hours and freeze the UI
               envelope.iterations >= 10_000, envelope.iterations <= maxIterations, !salt.isEmpty else { throw Failure.badFile }
         let key = try deriveKey(passphrase, salt: salt, iterations: envelope.iterations)
         guard let box = try? AES.GCM.SealedBox(combined: combined), let plain = try? AES.GCM.open(box, using: key),
@@ -92,11 +92,11 @@ enum AuthBackup {
         return SymmetricKey(data: derived)
     }
 
-    /// 导出文件写到临时目录，交给分享面板
+    /// The export file is written to a temp directory and handed to the share sheet
     static func writeTemporaryFile(_ data: Data) throws -> URL {
         let f = DateFormatter()
         f.dateFormat = "yyyyMMdd-HHmm"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Cloudn-认证备份-\(f.string(from: Date())).\(fileExtension)")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("Cloudn-auth-backup-\(f.string(from: Date())).\(fileExtension)")
         try data.write(to: url, options: [.atomic, .completeFileProtection])
         return url
     }

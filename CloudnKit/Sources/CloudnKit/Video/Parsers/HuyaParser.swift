@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 huya（HuyaVideoIE）与 parse-video（MIT，wujunwei928/parse-video）的 huya 解析。
+// Based on yt-dlp's (Unlicense) huya (HuyaVideoIE) and parse-video's (MIT, wujunwei928/parse-video) huya parser.
 import Foundation
 
-/// 虎牙视频（点播 / 剪辑，不含直播）：`liveapi.huya.com/moment/getMomentContent?videoId={id}` → data.moment.videoInfo。
-/// definitions 里每档有 mp4 直链（url）与 m3u8：取最高清的 mp4，没有 mp4 时用 m3u8。
+/// Huya videos (VOD / clips, not live streams): `liveapi.huya.com/moment/getMomentContent?videoId={id}` → data.moment.videoInfo.
+/// Each entry in definitions has an mp4 direct link (url) and m3u8: take the highest-quality mp4, using m3u8 when there's no mp4.
 struct HuyaParser: VideoParser {
     let platform = VideoPlatform.huya
 
@@ -11,18 +11,18 @@ struct HuyaParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法识别虎牙视频链接") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Unrecognized Huya video link") }
         let payload = try await VideoHTTP.getJSON("https://liveapi.huya.com/moment/getMomentContent?videoId=\(id)",
-                                                  headers: headers, what: "虎牙视频")
+                                                  headers: headers, what: "Huya video")
         let moment = payload["data"]["moment"]
         let info = moment["videoInfo"]
         guard info.isObject else {
             let msg = payload["message"].string
-            throw VideoParseError(.notFound, "虎牙视频不存在或已删除\(msg.isEmpty ? "" : "：\(msg)")")
+            throw VideoParseError(.notFound, "The Huya video doesn't exist or was deleted\(msg.isEmpty ? "" : ": \(msg)")")
         }
         let variants = Self.variants(info["definitions"].array)
         guard !variants.isEmpty else {
-            throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频")
+            throw VideoParseError(.unsupported, "This content has no downloadable images or videos")
         }
         let title = info["videoTitle"].string
         let base = FileNames.base(title, fallback: "huya_\(id)")
@@ -34,9 +34,9 @@ struct HuyaParser: VideoParser {
                                 medias: DomesticVariant.medias(variants, base: base, headers: headers))
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// mp4 优先、按 (height, size) 取最大；全无 mp4 时取最高的 m3u8
+    /// Prefer mp4, taking the largest by (height, size); when there's no mp4 at all, take the highest m3u8
     static func bestDefinition(_ list: [JSON]) -> (url: String, isHLS: Bool, quality: String)? {
         func pick(_ key: String) -> JSON? {
             var best: JSON?
@@ -62,7 +62,7 @@ struct HuyaParser: VideoParser {
         return nil
     }
 
-    /// 各档：默认档同 bestDefinition；其余为同类（有 mp4 时只列 mp4，否则列 m3u8）的其它清晰度，按高度、体积降序
+    /// Each quality: the default matches bestDefinition; the rest are other qualities of the same type (only mp4 when there is mp4, otherwise m3u8), sorted by height then size, descending
     static func variants(_ list: [JSON]) -> [DomesticVariant] {
         guard let best = bestDefinition(list) else { return [] }
         let key = list.contains(where: { !$0["url"].string.isEmpty }) ? "url" : "m3u8"

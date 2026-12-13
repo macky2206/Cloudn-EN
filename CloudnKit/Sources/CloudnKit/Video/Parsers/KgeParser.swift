@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 parse-video（MIT，wujunwei928/parse-video）的 quanminkge 解析。
+// Based on parse-video's (MIT, wujunwei928/parse-video) quanminkge parser.
 import Foundation
 
-/// 全民K歌：作品页 `kg.qq.com/node/play?s={shareid}` 内嵌 `window.__DATA__ = {...}`，取 detail：
-/// MV 作品有 playurl_video（mp4，按视频下载）；纯音频作品只有 playurl（m4a 等，按音频下载）。
+/// WeSing: the post page `kg.qq.com/node/play?s={shareid}` embeds `window.__DATA__ = {...}`; take detail:
+/// MV posts have playurl_video (mp4, downloaded as video); audio-only posts only have playurl (m4a etc., downloaded as audio).
 struct KgeParser: VideoParser {
     let platform = VideoPlatform.kge
 
@@ -13,14 +13,14 @@ struct KgeParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let sid = link.id
-        guard !sid.isEmpty else { throw VideoParseError(.unsupported, "无法识别全民K歌链接") }
+        guard !sid.isEmpty else { throw VideoParseError(.unsupported, "Unrecognized WeSing link") }
         let url = "https://kg.qq.com/node/play?s=\(sid.urlQueryEncoded)"
-        let html = try await VideoHTTP.getText(url, headers: headers, what: "全民K歌作品页")
+        let html = try await VideoHTTP.getText(url, headers: headers, what: "WeSing post page")
         guard let detail = Self.detail(fromHTML: html) else {
-            throw VideoParseError(.notFound, "全民K歌页面里没有作品数据（作品可能已删除或设为私密）")
+            throw VideoParseError(.notFound, "No post data in the WeSing page (the post may have been deleted or made private)")
         }
         guard let media = Self.media(detail, headers: headers, fallbackName: "kge_\(sid)") else {
-            throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频")
+            throw VideoParseError(.unsupported, "This content has no downloadable images or videos")
         }
         let title = Self.title(detail)
         return VideoParseResult(platform: platform, title: title, author: detail["nick"].string, avatar: detail["avatar"].string,
@@ -28,9 +28,9 @@ struct KgeParser: VideoParser {
                                 url: url, medias: [media])
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// `window.__DATA__ = {...};` → detail（按 JS 字面量解析，不靠「第一个分号」截断）
+    /// `window.__DATA__ = {...};` → detail (parsed as a JS literal rather than truncating at "the first semicolon")
     static func detail(fromHTML html: String) -> JSON? {
         guard let marker = html.range(of: "window.__DATA__") else { return nil }
         var rest = html[marker.upperBound...].drop(while: { $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" })
@@ -41,7 +41,7 @@ struct KgeParser: VideoParser {
         return detail.isObject ? detail : nil
     }
 
-    /// 标题：歌名优先，其次作品描述
+    /// Title: song name first, then the post description
     static func title(_ detail: JSON) -> String {
         let song = detail["song_name"].string
         if !song.isEmpty { return song }

@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 迅雷新设备安全验证页的应用内承载，参考 YunX（AGPL-3.0）的 XunleiVerifyWebViewScreen。
+// In-app host for Xunlei's new-device security verification page, based on YunX's (AGPL-3.0) XunleiVerifyWebViewScreen.
 import CloudnKit
 import SwiftUI
 import WebKit
 
-/// 在应用内完成平台要求的网页安全验证；成功后回调，由登录页自动重试
+/// Completes the platform's required web security verification in-app; calls back on success, and the login page retries automatically
 struct LoginVerifyView: View {
     let challenge: LoginVerificationRequired
     let onFinish: (Bool) -> Void
@@ -18,11 +18,11 @@ struct LoginVerifyView: View {
                 dismiss()
             }
             .overlay(alignment: .top) { if loading { ProgressLine(value: nil) } }
-            .navigationTitle("迅雷安全验证")
+            .navigationTitle("Xunlei Security Verification")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { onFinish(false); dismiss() }
+                    Button("Cancel") { onFinish(false); dismiss() }
                 }
             }
         }
@@ -40,7 +40,7 @@ private struct VerifyWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.websiteDataStore.useAppProxy()
-        // 验证页通过 XLJSWebViewBridge 回传结果：用消息通道接住
+        // The verification page returns its result via XLJSWebViewBridge: catch it with a message channel
         let bridge = """
         window.XLJSWebViewBridge = {
           onVerifyResult: function(s){ window.webkit.messageHandlers.xlverify.postMessage(String(s || '')); },
@@ -75,7 +75,7 @@ private struct VerifyWebView: UIViewRepresentable {
         }
 
         func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-            // 只接受可信页面发来的消息
+            // Only accept messages from trusted pages
             guard LoginVerificationPolicy.isTrustedPage(message.frameInfo.request.url?.absoluteString) else { return }
             finish((message.body as? String) != "__close__")
         }
@@ -88,7 +88,7 @@ private struct VerifyWebView: UIViewRepresentable {
                 finish(true)
                 return
             }
-            // 只允许留在迅雷的 https 页面里
+            // Only allow staying on Xunlei's https pages
             decisionHandler(LoginVerificationPolicy.isTrustedPage(url) || url == "about:blank" ? .allow : .cancel)
         }
 

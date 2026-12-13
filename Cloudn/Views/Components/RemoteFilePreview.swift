@@ -2,7 +2,7 @@
 import CloudnKit
 import SwiftUI
 
-/// 网盘里文档类文件（PDF、Office、电子书…）的预览：先下到临时目录，再用本地预览打开；关闭即删
+/// Preview for document files in a drive (PDF, Office, ebooks…): download to a temp directory first, then open with the local previewer; deleted on close
 struct RemoteFileItem: Identifiable {
     let id = UUID()
     let url: String
@@ -10,7 +10,7 @@ struct RemoteFileItem: Identifiable {
     let name: String
     let size: Int64
 
-    /// 超过这个大小就别预览了，建议下载
+    /// Above this size, don't preview — suggest downloading instead
     static let limit: Int64 = 200 << 20
 }
 
@@ -35,7 +35,7 @@ struct RemoteFilePreview: View {
                     .lineLimit(3)
                 if let failure {
                     Text(failure).font(.footnote).foregroundStyle(Color.clayInk).multilineTextAlignment(.center)
-                    Button("重试") { self.failure = nil; Task { await fetch() } }
+                    Button("Retry") { self.failure = nil; Task { await fetch() } }
                         .buttonStyle(PillButtonStyle(kind: .secondary, height: 38))
                 } else {
                     if item.size > 0 {
@@ -48,9 +48,9 @@ struct RemoteFilePreview: View {
                     } else {
                         Spinner(size: 22)
                     }
-                    Text("正在载入预览…").font(.footnote).foregroundStyle(Color.ink2)
+                    Text("Loading preview…").font(.footnote).foregroundStyle(Color.ink2)
                 }
-                Button("取消") { dismiss() }
+                Button("Cancel") { dismiss() }
                     .buttonStyle(PillButtonStyle(kind: .secondary, height: 38))
                     .padding(.top, 8)
             }
@@ -62,7 +62,7 @@ struct RemoteFilePreview: View {
     }
 
     private func fetch() async {
-        guard let url = URL(string: item.url) else { failure = "链接无效"; return }
+        guard let url = URL(string: item.url) else { failure = "Invalid link"; return }
         var request = URLRequest(url: url)
         for (k, v) in item.headers { request.setValue(v, forHTTPHeaderField: k) }
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("preview/\(item.id.uuidString)", isDirectory: true)
@@ -75,7 +75,7 @@ struct RemoteFilePreview: View {
             defer { session.finishTasksAndInvalidate() }
             let (bytes, response) = try await session.bytes(for: request)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                failure = "载入失败（HTTP \(http.statusCode)），链接可能已过期"
+                failure = "Failed to load (HTTP \(http.statusCode)); the link may have expired"
                 return
             }
             FileManager.default.createFile(atPath: target.path, contents: nil)
@@ -104,7 +104,7 @@ struct RemoteFilePreview: View {
 }
 
 enum OnlinePreview {
-    /// 网盘里点开能直接预览的文件（其余仍然下载）；MKV、AVI 等系统播放器放不了的视频也走下载
+    /// Drive files that open directly in preview when tapped (the rest still download); videos the system player can't play, such as MKV and AVI, also download
     static func supports(_ name: String) -> Bool {
         switch FileNames.kind(of: name) {
         case .video, .audio: return FilePreviewView.playable.contains(FileNames.fileExtension(name).lowercased())

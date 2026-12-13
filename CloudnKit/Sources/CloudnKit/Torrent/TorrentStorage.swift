@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 种子数据落盘：校验通过的分块按偏移写进各个文件；没选中的文件不建、对应字节直接丢弃
+/// Writes torrent data to disk: verified pieces are written into each file by offset; unselected files aren't created and their bytes are discarded
 final class TorrentStorage: @unchecked Sendable {
     let info: TorrentInfo
     let root: URL
@@ -14,7 +14,7 @@ final class TorrentStorage: @unchecked Sendable {
         self.selected = selected
     }
 
-    /// 下载完成后交给引擎的产物：单文件种子是那个文件，多文件种子是以种子名命名的目录
+    /// The output handed to the engine when done: the file itself for single-file torrents, a directory named after the torrent for multi-file ones
     var outputURL: URL {
         info.isSingleFile ? root.appendingPathComponent(info.files[0].path[0]) : root.appendingPathComponent(info.name, isDirectory: true)
     }
@@ -24,7 +24,7 @@ final class TorrentStorage: @unchecked Sendable {
         return f.path.reduce(outputURL) { $0.appendingPathComponent($1) }
     }
 
-    /// 预先建好选中的文件（长度为 0 的文件不会有数据写入，也要出现在结果里）
+    /// Create the selected files up front (zero-length files never get data written but must still appear in the result)
     func prepare() throws {
         let fm = FileManager.default
         for f in info.files where selected.contains(f.id) && !f.isPadding {
@@ -34,10 +34,10 @@ final class TorrentStorage: @unchecked Sendable {
         }
     }
 
-    /// 写盘失败的说明：空间不足单独提示（这类错误重下也没用，整个任务停下）
+    /// Description of a write failure: out of space gets its own message (re-downloading won't help, so the whole task stops)
     static func writeFailureMessage(_ error: Error) -> String {
-        if DiskSpace.isOutOfSpace(error) { return "存储空间不足，BT 下载已停止：请清理空间后继续" }
-        return "写入文件失败，BT 下载已停止：\((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
+        if DiskSpace.isOutOfSpace(error) { return "Out of storage space; BT download stopped. Free up space to continue" }
+        return "Failed to write file; BT download stopped: \((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)"
     }
 
     func write(piece index: Int, data: Data) throws {
@@ -45,7 +45,7 @@ final class TorrentStorage: @unchecked Sendable {
         let end = start + Int64(data.count)
         lock.lock()
         defer { lock.unlock() }
-        // 文件按偏移有序：二分找到第一个可能重叠的文件
+        // Files are ordered by offset: binary search for the first file that may overlap
         var lo = 0, hi = info.files.count
         while lo < hi {
             let mid = (lo + hi) / 2
@@ -72,7 +72,7 @@ final class TorrentStorage: @unchecked Sendable {
     }
 }
 
-/// 续传状态：已校验的分块位图 + 当时选中的文件
+/// Resume state: bitmap of verified pieces + the files selected at the time
 struct TorrentResumeState: Codable {
     var have: Data
     var selected: [Int]
@@ -87,7 +87,7 @@ struct TorrentResumeState: Codable {
     }
 }
 
-/// 元数据缓存：解析页取到的种子信息存在这里，开始下载时不必再向 peer 要一遍
+/// Metadata cache: torrent info fetched on the Resolve page is stored here so it doesn't have to be requested from peers again when the download starts
 public enum TorrentMetadataCache {
     public static func url(in directory: URL, infoHash: [UInt8]) -> URL {
         directory.appendingPathComponent(Crypto.hex(infoHash) + ".info")

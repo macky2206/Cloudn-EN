@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 pipix 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) pipix parser.
 import Foundation
 
-/// 皮皮虾：作品页的 `<script id="RENDER_DATA">`（URL 编码的 JSON）→ ppxItemDetail.item。
-/// item_type 1 图文取 cover.download_list；2 视频优先 origin_video_download（无水印原片），退回 video.video_download。
-/// 分享短链 h5.pipix.com/s/xxx 直接请求（跟随重定向）即落到作品页，无需单独展开。
+/// Pipixia: the post page's `<script id="RENDER_DATA">` (URL-encoded JSON) → ppxItemDetail.item.
+/// item_type 1 (image post) takes cover.download_list; 2 (video) prefers origin_video_download (watermark-free original), falling back to video.video_download.
+/// Short share links h5.pipix.com/s/xxx land on the post page when requested directly (following redirects), so no separate expansion is needed.
 struct PipixParser: VideoParser {
     let platform = VideoPlatform.pipix
 
@@ -13,9 +13,9 @@ struct PipixParser: VideoParser {
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let url = link.kind == "share" ? "https://h5.pipix.com/s/\(link.id)/" : link.url
         let r = try await VideoHTTP.send(.get(url, headers: headers.sortedPairs))
-        try VideoHTTP.requireSuccess(r, "皮皮虾作品页")
+        try VideoHTTP.requireSuccess(r, "Pipixia post page")
         guard let item = Self.item(fromHTML: r.text) else {
-            throw VideoParseError(.notFound, "皮皮虾页面里没有作品数据（作品可能已删除）")
+            throw VideoParseError(.notFound, "No post data in the Pipixia page (the post may have been deleted)")
         }
         let content = item["content"].string
         let itemID = item["item_id_str"].string.nilIfBlank ?? item["item_id"].string.nilIfBlank ?? link.id
@@ -33,14 +33,14 @@ struct PipixParser: VideoParser {
             }
             cover = images.first ?? ""
         }
-        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         let author = item["author"]
         return VideoParseResult(platform: platform, title: content, author: author["name"].string,
                                 avatar: author["avatar"]["download_list"][0]["url"].string, cover: cover, text: content,
                                 timestamp: item["create_time"].int64, url: r.url, medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func item(fromHTML html: String) -> JSON? {
         guard let raw = Rx(#"<script[^>]*\bid\s*=\s*["']RENDER_DATA["'][^>]*>(.*?)</script>"#, ignoreCase: true, dotAll: true).first(in: html) else {

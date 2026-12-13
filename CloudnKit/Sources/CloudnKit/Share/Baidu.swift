@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 百度网盘分享解析：share/verify 换 sekey → xpan/share 列目录 → 转存到临时目录 → locatedownload 取明文直链 → 删除转存。
-// 协议细节参考 YunX（AGPL-3.0）的 BaiduApi / BaiduResolveRepository。
-// 我的网盘管理参考 YunX（AGPL-3.0）的 BaiduApi 云盘接口与 BaiduCloudViewModel。
+// Baidu Netdisk share parsing: share/verify for sekey → xpan/share listing → save to a temp folder → locatedownload for a plaintext direct link → delete the saved copy.
+// Protocol details based on YunX's (AGPL-3.0) BaiduApi / BaiduResolveRepository.
+// My Drive management based on YunX's (AGPL-3.0) BaiduApi drive APIs and BaiduCloudViewModel.
 import Foundation
 
 public final class BaiduResolver: ShareResolver, @unchecked Sendable {
@@ -9,19 +9,19 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
     public var supportsGuestDownload: Bool { false }
 
     public static let loginURL = "https://pan.baidu.com/"
-    /// 手机版登录页（为手机键盘与屏幕设计，不必缩放桌面页面）；登录后同样写入 .baidu.com 的 BDUSS
+    /// Mobile login page (designed for phone keyboards and screens, no desktop page scaling needed); also writes BDUSS on .baidu.com after signing in
     public static let mobileLoginURL = "https://wappass.baidu.com/passport/?login&tpl=netdisk&u=https%3A%2F%2Fpan.baidu.com%2Fwap%2Fhome"
     public static let mobileUA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
     public static let webUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
     static let netdiskUA = "netdisk;12.24.6;piano;android-android;16;JSbridge4.4.0;jointBridge;1.1.0"
     static let appId = "250528"
-    static let tempDirName = "Cloudn临时转存"
+    static let tempDirName = "Cloudn temp saves"
 
     private let credentials: CredentialStore
     let client: HTTPClient
     private let state = State()
 
-    /// surl → (share_id, uk)，转存时必需，由列表接口返回
+    /// surl → (share_id, uk), required for saving, returned by the list API
     private actor State {
         var shareInfo: [String: (shareId: String, uk: String)] = [:]
         var bdstoken: [String: String] = [:]
@@ -46,10 +46,10 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
     public func openSession(_ share: ParsedShare, pwd: String?) async throws -> ShareSession {
         let cookie = await loginCookie() ?? ""
         let effective = pwd?.nilIfBlank ?? share.pwd ?? ""
-        // 公开分享跳过 verify，sekey 为空即可直接列目录
+        // Public shares skip verify; with an empty sekey the listing works directly
         var sekey = ""
         if !effective.isEmpty { sekey = try await verify(share.shareId, pwd: effective, cookie: cookie) }
-        var session = ShareSession(platform: .baidu, shareId: share.shareId, stoken: sekey, title: "百度网盘分享", rootId: "/")
+        var session = ShareSession(platform: .baidu, shareId: share.shareId, stoken: sekey, title: "Baidu Netdisk share", rootId: "/")
         let page = try await listPage(session, dir: "/", page: 1, cookie: cookie)
         let title = page.title.substringAfterLast("/").trimmed
         if !title.isEmpty {
@@ -71,10 +71,10 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         return all
     }
 
-    /// 转存到临时目录 → locatedownload 取 appall 明文直链（自带签名，删除转存后仍有效）→ 立即删除转存
+    /// Save to a temp folder → locatedownload for the appall plaintext direct link (signed, still valid after deleting the saved copy) → delete the saved copy right away
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
         guard let cookie = await loginCookie() else {
-            throw CloudnError("百度网盘需要登录后才能下载，请到「我的」页登录百度网盘")
+            throw CloudnError("Baidu Netdisk requires signing in to download; sign in to Baidu Netdisk on the \"Me\" tab")
         }
         let info = try await shareInfo(session, cookie: cookie)
         let bdstoken = try await self.bdstoken(cookie)
@@ -82,7 +82,7 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         let saved: String
         do {
             guard let first = try await transfer(info: info, sekey: session.stoken, fsIds: [file.fid], toDir: dir, cookie: cookie, bdstoken: bdstoken).first else {
-                throw CloudnError("转存失败：未返回新文件")
+                throw CloudnError("Save failed: no new file returned")
             }
             saved = first
         } catch {
@@ -96,7 +96,7 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         do {
             link = try await locateDownload(saved, cookie: cookie)
         } catch {
-            // 取消下载时仍需删掉云端临时文件，脱离当前任务取消态
+            // The cloud temp file must still be deleted when the download is cancelled, so detach from the current task's cancellation
             await Task.detached { [self] in await delete(cleanupTarget, cookie: cookie, bdstoken: bdstoken) }.value
             throw error
         }
@@ -105,24 +105,24 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
                             headers: ["User-Agent": Self.netdiskUA, "Cookie": cookie])
     }
 
-    // MARK: 账号
+    // MARK: Account
 
     public func fetchNickname(cookie: String) async -> String? {
         guard let result = await templateVariable(cookie, fields: #"["username"]"#) else { return nil }
-        return result["username"].string.nilIfBlank ?? "百度网盘用户"
+        return result["username"].string.nilIfBlank ?? "Baidu Netdisk user"
     }
 
-    // MARK: 分享
+    // MARK: Sharing
 
     private func verify(_ surl: String, pwd: String, cookie: String) async throws -> String {
         let r = try await client.send(.postForm("https://pan.baidu.com/share/verify?surl=\(surl)", [("pwd", pwd), ("vcode_str", ""), ("vcode", "")],
                                                 headers: [("Cookie", cookie), ("User-Agent", Self.webUA), ("Referer", "https://pan.baidu.com/s/1\(surl)")]))
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
-        if json["errno"].int == -12 || json["errno"].int == -9 { throw CloudnError("提取码错误，请检查后重新解析", code: json["errno"].int) }
-        try Self.check(json, fallback: "验证提取码失败")
-        // randsk 已是 URL 编码形式，直接作为 sekey / BDCLND 使用
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
+        if json["errno"].int == -12 || json["errno"].int == -9 { throw CloudnError("Wrong access code; check it and resolve again", code: json["errno"].int) }
+        try Self.check(json, fallback: "Failed to verify the access code")
+        // randsk is already URL-encoded and used directly as sekey / BDCLND
         let randsk = json["randsk"].string
-        guard !randsk.isEmpty else { throw CloudnError("未返回分享密钥") }
+        guard !randsk.isEmpty else { throw CloudnError("No share key returned") }
         return randsk
     }
 
@@ -135,23 +135,23 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         let surl = session.shareId
         let sekey = session.stoken
         let isRoot = dir == "/"
-        // 子目录必须 root=0（root=1 时百度忽略 dir），且要带 BDCLND（= randsk）
+        // Subfolders need root=0 (with root=1 Baidu ignores dir), and must carry BDCLND (= randsk)
         var url = "https://pan.baidu.com/rest/2.0/xpan/share?method=list&shorturl=\(surl)&page=\(page)&num=100" +
             "&root=\(isRoot ? 1 : 0)&dir=\(dir.formEncoded)"
         if !sekey.isEmpty { url += "&sekey=\(sekey)" }
         let r = try await client.send(.get(url, headers: [("Cookie", Self.withBDCLND(cookie, sekey)), ("User-Agent", Self.webUA),
                                                           ("Referer", "https://pan.baidu.com/s/1\(surl)")]))
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
         let errno = json["errno"].int
         if errno != 0 && sekey.isEmpty {
-            throw CloudnError(errno == -6 ? "该分享需要提取码，或需要先登录百度网盘" : "该分享需要提取码", code: errno)
+            throw CloudnError(errno == -6 ? "This share needs an access code, or signing in to Baidu Netdisk first" : "This share needs an access code", code: errno)
         }
-        try Self.check(json, fallback: "获取分享文件列表失败")
+        try Self.check(json, fallback: "Failed to get the share file list")
         await state.setInfo(surl, json["share_id"].string, json["uk"].string)
         let files = json["list"].array.map { item -> ShareFile in
             let isDir = item["isdir"].string == "1"
             let path = item["path"].string
-            // 目录用 path 导航、文件用 fs_id 取链；token 统一存 fs_id，文件夹转存要用
+            // Folders navigate by path, files fetch links by fs_id; token always stores fs_id, which saving folders needs
             return ShareFile(fid: isDir ? path : item["fs_id"].string, name: item["server_filename"].string, size: item["size"].int64,
                              isDirectory: isDir, parentId: dir, token: item["fs_id"].string, modified: item["server_mtime"].string)
         }
@@ -161,7 +161,7 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
     private func shareInfo(_ session: ShareSession, cookie: String) async throws -> (shareId: String, uk: String) {
         if let info = await state.shareInfo[session.shareId], !info.shareId.isEmpty { return info }
         _ = try await listPage(session, dir: "/", page: 1, cookie: cookie)
-        guard let info = await state.shareInfo[session.shareId], !info.shareId.isEmpty else { throw CloudnError("未获取到分享信息") }
+        guard let info = await state.shareInfo[session.shareId], !info.shareId.isEmpty else { throw CloudnError("Couldn't get share info") }
         return info
     }
 
@@ -170,7 +170,7 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         return cookie.isEmpty ? "BDCLND=\(sekey)" : "\(cookie); BDCLND=\(sekey)"
     }
 
-    // MARK: 转存与取链
+    // MARK: Saving and link fetching
 
     private func templateVariable(_ cookie: String, fields: String) async -> JSON? {
         let url = "https://pan.baidu.com/api/gettemplatevariable?clienttype=0&app_id=\(Self.appId)&web=1&fields=\(fields.formEncoded)"
@@ -182,13 +182,13 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
     func bdstoken(_ cookie: String) async throws -> String {
         if let cached = await state.bdstoken[cookie] { return cached }
         guard let token = await templateVariable(cookie, fields: #"["bdstoken"]"#)?["bdstoken"].string, !token.isEmpty else {
-            throw CloudnError("百度网盘登录已失效，请到「我的」页重新登录")
+            throw CloudnError("Baidu Netdisk login expired; sign in again on the \"Me\" tab")
         }
         await state.setToken(cookie, token)
         return token
     }
 
-    /// 为每次转存创建独立的临时子目录（并发安全且无需先列根目录）；创建失败退回根目录
+    /// Create a separate temp subfolder for each save (safe for concurrency, no need to list the root first); fall back to the root if creation fails
     private func createTempDir(cookie: String, bdstoken: String) async -> String {
         let dir = "/\(Self.tempDirName)/tr_\(Int64(Date().timeIntervalSince1970 * 1000))_\(Int.random(in: 1000...9999))"
         let create = "https://pan.baidu.com/api/create?a=commit&channel=chunlei&web=1&app_id=\(Self.appId)&clienttype=0&bdstoken=\(bdstoken)"
@@ -197,7 +197,7 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         return r?.json?["errno"].int == 0 && r?.json?.has("errno") == true ? dir : "/"
     }
 
-    /// 同步转存，返回转存后的完整路径（与 fsIds 同序）
+    /// Synchronous save, returning the full paths after saving (in the same order as fsIds)
     private func transfer(info: (shareId: String, uk: String), sekey: String, fsIds: [String], toDir: String,
                           cookie: String, bdstoken: String) async throws -> [String] {
         let url = "https://pan.baidu.com/share/transfer?shareid=\(info.shareId)&from=\(info.uk)&channel=chunlei&sekey=\(sekey)" +
@@ -205,25 +205,25 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         let r = try await client.send(.postForm(url, [("fsidlist", Self.fsidList(fsIds)), ("path", toDir)],
                                                 headers: [("Cookie", Self.withBDCLND(cookie, sekey)), ("User-Agent", Self.webUA),
                                                           ("Origin", "https://pan.baidu.com"), ("Referer", "https://pan.baidu.com/s/")]))
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
-        try Self.check(json, fallback: "转存失败")
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
+        try Self.check(json, fallback: "Save failed")
         return json["extra"]["list"].array.map { $0["to"].string }.filter { !$0.isEmpty }
     }
 
-    /// fsidlist 参数：`["1","2"]`
+    /// fsidlist param: `["1","2"]`
     static func fsidList(_ ids: [String]) -> String {
         "[" + ids.map { "\"\($0)\"" }.joined(separator: ",") + "]"
     }
 
-    /// 个人网盘某目录下的子文件夹（文件夹 id 即完整路径）
+    /// Subfolders of a folder in the personal drive (the folder id is the full path)
     private func personalFolders(_ dir: String, cookie: String) async throws -> [ShareFile] {
         var all: [ShareFile] = []
         for page in 1...20 {
             let url = "https://pan.baidu.com/api/list?clienttype=0&app_id=\(Self.appId)&web=1&order=name&desc=0" +
                 "&dir=\(dir.formEncoded)&num=1000&page=\(page)"
             let r = try await client.send(.get(url, headers: [("Cookie", cookie), ("User-Agent", Self.netdiskUA)]))
-            guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
-            try Self.check(json, fallback: "获取文件夹失败")
+            guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
+            try Self.check(json, fallback: "Failed to get folders")
             let items = json["list"].array
             all += items.filter { $0["isdir"].int == 1 }.map {
                 ShareFile(fid: $0["path"].string, name: $0["server_filename"].string, size: 0, isDirectory: true, parentId: dir)
@@ -233,7 +233,7 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         return all
     }
 
-    /// locatedownload 返回多个候选：优先 encrypt=0 的 https 明文直链（d2-ant 那路是加密通道，排除）
+    /// locatedownload returns several candidates: prefer https plaintext direct links with encrypt=0 (the d2-ant one is an encrypted channel, excluded)
     private func locateDownload(_ path: String, cookie: String) async throws -> String {
         let time = Int64(Date().timeIntervalSince1970)
         let url = "https://d.pcs.baidu.com/rest/2.0/pcs/file?method=locatedownload&app_id=\(Self.appId)&clienttype=17&ver=4.0" +
@@ -245,9 +245,9 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         let r = try await client.send(HTTPRequest(url: url, method: "POST",
                                                   headers: [("Cookie", cookie), ("User-Agent", Self.netdiskUA), ("Content-Type", "application/x-www-form-urlencoded")],
                                                   body: Data("0".utf8)))
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
-        try Self.check(json, fallback: "获取下载链接失败")
-        guard let link = Self.pickURL(json["urls"].array) else { throw CloudnError("百度网盘未返回下载链接") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
+        try Self.check(json, fallback: "Failed to get the download link")
+        guard let link = Self.pickURL(json["urls"].array) else { throw CloudnError("Baidu Netdisk returned no download link") }
         return link
     }
 
@@ -271,11 +271,11 @@ public final class BaiduResolver: ShareResolver, @unchecked Sendable {
         let errno = json["errno"].int
         guard errno != 0 else { return }
         let msg = json.string("err_msg", "show_msg")
-        throw CloudnError(msg.isEmpty ? "\(fallback)（errno=\(errno)）" : msg, code: errno)
+        throw CloudnError(msg.isEmpty ? "\(fallback) (errno=\(errno))" : msg, code: errno)
     }
 }
 
-// MARK: - 转存到我的网盘
+// MARK: - Save to My Drive
 
 extension BaiduResolver: ShareSaver {
     public var rootFolderId: String { "/" }
@@ -289,7 +289,7 @@ extension BaiduResolver: ShareSaver {
         guard let cookie = await loginCookie() else { throw SharePlatform.baidu.loginRequired }
         let info = try await shareInfo(session, cookie: cookie)
         let bdstoken = try await self.bdstoken(cookie)
-        // 列表项的 token 是 fs_id（文件夹也有）；旧会话里的文件退回用 fid
+        // List entries' token is fs_id (folders have one too); files from old sessions fall back to fid
         let ids = files.map { $0.token.isEmpty || $0.token.hasPrefix("/") ? $0.fid : $0.token }
         for start in stride(from: 0, to: ids.count, by: 100) {
             _ = try await transfer(info: info, sekey: session.stoken, fsIds: Array(ids[start..<min(start + 100, ids.count)]),
@@ -298,9 +298,9 @@ extension BaiduResolver: ShareSaver {
     }
 }
 
-// MARK: - 我的网盘管理
+// MARK: - My Drive management
 
-/// 百度按绝对路径操作：fid = 完整路径（目录导航 / 重命名 / 移动 / 删除 / 取链），token = fs_id（创建分享）
+/// Baidu operates by absolute path: fid = full path (navigation / rename / move / delete / link fetching), token = fs_id (creating shares)
 extension BaiduResolver: DriveManager {
     public var driveRootId: String { "/" }
     public var driveCapabilities: DriveCapabilities { .all }
@@ -316,8 +316,8 @@ extension BaiduResolver: DriveManager {
                 "&dir=\(dir.formEncoded)&num=100&page=\(page)"
             let r = try await client.send(.get(listURL, headers: [("Cookie", cookie), ("User-Agent", Self.netdiskUA),
                                                                   ("X-Requested-With", "XMLHttpRequest"), ("Referer", Self.diskReferer)]))
-            guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
-            try Self.check(json, fallback: "获取文件列表失败")
+            guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
+            try Self.check(json, fallback: "Failed to get the file list")
             let items = Self.parseDriveList(json, dir: dir)
             all += items
             if items.count < 100 { break }
@@ -325,16 +325,16 @@ extension BaiduResolver: DriveManager {
         return all
     }
 
-    /// locatedownload 按路径取明文直链；下载带 netdisk UA + Cookie
+    /// locatedownload fetches a plaintext direct link by path; downloads carry the netdisk UA + cookie
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹不能直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         guard let cookie = await loginCookie() else { throw SharePlatform.baidu.loginRequired }
         let link = try await locateDownload(file.fid, cookie: cookie)
         return DownloadLink(fileName: file.name, url: link, size: file.size,
                             headers: ["User-Agent": Self.netdiskUA, "Cookie": cookie])
     }
 
-    /// 官方新建文件夹走 api/create?a=commit（filemanager?opera=mkdir 在纯 Cookie 认证下恒 errno=2）
+    /// The official folder creation uses api/create?a=commit (filemanager?opera=mkdir always gives errno=2 with cookie-only auth)
     public func createFolder(_ name: String, in parentId: String) async throws {
         guard let cookie = await loginCookie() else { throw SharePlatform.baidu.loginRequired }
         let bdstoken = try await self.bdstoken(cookie)
@@ -342,8 +342,8 @@ extension BaiduResolver: DriveManager {
         let r = try await client.send(.postForm(create, [("path", Self.childPath(parentId, name)), ("isdir", "1"), ("block_list", "[]"),
                                                          ("method", "post"), ("dataType", "json")],
                                                 headers: [("Cookie", cookie), ("User-Agent", Self.netdiskUA), ("Referer", Self.diskReferer)]))
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
-        try Self.check(json, fallback: "新建文件夹失败")
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
+        try Self.check(json, fallback: "Failed to create the folder")
     }
 
     public func rename(_ file: ShareFile, to name: String) async throws {
@@ -363,11 +363,11 @@ extension BaiduResolver: DriveManager {
                               filelist: Self.pathList(files.map(\.fid)))
     }
 
-    /// share/set：period 为天数（0 = 永久）+ 随机 4 位提取码
+    /// share/set: period in days (0 = never expires) + a random 4-character access code
     public func createShare(_ files: [ShareFile], expiry: ShareExpiry) async throws -> DriveShareLink {
         try expiry.require(in: shareExpiryOptions)
         let fsIds = files.map(\.token).filter { !$0.isEmpty }
-        guard !fsIds.isEmpty, fsIds.count == files.count else { throw CloudnError("请刷新列表后重试分享") }
+        guard !fsIds.isEmpty, fsIds.count == files.count else { throw CloudnError("Refresh the list and try sharing again") }
         guard let cookie = await loginCookie() else { throw SharePlatform.baidu.loginRequired }
         let bdstoken = try await self.bdstoken(cookie)
         let pwd = Self.randomSharePwd()
@@ -375,9 +375,9 @@ extension BaiduResolver: DriveManager {
         let r = try await client.send(.postForm(setURL, [("fid_list", Self.shareFidList(fsIds)), ("schannel", "4"), ("channel_list", "[]"),
                                                          ("period", String(expiry.days)), ("pwd", pwd)],
                                                 headers: [("Cookie", cookie), ("User-Agent", Self.netdiskUA), ("Referer", Self.diskReferer)]))
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
-        try Self.check(json, fallback: "创建分享失败")
-        guard let link = Self.parseShareLink(json) else { throw CloudnError("未返回分享链接") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
+        try Self.check(json, fallback: "Failed to create the share")
+        guard let link = Self.parseShareLink(json) else { throw CloudnError("No share link returned") }
         return DriveShareLink(url: link, pwd: pwd)
     }
 
@@ -391,9 +391,9 @@ extension BaiduResolver: DriveManager {
         return Self.parseQuota(json)
     }
 
-    // MARK: 管理辅助
+    // MARK: Management helpers
 
-    /// filemanager 批量操作（filelist 为 JSON 文本，按完整路径）
+    /// filemanager batch operations (filelist is JSON text, by full path)
     private func fileManager(_ opera: String, host: String, asyncMode: Int, newVerify: Bool, filelist: String) async throws {
         guard let cookie = await loginCookie() else { throw SharePlatform.baidu.loginRequired }
         let bdstoken = try await self.bdstoken(cookie)
@@ -401,8 +401,8 @@ extension BaiduResolver: DriveManager {
             (newVerify ? "&newVerify=1" : "") + "&clienttype=0&app_id=\(Self.appId)&web=1"
         let r = try await client.send(.postForm(target, [("filelist", filelist)],
                                                 headers: [("Cookie", cookie), ("User-Agent", Self.netdiskUA), ("Referer", Self.diskReferer)]))
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
-        try Self.check(json, fallback: "操作失败")
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
+        try Self.check(json, fallback: "Operation failed")
     }
 
     static func parseDriveList(_ json: JSON, dir: String) -> [ShareFile] {
@@ -413,7 +413,7 @@ extension BaiduResolver: DriveManager {
         }
     }
 
-    /// 父目录 + 名称 → 完整路径
+    /// Parent folder + name → full path
     static func childPath(_ parent: String, _ name: String) -> String {
         var base = parent.nilIfBlank ?? "/"
         while base.hasSuffix("/") { base.removeLast() }
@@ -425,7 +425,7 @@ extension BaiduResolver: DriveManager {
         OrderedJSON.array([.object([("path", .string(path)), ("newname", .string(name))])]).text
     }
 
-    /// `[{"path":"/a/x","dest":"/b","newname":"x"}]`（newname 保持原名）
+    /// `[{"path":"/a/x","dest":"/b","newname":"x"}]` (newname keeps the original name)
     static func moveFilelist(paths: [String], dest: String) -> String {
         OrderedJSON.array(paths.map { p -> OrderedJSON in
             .object([("path", .string(p)), ("dest", .string(dest)), ("newname", .string(p.substringAfterLast("/")))])
@@ -437,7 +437,7 @@ extension BaiduResolver: DriveManager {
         OrderedJSON.array(paths.map { OrderedJSON.string($0) }).text
     }
 
-    /// share/set 的 fid_list：fs_id 是数字，不加引号 `[1,2]`
+    /// share/set's fid_list: fs_id is a number, unquoted `[1,2]`
     static func shareFidList(_ ids: [String]) -> String {
         "[" + ids.joined(separator: ",") + "]"
     }
@@ -451,32 +451,32 @@ extension BaiduResolver: DriveManager {
         json.string("shorturl", "link").nilIfBlank
     }
 
-    /// api/quota：errno=0 时 used / total
+    /// api/quota: used / total when errno=0
     static func parseQuota(_ json: JSON) -> DriveQuota? {
         guard json.has("errno"), json["errno"].int == 0, json.has("total") else { return nil }
         return DriveQuota(used: json["used"].int64, total: json["total"].int64)
     }
 }
 
-// MARK: - 上传到我的网盘
+// MARK: - Upload to My Drive
 
-/// 参考 OpenList（AGPL-3.0）baidu_netdisk 驱动。OpenList 用 OAuth access_token 调 xpan/file?method=precreate|create；
-/// 这里只有 BDUSS Cookie，改用网页端的 api/precreate、api/create（表单字段相同）和 Cookie 认证的 pcs superfile2。
-/// ⚠ 这几个网页端接口在 Cookie 认证下的行为来自网页客户端，尚未在真实账号上验证
+/// Based on OpenList's (AGPL-3.0) baidu_netdisk driver. OpenList calls xpan/file?method=precreate|create with an OAuth access_token;
+/// here there's only the BDUSS cookie, so the web's api/precreate, api/create (same form fields) and cookie-authenticated pcs superfile2 are used.
+/// ⚠ The behavior of these web APIs under cookie auth comes from the web client and hasn't been verified on a real account yet
 extension BaiduResolver: DriveUploader {
-    /// 普通用户固定 4MB 一片，最多 2048 片
+    /// Regular users: fixed 4MB per chunk, at most 2048 chunks
     static let defaultSliceSize: Int64 = 4 << 20
-    /// slice-md5 只算开头 256KB
+    /// slice-md5 only covers the first 256KB
     static let sliceMD5Length: Int64 = 256 << 10
     static let uploadFallbackHost = "https://d.pcs.baidu.com"
-    /// 分片上传时 uploadid 过期（内部错误码，触发重新 precreate）
+    /// uploadid expired during chunked upload (internal error code, triggers a new precreate)
     static let uploadIdExpiredCode = -900_001
 
-    /// precreate → （return_type 2 即秒传）→ locateupload 取上传域名 → superfile2 逐片上传缺的块 → create
+    /// precreate → (return_type 2 means instant upload) → locateupload for the upload host → superfile2 uploads missing chunks one by one → create
     public func upload(_ file: URL, name: String, to folderId: String, progress: UploadProgress) async throws {
         guard let cookie = await loginCookie() else { throw SharePlatform.baidu.loginRequired }
         let size = FileChunks.size(of: file)
-        guard size > 0 else { throw CloudnError("百度网盘不支持上传空文件") }
+        guard size > 0 else { throw CloudnError("Baidu Netdisk doesn't support uploading empty files") }
         let sliceSize = Self.uploadSliceSize(for: size)
         let hashes = try Self.uploadHashes(file, sliceSize: sliceSize, progress: progress.hashing(total: size))
         let bdstoken = try await self.bdstoken(cookie)
@@ -490,22 +490,22 @@ extension BaiduResolver: DriveUploader {
         var pre = try await uploadForm(precreateURL, Self.precreateForm(path: path, size: size, blockList: blockList, contentMD5: hashes.contentMD5,
                                                                         sliceMD5: hashes.sliceMD5, targetPath: target,
                                                                         mtime: times.mtime, ctime: times.ctime),
-                                       cookie: cookie, fallback: "预上传失败")
-        // 秒传：服务端已有同内容文件
+                                       cookie: cookie, fallback: "Pre-upload failed")
+        // Instant upload: the server already has a file with the same content
         if pre["return_type"].int == 2 { progress(.finishing, 1); return }
         var uploadId = pre["uploadid"].string
         for round in 0..<2 {
-            guard !uploadId.isEmpty else { throw CloudnError("百度网盘未返回上传 ID") }
+            guard !uploadId.isEmpty else { throw CloudnError("Baidu Netdisk returned no upload ID") }
             do {
                 try await uploadBlocks(file, missing: Self.missingBlocks(pre, count: parts.count), parts: parts, blocks: hashes.blocks,
                                        path: path, uploadId: uploadId, cookie: cookie, progress: progress)
                 break
             } catch let e as CloudnError where e.code == Self.uploadIdExpiredCode && round == 0 {
-                // uploadid 过期：不带 content-md5 / slice-md5 重新 precreate，所有分片重传
+                // uploadid expired: precreate again without content-md5 / slice-md5, re-uploading all chunks
                 pre = try await uploadForm(precreateURL, Self.precreateForm(path: path, size: size, blockList: blockList, contentMD5: "",
                                                                             sliceMD5: "", targetPath: target,
                                                                             mtime: times.mtime, ctime: times.ctime),
-                                           cookie: cookie, fallback: "预上传失败")
+                                           cookie: cookie, fallback: "Pre-upload failed")
                 if pre["return_type"].int == 2 { progress(.finishing, 1); return }
                 uploadId = pre["uploadid"].string
             }
@@ -515,22 +515,22 @@ extension BaiduResolver: DriveUploader {
         let createURL = "https://pan.baidu.com/api/create?isdir=0&rtype=1&bdstoken=\(bdstoken)&app_id=\(Self.appId)&channel=chunlei&web=1&clienttype=0"
         _ = try await uploadForm(createURL, Self.createForm(path: path, size: size, uploadId: uploadId, blockList: blockList, targetPath: target,
                                                             mtime: times.mtime, ctime: times.ctime),
-                                 cookie: cookie, fallback: "创建文件失败")
+                                 cookie: cookie, fallback: "Failed to create the file")
         progress(.finishing, 1)
     }
 
-    // MARK: 摘要
+    // MARK: Digests
 
     struct UploadHashes: Equatable {
-        /// 整个文件的 md5
+        /// md5 of the whole file
         let contentMD5: String
-        /// 开头 256KB 的 md5（文件更短时即整个文件）
+        /// md5 of the first 256KB (the whole file if shorter)
         let sliceMD5: String
-        /// 每片的 md5
+        /// md5 of each chunk
         let blocks: [String]
     }
 
-    /// 读一遍文件同时算整文件 md5、每片 md5 和开头 256KB 的 md5
+    /// Read the file once, computing the whole-file md5, each chunk's md5 and the first 256KB's md5
     static func uploadHashes(_ file: URL, sliceSize: Int64, progress: ((Int64) -> Void)? = nil) throws -> UploadHashes {
         var whole = MD5Hasher()
         var head = MD5Hasher()
@@ -564,7 +564,7 @@ extension BaiduResolver: DriveUploader {
         return UploadHashes(contentMD5: Crypto.hex(whole.finalize()), sliceMD5: Crypto.hex(head.finalize()), blocks: blocks)
     }
 
-    /// 片大小：4MB 能在 2048 片内装下就用 4MB；更大的文件只有会员能传，按 OpenList 用 16MB（VIP）/ 32MB（SVIP）
+    /// Chunk size: 4MB if it fits within 2048 chunks; larger files are member-only, using 16MB (VIP) / 32MB (SVIP) like OpenList
     static func uploadSliceSize(for size: Int64) -> Int64 {
         let maxParts: Int64 = 2048
         let vip: Int64 = 16 << 20
@@ -573,20 +573,20 @@ extension BaiduResolver: DriveUploader {
         return 32 << 20
     }
 
-    // MARK: 纯函数（便于单测）
+    // MARK: Pure functions (for unit tests)
 
-    /// block_list：`["md5","md5"]`
+    /// block_list: `["md5","md5"]`
     static func blockListJSON(_ blocks: [String]) -> String {
         OrderedJSON.array(blocks.map { OrderedJSON.string($0) }).text
     }
 
-    /// target_path：目标目录，以 / 结尾
+    /// target_path: the destination folder, ending in /
     static func targetPath(_ folderId: String) -> String {
         let dir = folderId.nilIfBlank ?? "/"
         return dir.hasSuffix("/") ? dir : dir + "/"
     }
 
-    /// rtype 1 = 同名时自动改名（OpenList 用 3 = 覆盖）；content-md5 / slice-md5 为空时不带（uploadid 过期后重来）
+    /// rtype 1 = auto-rename on name conflicts (OpenList uses 3 = overwrite); content-md5 / slice-md5 omitted when empty (redo after uploadid expiry)
     static func precreateForm(path: String, size: Int64, blockList: String, contentMD5: String, sliceMD5: String, targetPath: String,
                               mtime: Int64, ctime: Int64) -> [(String, String)] {
         var form: [(String, String)] = [("path", path), ("size", String(size)), ("isdir", "0"), ("autoinit", "1"), ("rtype", "1"),
@@ -612,13 +612,13 @@ extension BaiduResolver: DriveUploader {
         return form
     }
 
-    /// precreate 返回的 block_list 是还缺的片号；为空时整份重传
+    /// precreate's returned block_list is the chunk numbers still missing; if empty, re-upload everything
     static func missingBlocks(_ json: JSON, count: Int) -> [Int] {
         let listed = json["block_list"].array.map { $0.int }.filter { $0 >= 0 && $0 < count }
         return listed.isEmpty ? Array(0..<count) : listed
     }
 
-    /// locateupload：servers[0].server，其次 bak_servers；都没有时用 d.pcs.baidu.com
+    /// locateupload: servers[0].server, then bak_servers; d.pcs.baidu.com when neither exists
     static func parseUploadHost(_ json: JSON?) -> String {
         var servers: [JSON] = json?["servers"].array ?? []
         servers += json?["bak_servers"].array ?? []
@@ -629,7 +629,7 @@ extension BaiduResolver: DriveUploader {
         return uploadFallbackHost
     }
 
-    /// 统一成 https://host（iOS 默认不允许明文 http）
+    /// Normalize to https://host (iOS disallows plaintext http by default)
     static func normalizeUploadHost(_ server: String) -> String {
         var s = server.trimmed
         while s.hasSuffix("/") { s.removeLast() }
@@ -644,29 +644,29 @@ extension BaiduResolver: DriveUploader {
         return host + "/rest/2.0/pcs/superfile2?" + query
     }
 
-    /// superfile2 响应：{"md5":…,"partseq":"i","uploadid":…}。提到 uploadid 且 invalid / expired / not found 视为过期；
-    /// error_code、errno 非 0 失败；返回的 md5 要和本地这一片一致
+    /// superfile2 response: {"md5":…,"partseq":"i","uploadid":…}. Mentions of uploadid with invalid / expired / not found count as expired;
+    /// non-zero error_code or errno fails; the returned md5 should match this local chunk
     static func checkSuperfile(_ text: String, status: Int, expectedMD5: String) throws {
         let lower = text.lowercased()
         if lower.contains("uploadid") && (lower.contains("invalid") || lower.contains("expired") || lower.contains("not found")) {
-            throw CloudnError("百度网盘上传 ID 已过期", code: uploadIdExpiredCode)
+            throw CloudnError("The Baidu Netdisk upload ID expired", code: uploadIdExpiredCode)
         }
         guard (200..<300).contains(status), let json = JSON(text: text), json.isObject else {
-            throw CloudnError("百度网盘分片上传失败（HTTP \(status)）")
+            throw CloudnError("Baidu Netdisk chunk upload failed (HTTP \(status))")
         }
         let errorCode = json["error_code"].int
         let errno = json["errno"].int
         guard errorCode == 0 && errno == 0 else {
             let msg = json.string("error_msg", "errmsg", "err_msg")
-            throw CloudnError(msg.isEmpty ? "百度网盘分片上传失败（error_code=\(errorCode) errno=\(errno)）" : msg,
+            throw CloudnError(msg.isEmpty ? "Baidu Netdisk chunk upload failed (error_code=\(errorCode) errno=\(errno))" : msg,
                               code: errorCode != 0 ? errorCode : errno)
         }
         let md5 = json["md5"].string.lowercased()
-        // 回传的 md5 与本地不一致只记日志：百度这一字段的含义没在真机上核实过，合并时 create 会以 block_list 为准再校验
-        if !md5.isEmpty && md5 != expectedMD5.lowercased() { Log.info("百度分片 md5 与本地不一致：\(md5) ≠ \(expectedMD5)") }
+        // A returned md5 that differs from the local one is only logged: the meaning of this Baidu field hasn't been verified on a real device, and create re-checks against block_list when merging
+        if !md5.isEmpty && md5 != expectedMD5.lowercased() { Log.info("Baidu chunk md5 differs from local: \(md5) ≠ \(expectedMD5)") }
     }
 
-    /// 本地文件的修改 / 创建时间（秒）
+    /// Modification / creation time of the local file (seconds)
     static func fileTimes(_ file: URL) -> (mtime: Int64, ctime: Int64) {
         let attrs = (try? FileManager.default.attributesOfItem(atPath: file.path)) ?? [:]
         let modified = (attrs[.modificationDate] as? Date) ?? Date()
@@ -674,20 +674,20 @@ extension BaiduResolver: DriveUploader {
         return (Int64(modified.timeIntervalSince1970), Int64(created.timeIntervalSince1970))
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
-    /// 网页端表单接口（precreate / create）：Cookie + netdisk UA + Referer，按 errno 判错
+    /// Web form APIs (precreate / create): cookie + netdisk UA + Referer, errors judged by errno
     private func uploadForm(_ url: String, _ form: [(String, String)], cookie: String, fallback: String) async throws -> JSON {
         let r = try await client.send(.postForm(url, form, headers: [("Cookie", cookie), ("User-Agent", Self.netdiskUA),
                                                                      ("Referer", Self.diskReferer)]))
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
         let errno = json["errno"].int
-        if errno == -6 || errno == 111 { throw CloudnError("百度网盘登录已失效，请到「我的」页重新登录", code: errno) }
+        if errno == -6 || errno == 111 { throw CloudnError("Baidu Netdisk login expired; sign in again on the \"Me\" tab", code: errno) }
         try Self.check(json, fallback: fallback)
         return json
     }
 
-    /// locateupload 不需要认证；失败时退回默认上传域名
+    /// locateupload needs no auth; falls back to the default upload host on failure
     private func uploadHost(path: String, uploadId: String) async -> String {
         let url = "https://d.pcs.baidu.com/rest/2.0/pcs/file?method=locateupload&appid=\(Self.appId)&upload_version=2.0" +
             "&path=\(path.formEncoded)&uploadid=\(uploadId.formEncoded)"
@@ -695,7 +695,7 @@ extension BaiduResolver: DriveUploader {
         return Self.parseUploadHost(r?.json)
     }
 
-    /// 顺序上传缺的片（multipart/form-data，文件字段 file，一片读进内存）；每片最多试 3 次，uploadid 过期立即抛出
+    /// Upload missing chunks in order (multipart/form-data, file field "file", one chunk read into memory); up to 3 tries per chunk, uploadid expiry throws immediately
     private func uploadBlocks(_ file: URL, missing: [Int], parts: [(offset: Int64, length: Int64)], blocks: [String], path: String,
                               uploadId: String, cookie: String, progress: UploadProgress) async throws {
         let host = await uploadHost(path: path, uploadId: uploadId)
@@ -712,7 +712,7 @@ extension BaiduResolver: DriveUploader {
             let headers: [(String, String)] = [("Cookie", cookie), ("User-Agent", Self.netdiskUA), ("Content-Type", form.contentType)]
             let base = sent
             let length = part.length
-            var lastError: Error = CloudnError("百度网盘分片上传失败")
+            var lastError: Error = CloudnError("Baidu Netdisk chunk upload failed")
             var ok = false
             for _ in 0..<3 where !ok {
                 do {

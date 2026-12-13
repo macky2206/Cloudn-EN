@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**226 / 302 files done · 6075 / 8744 source lines (69.5%)**
+**228 / 302 files done · 6289 / 8744 source lines (71.9%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -94,7 +94,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/GitHub/GitHub.swift` | 25 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Aliyun.swift` | 51 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift` | 54 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/Baidu.swift` | 108 | 108 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/Baidu.swift` | 108 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift` | 32 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/C139.swift` | 83 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Cloud189.swift` | 139 | 139 | ⬜ todo |
@@ -126,7 +126,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/Upload/EC115.swift` | 21 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Upload/UploadSupport.swift` | 28 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/WebDAV.swift` | 62 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/Xunlei.swift` | 106 | 106 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/Xunlei.swift` | 106 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/XunleiKouling.swift` | 17 | 2 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/XunleiOffline.swift` | 13 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Support/CookieUtil.swift` | 7 | 0 | ✅ done |

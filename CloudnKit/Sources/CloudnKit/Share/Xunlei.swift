@@ -1,18 +1,18 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 迅雷网盘分享解析：drive/v1/share 匿名列目录（子目录走 share/detail）→ 登录态转存到临时目录 →
-// 文件详情取直链 → 删除转存。登录凭据来自网页版 localStorage（access / refresh token + 设备号）。
-// 协议细节（含 captcha_sign 十层加盐 md5）参考 YunX（AGPL-3.0）的 XunleiApi / XunleiWebCredential。
-// 我的网盘管理参考 YunX（AGPL-3.0）：drive/v1/files 列目录 / 新建 / PATCH 重命名、files:batchMove / batchTrash、
-// POST drive/v1/share 创建分享、drive/v1/about 容量。
+// Xunlei Drive share parsing: drive/v1/share lists anonymously (subfolders via share/detail) → logged-in save to a temp folder →
+// file details for the direct link → delete the saved copy. Login credentials come from the web's localStorage (access / refresh token + device ID).
+// Protocol details (including captcha_sign's ten rounds of salted md5) based on YunX's (AGPL-3.0) XunleiApi / XunleiWebCredential.
+// My Drive management based on YunX (AGPL-3.0): drive/v1/files list / create / PATCH rename, files:batchMove / batchTrash,
+// POST drive/v1/share to create shares, drive/v1/about for quota.
 import Foundation
 
-/// 迅雷网页登录凭据，以 JSON 存在账号的 Cookie 槽位里
+/// Xunlei web login credentials, stored as JSON in the account's cookie slot
 public struct XunleiCredential: Equatable, Sendable {
     public var accessToken: String
     public var refreshToken: String
     public var deviceId: String
     public var captchaToken: String
-    /// 令牌来源：web（网页 localStorage）或 app（应用内账号密码 / 短信登录）。两者的刷新方式不同
+    /// Token source: web (web localStorage) or app (in-app password / SMS sign-in). They refresh differently
     public var source: String
 
     public init(accessToken: String, refreshToken: String, deviceId: String = "", captchaToken: String = "", source: String = "web") {
@@ -23,13 +23,13 @@ public struct XunleiCredential: Equatable, Sendable {
         self.source = source
     }
 
-    /// 网页版 OAuth client_id：网页 token 只能用它刷新（不带 client_secret）
+    /// Web OAuth client_id: web tokens can only be refreshed with it (without client_secret)
     public static let webClientId = "Xqp0kJBXWhwaTpB6"
     public static let loginURL = "https://pan.xunlei.com/"
     public static let desktopUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    /// 从网页 localStorage 读出登录态（credentials_<clientId>，子账号为 credentials_<clientId>@<sub>），
-    /// 附上未过期的 captcha token 与 deviceid Cookie；未登录返回空串
+    /// Read the login state from the web's localStorage (credentials_<clientId>, sub-accounts credentials_<clientId>@<sub>),
+    /// with the unexpired captcha token and deviceid cookie attached; empty string when not signed in
     public static let readScript = """
     (function(){try{
       var prefix='credentials_\(webClientId)';
@@ -56,7 +56,7 @@ public struct XunleiCredential: Equatable, Sendable {
     }catch(e){return ''}})()
     """
 
-    /// 解析存储串 / 网页对象 / 手动粘贴的裸 access_token；token 不合法（登录中间态）返回 nil
+    /// Parse a stored string / web object / manually pasted bare access_token; nil for an invalid token (mid-login state)
     public static func parse(_ raw: String) -> XunleiCredential? {
         var text = raw.trimmed
         if text.hasPrefix("\""), let unquoted = JSON(text: text)?.raw as? String { text = unquoted.trimmed }
@@ -92,7 +92,7 @@ public struct XunleiCredential: Equatable, Sendable {
         (16...16384).contains(v.count) && tokenRx.matches(v) && v != "null" && v != "undefined"
     }
 
-    /// JWT 载荷里的某个字段（exp / sub）
+    /// A field in the JWT payload (exp / sub)
     static func jwtClaim(_ token: String, _ key: String) -> JSON {
         let parts = token.components(separatedBy: ".")
         guard parts.count > 1, let data = Crypto.base64Decode(parts[1]), let json = JSON(data: data) else { return JSON(nil) }
@@ -116,33 +116,33 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         "ASr0zCl6v8W4aidjPK5KHd1Lq3t+vBFf41dqv5+fnOd", "wQlozdg6r1qxh0eRmt3QgNXOvSZO6q/GXK",
         "gmirk+ciAvIgA/cxUUCema47jr/YToixTT+Q6O", "5IiCoM9B1/788ntB", "P07JH0h6qoM6TSUAK2aL9T5s2QBVeY9JWvalf", "+oK0AN"
     ]
-    static let tempDirName = "Cloudn临时转存"
+    static let tempDirName = "Cloudn temp saves"
 
     private let credentials: CredentialStore
     private let client: HTTPClient
     let panBase: String
     private let authBase: String
     private let state = State()
-    /// 未登录（及凭据里没有设备号）时用的进程内设备号
-    /// 本机固定的设备号（游客访问与没带设备号的凭据共用）
+    /// In-process device ID used when not signed in (or when the credentials have no device ID)
+    /// This device's fixed device ID (shared by guest access and credentials without a device ID)
     private let guestDevice = DeviceFingerprint.hex("xunlei.device")
 
     private actor State {
-        /// shareId → 提取码（根目录列表与转存都要带）
+        /// shareId → access code (needed for both the root listing and saving)
         var passCodes: [String: String] = [:]
-        /// captcha_invalid 后刷新出的新 captcha token
+        /// New captcha token refreshed after captcha_invalid
         var captcha: String?
         func setPass(_ id: String, _ v: String) { passCodes[id] = v }
         func setCaptcha(_ v: String) { captcha = v }
     }
 
-    /// 一次请求的身份：access_token + 设备号 + captcha token（三者属于同一账号）
+    /// Identity for one request: access_token + device ID + captcha token (all three belong to the same account)
     struct Identity {
         let token: String
         let deviceId: String
         let captcha: String
         let userId: String
-        /// 网页登录拿到的 token（属于网页 client_id）：验证 token 也得按网页 client 申请
+        /// Token obtained via web sign-in (belongs to the web client_id): the captcha token must also be requested as the web client
         var web = false
 
         func with(captcha: String) -> Identity {
@@ -166,11 +166,11 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         let page = try await sharePage(share.shareId, pass: pass, pageToken: "", identity: await guestIdentity())
         let title = page.data["title"].string
         return ShareSession(platform: .xunlei, shareId: share.shareId, stoken: page.data["pass_code_token"].string,
-                            title: title.isEmpty ? "迅雷网盘分享" : title, rootId: "")
+                            title: title.isEmpty ? "Xunlei Drive share" : title, rootId: "")
     }
 
     public func list(_ session: ShareSession, dirId: String) async throws -> [ShareFile] {
-        // 分享接口允许匿名访问；带上失效的 Bearer 反而会被判 unauthenticated，所以列目录一律匿名
+        // The share API allows anonymous access; sending an expired Bearer gets judged unauthenticated, so listing is always anonymous
         let identity = await guestIdentity()
         let pass = await state.passCodes[session.shareId] ?? ""
         var files: [ShareFile] = []
@@ -192,15 +192,15 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         return files
     }
 
-    /// 转存 → 文件详情取直链（自带签名）→ 删除转存的文件
+    /// Save → file details for the direct link (signed) → delete the saved file
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
         let id = try await loginIdentity()
         let dir = try await ensureTempDir(id)
         let restored = try await restore(session, ids: [file.fid], to: dir, identity: id)
-        // params.trace_file_ids 是 JSON 字符串：{"分享文件 id":"转存后新 id"}
+        // params.trace_file_ids is a JSON string: {"share file id":"new id after saving"}
         let trace = JSON(text: restored["params"]["trace_file_ids"].string)
         let savedId = trace?[file.fid].string.nilIfBlank ?? restored["file_id"].string
-        guard !savedId.isEmpty else { throw CloudnError("迅雷转存失败，请稍后重试") }
+        guard !savedId.isEmpty else { throw CloudnError("Xunlei save failed; try again later") }
         defer {
             Task.detached { [self] in
                 let del = OrderedJSON.object([("ids", .array([.string(savedId)])), ("space", .string(""))])
@@ -210,14 +210,14 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         let detailURL = panBase + "/drive/v1/files/\(savedId)?_magic=2021&usage=PLAY&thumbnail_size=SIZE_LARGE&with=public_share_tag"
         let detail = try await pan("GET:/drive/v1/files/\(savedId)", url: detailURL, identity: id)
         let link = detail["links"]["application/octet-stream"]["url"].string.nilIfBlank ?? detail["web_content_link"].string
-        guard !link.isEmpty else { throw CloudnError("迅雷未返回下载链接") }
+        guard !link.isEmpty else { throw CloudnError("Xunlei returned no download link") }
         let size = detail["size"].int64
         return DownloadLink(fileName: file.name, url: link, size: size > 0 ? size : file.size, headers: ["User-Agent": Self.webUA])
     }
 
-    // MARK: 账号
+    // MARK: Account
 
-    /// 校验网页登录凭据：真实打一次 /drive/v1/about；有效返回昵称（取不到时用通用名）
+    /// Validate web login credentials: actually call /drive/v1/about once; returns the nickname if valid (a generic name if unavailable)
     public func validate(_ credential: XunleiCredential) async -> Bool {
         guard !credential.accessToken.isEmpty else { return false }
         let id = Identity(token: credential.accessToken, deviceId: credential.deviceId.nilIfBlank ?? guestDevice,
@@ -227,8 +227,8 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         return json["data"].isObject || json["kind"].string == "drive#about"
     }
 
-    /// 登录态检测：用已保存的主账号，令牌快过期时先续期并回写，再读一次网盘信息。
-    /// 访问令牌只有几小时，单看令牌会把「可续期」误判成失效
+    /// Login state check: use the saved main account, renew and write back first if the token is about to expire, then read drive info once.
+    /// Access tokens last only a few hours; looking at the token alone would misjudge "renewable" as expired
     public func checkLogin() async -> Bool {
         guard let id = try? await loginIdentity(), !id.token.isEmpty,
               let r = try? await client.send(.get(panBase + "/drive/v1/about", headers: panHeaders(id))), r.isSuccess,
@@ -236,27 +236,27 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         return json["data"].isObject || json["kind"].string == "drive#about"
     }
 
-    // MARK: 身份
+    // MARK: Identity
 
     private func guestIdentity() async -> Identity {
         Identity(token: "", deviceId: guestDevice, captcha: "", userId: "")
     }
 
-    /// 读取登录凭据；access_token 即将过期（< 60s）时先用 refresh_token 续期并回写账号
+    /// Read login credentials; when the access_token is about to expire (< 60s), renew with refresh_token first and write back to the account
     private func loginIdentity() async throws -> Identity {
         guard let raw = await credentials.cookie(for: .xunlei), var cred = XunleiCredential.parse(raw) else {
-            throw CloudnError("迅雷网盘需要登录后才能下载，请到「我的」页登录迅雷网盘")
+            throw CloudnError("Xunlei Drive requires signing in to download; sign in to Xunlei Drive on the \"Me\" tab")
         }
         let exp = XunleiCredential.jwtClaim(cred.accessToken, "exp").int64
         if cred.accessToken.isEmpty || (exp > 0 && exp - Int64(Date().timeIntervalSince1970) < 60) {
-            // refresh_token 用过即换新：并发请求合并成一次续期（CredentialRenewal）
+            // refresh_token changes after each use: concurrent requests are merged into one renewal (CredentialRenewal)
             let current = cred
             let renewedRaw = try await CredentialRenewal.shared.renew(.xunlei, raw: raw) { [self] in
-                guard let renewed = await refresh(current) else { throw CloudnError("迅雷登录已过期，请到「我的」页重新登录") }
+                guard let renewed = await refresh(current) else { throw CloudnError("Xunlei login expired; sign in again on the \"Me\" tab") }
                 await credentials.updateCookie(renewed.serialized, replacing: raw, for: .xunlei)
                 return renewed.serialized
             }
-            guard let renewed = XunleiCredential.parse(renewedRaw) else { throw CloudnError("迅雷登录已过期，请到「我的」页重新登录") }
+            guard let renewed = XunleiCredential.parse(renewedRaw) else { throw CloudnError("Xunlei login expired; sign in again on the \"Me\" tab") }
             cred = renewed
         }
         let device = cred.deviceId.nilIfBlank ?? guestDevice
@@ -265,8 +265,8 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
                         userId: XunleiCredential.jwtClaim(cred.accessToken, "sub").string, web: cred.source != "app")
     }
 
-    /// 网页 token 只能用网页 client_id 刷新：JSON + 桌面 UA + Origin，且不能带 client_secret；
-    /// 应用内登录拿到的 app token 用 app client_id + client_secret 表单刷新
+    /// Web tokens can only be refreshed with the web client_id: JSON + desktop UA + Origin, and without client_secret;
+    /// app tokens from in-app sign-in are refreshed via form with the app client_id + client_secret
     private func refresh(_ cred: XunleiCredential) async -> XunleiCredential? {
         guard !cred.refreshToken.isEmpty else { return nil }
         let device = cred.deviceId.nilIfBlank ?? guestDevice
@@ -295,22 +295,22 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         return renewed
     }
 
-    // MARK: 分享与网盘
+    // MARK: Shares and drive
 
     private func sharePage(_ shareId: String, pass: String, pageToken: String, identity: Identity) async throws -> (data: JSON, next: String) {
         let url = panBase + "/drive/v1/share?share_id=\(shareId.formEncoded)&pass_code=\(pass.formEncoded)&limit=100" +
             "&page_token=\(pageToken.formEncoded)&thumbnail_size=SIZE_SMALL"
         let data = try await pan("GET:/drive/v1/share", url: url, identity: identity, anonymous: identity.token.isEmpty)
-        // 提取码问题时服务端仍返回 HTTP 200 + 空列表，必须看 share_status
+        // For access code problems the server still returns HTTP 200 + an empty list; share_status must be checked
         switch data["share_status"].string {
-        case "PASS_CODE_EMPTY", "PASS_CODE_NEED": throw CloudnError("该分享需要提取码，请填写后重新解析")
-        case "PASS_CODE_ERROR": throw CloudnError("提取码错误，请检查后重新解析")
+        case "PASS_CODE_EMPTY", "PASS_CODE_NEED": throw CloudnError("This share needs an access code; enter it and resolve again")
+        case "PASS_CODE_ERROR": throw CloudnError("Wrong access code; check it and resolve again")
         default: break
         }
         return (data, data["next_page_token"].string)
     }
 
-    /// share/restore：把分享里的条目转存到 parent（同步返回，trace_file_ids 里是新旧 id 映射）
+    /// share/restore: save share entries into parent (synchronous; trace_file_ids maps old to new ids)
     private func restore(_ session: ShareSession, ids: [String], to parent: String, identity: Identity) async throws -> JSON {
         let body = OrderedJSON.object([
             ("share_id", .string(session.shareId)), ("pass_code_token", .string(session.stoken)), ("parent_id", .string(parent)),
@@ -319,7 +319,7 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         return try await pan("POST:/drive/v1/share/restore", url: panBase + "/drive/v1/share/restore", body: body, identity: identity)
     }
 
-    /// 个人网盘某目录下的子文件夹
+    /// Subfolders of a folder in the personal drive
     private func personalFolders(_ parent: String, identity: Identity) async throws -> [ShareFile] {
         let filters = #"{"kind":{"eq":"drive#folder"},"trashed":{"eq":false}}"#
         var all: [ShareFile] = []
@@ -343,7 +343,7 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
                                        ("parent_id", .string("")), ("space", .string(""))])
         let created = try await pan("POST:/drive/v1/files", url: panBase + "/drive/v1/files", body: body, identity: id)
         let dirId = created["file"]["id"].string.nilIfBlank ?? created["id"].string
-        guard !dirId.isEmpty else { throw CloudnError("创建迅雷临时目录失败") }
+        guard !dirId.isEmpty else { throw CloudnError("Failed to create the Xunlei temp folder") }
         return dirId
     }
 
@@ -353,7 +353,7 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
                   modified: item["modified_time"].string)
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
     private func panHeaders(_ id: Identity) -> [(String, String)] {
         var h: [(String, String)] = [("User-Agent", Self.webUA), ("X-Device-Id", id.deviceId), ("X-Client-Version", Self.appClientVersion),
@@ -363,7 +363,7 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         return h
     }
 
-    /// pan 请求；登录态遇到 captcha_invalid 时按本次 action 重新初始化 captcha token 后重试一次
+    /// pan request; on captcha_invalid while signed in, re-init the captcha token for this action and retry once
     func pan(_ action: String, url: String, method: String? = nil, body: OrderedJSON? = nil, identity: Identity,
                      anonymous: Bool = false) async throws -> JSON {
         var id = identity
@@ -375,14 +375,14 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
             }
             if let method { req.method = method }
             let r = try await client.send(req)
-            guard let json = r.json, json.isObject else { throw CloudnError("迅雷响应解析失败（HTTP \(r.status)）") }
+            guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse Xunlei response (HTTP \(r.status))") }
             let err = json["error"].string
             if r.isSuccess && !json.has("error") { return json["data"].isObject ? json["data"] : json }
-            // 验证码相关的错误（captcha_invalid / captcha_required / 验证码无效…）：第一次带旧 token 重新初始化，
-            // 还不行再从零初始化一个全新的
+            // Captcha-related errors (captcha_invalid / captcha_required / invalid code…): first re-init with the old token,
+            // and if that fails, init a brand new one from scratch
             let captchaError = err.lowercased().contains("captcha") || json["error_description"].string.contains("验证码")
             if !anonymous && attempt < 2 && captchaError {
-                Log.error("迅雷 \(action) 需要刷新验证：error=\(err) code=\(json["error_code"].string)")
+                Log.error("Xunlei \(action) needs a captcha refresh: error=\(err) code=\(json["error_code"].string)")
                 let seed = attempt == 0 ? id : id.with(captcha: "")
                 if let fresh = await initCaptcha(action: action, identity: seed) {
                     await state.setCaptcha(fresh)
@@ -391,16 +391,16 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
                 }
             }
             if !anonymous && captchaError && id.web {
-                // 网页登录的凭据：验证 token 要由网页端脚本签名申请，应用里续不上
-                throw CloudnError("迅雷网页登录的验证已过期。请到「我的」页退出迅雷后改用「账号密码登录」，之后可长期使用")
+                // Web sign-in credentials: the captcha token must be requested with the web script's signature, which the app can't renew
+                throw CloudnError("The Xunlei web sign-in verification expired. On the \"Me\" tab, sign out of Xunlei and use \"Password Sign-In\" instead; it then works long-term")
             }
             if r.status == 401 || err == "unauthenticated" {
-                throw CloudnError(anonymous ? "迅雷拒绝了匿名访问，请稍后重试" : "迅雷登录已失效，请到「我的」页重新登录")
+                throw CloudnError(anonymous ? "Xunlei refused anonymous access; try again later" : "Xunlei login expired; sign in again on the \"Me\" tab")
             }
-            let msg = json.string("error_description", "message").nilIfBlank ?? err.nilIfBlank ?? "迅雷请求失败（HTTP \(r.status)）"
+            let msg = json.string("error_description", "message").nilIfBlank ?? err.nilIfBlank ?? "Xunlei request failed (HTTP \(r.status))"
             throw CloudnError(msg)
         }
-        throw CloudnError("迅雷验证码刷新后仍失败，请稍后重试")
+        throw CloudnError("Xunlei still failed after refreshing the captcha; try again later")
     }
 
     private func initCaptcha(action: String, identity: Identity) async -> String? {
@@ -421,7 +421,7 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
         return (try? await client.send(req))?.json?["captcha_token"].string.nilIfBlank
     }
 
-    /// 网页 client 的验证 token：不带 captcha_sign（网页端的签名盐未知），服务端可能只给受限 token，拿不到就交给上层提示
+    /// Captcha token for the web client: without captcha_sign (the web's signing salt is unknown), the server may only give a restricted token; if none, leave it to the caller to prompt
     private func initWebCaptcha(action: String, identity: Identity) async -> String? {
         let body = OrderedJSON.object([
             ("client_id", .string(XunleiCredential.webClientId)), ("action", .string(action)), ("device_id", .string(identity.deviceId)),
@@ -434,11 +434,11 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
             ("Referer", "https://pan.xunlei.com/"), ("X-Client-Id", XunleiCredential.webClientId), ("X-Device-Id", identity.deviceId)
         ], body: Data(body.text.utf8))
         let r = try? await client.send(req)
-        if let json = r?.json, json.has("error") { Log.error("迅雷网页验证初始化失败：\(json["error"].string) \(json["error_description"].string)") }
+        if let json = r?.json, json.has("error") { Log.error("Xunlei web captcha init failed: \(json["error"].string) \(json["error_description"].string)") }
         return r?.json?["captcha_token"].string.nilIfBlank
     }
 
-    /// captcha_sign = "1." + 依次 md5(上一轮 + salt)，初值为 client_id + version + package + device_id + 毫秒时间戳
+    /// captcha_sign = "1." + repeated md5(previous round + salt), starting from client_id + version + package + device_id + millisecond timestamp
     static func captchaSign(deviceId: String, timestamp: String) -> String {
         var h = appClientId + appClientVersion + appPackage + deviceId + timestamp
         for salt in captchaSalts { h = Crypto.md5Hex(h + salt) }
@@ -446,7 +446,7 @@ public final class XunleiResolver: ShareResolver, @unchecked Sendable {
     }
 }
 
-// MARK: - 转存到我的网盘
+// MARK: - Save to My Drive
 
 extension XunleiResolver: ShareSaver {
     public var rootFolderId: String { "" }
@@ -464,12 +464,12 @@ extension XunleiResolver: ShareSaver {
     }
 }
 
-// MARK: - 我的网盘
+// MARK: - My Drive
 
 extension XunleiResolver: DriveManager {
     public var driveRootId: String { "" }
 
-    /// drive/v1/files（parent_id 为空=根目录），next_page_token 翻页
+    /// drive/v1/files (empty parent_id = root), paged by next_page_token
     public func listDrive(_ folderId: String) async throws -> [ShareFile] {
         let id = try await driveIdentity()
         var all: [ShareFile] = []
@@ -484,15 +484,15 @@ extension XunleiResolver: DriveManager {
         return all
     }
 
-    /// 文件详情 links.application/octet-stream.url（签名直链）；UA 必须用官方 app UA，浏览器 UA 会被 CDN 降级为整文件 200
+    /// File details links.application/octet-stream.url (signed direct link); the UA must be the official app UA, a browser UA gets downgraded by the CDN to a whole-file 200
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹不能直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         let id = try await driveIdentity()
         let url = panBase + "/drive/v1/files/\(file.fid)?_magic=2021&usage=PLAY&thumbnail_size=SIZE_LARGE" +
             "&with=hdr10&with=subtitle_files&with=task&with=public_share_tag"
         let detail = try await pan("GET:/drive/v1/files/\(file.fid)", url: url, identity: id)
         let link = detail["links"]["application/octet-stream"]["url"].string.nilIfBlank ?? detail["web_content_link"].string
-        guard !link.isEmpty else { throw CloudnError("迅雷未返回下载链接") }
+        guard !link.isEmpty else { throw CloudnError("Xunlei returned no download link") }
         let size = detail["size"].int64
         return DownloadLink(fileName: file.name, url: link, size: size > 0 ? size : file.size, headers: ["User-Agent": Self.appUA])
     }
@@ -503,7 +503,7 @@ extension XunleiResolver: DriveManager {
                           body: Self.createFolderBody(name: name, parent: Self.driveParent(parentId)), identity: id)
     }
 
-    /// PATCH /drive/v1/files/{id}，body {"name"}
+    /// PATCH /drive/v1/files/{id}, body {"name"}
     public func rename(_ file: ShareFile, to name: String) async throws {
         let id = try await driveIdentity()
         let body = OrderedJSON.object([("name", .string(name))])
@@ -511,7 +511,7 @@ extension XunleiResolver: DriveManager {
                           body: body, identity: id)
     }
 
-    /// files:batchMove 是异步任务：返回 task_id 后稍等再让调用方刷新
+    /// files:batchMove is an async task: after task_id is returned, wait a moment before letting the caller refresh
     public func move(_ files: [ShareFile], to folderId: String) async throws {
         guard !files.isEmpty else { return }
         let id = try await driveIdentity()
@@ -520,7 +520,7 @@ extension XunleiResolver: DriveManager {
         try? await Task.sleep(nanoseconds: 1_500_000_000)
     }
 
-    /// files:batchTrash：移入回收站
+    /// files:batchTrash: move to the recycle bin
     public func delete(_ files: [ShareFile]) async throws {
         guard !files.isEmpty else { return }
         let id = try await driveIdentity()
@@ -529,26 +529,26 @@ extension XunleiResolver: DriveManager {
         try? await Task.sleep(nanoseconds: 1_200_000_000)
     }
 
-    /// POST /drive/v1/share：提取码由服务端生成并直接返回
+    /// POST /drive/v1/share: the access code is generated by the server and returned directly
     public func createShare(_ files: [ShareFile], expiry: ShareExpiry) async throws -> DriveShareLink {
-        guard !files.isEmpty else { throw CloudnError("请选择要分享的文件") }
+        guard !files.isEmpty else { throw CloudnError("Select files to share") }
         try expiry.require(in: shareExpiryOptions)
         let id = try await driveIdentity()
-        let title = files.count == 1 ? files[0].name : "分享 \(files.count) 个文件"
+        let title = files.count == 1 ? files[0].name : "Share of \(files.count) files"
         let data = try await pan("POST:/drive/v1/share", url: panBase + "/drive/v1/share",
                                  body: Self.shareBody(ids: files.map(\.fid), title: title, days: expiry.isForever ? -1 : expiry.days), identity: id)
-        guard let link = Self.parseShareLink(data) else { throw CloudnError("迅雷创建分享失败") }
+        guard let link = Self.parseShareLink(data) else { throw CloudnError("Xunlei failed to create the share") }
         return link
     }
 
-    /// GET /drive/v1/about：quota.limit / quota.usage
+    /// GET /drive/v1/about: quota.limit / quota.usage
     public func quota() async -> DriveQuota? {
         guard let id = try? await driveIdentity(),
               let data = try? await pan("GET:/drive/v1/about", url: panBase + "/drive/v1/about", identity: id) else { return nil }
         return Self.parseQuota(data)
     }
 
-    /// 未登录统一抛 loginRequired；已登录则沿用 loginIdentity（含过期续期）
+    /// Not signed in always throws loginRequired; signed in reuses loginIdentity (including expiry renewal)
     func driveIdentity() async throws -> Identity {
         guard let raw = await credentials.cookie(for: .xunlei), XunleiCredential.parse(raw) != nil else {
             throw SharePlatform.xunlei.loginRequired
@@ -556,7 +556,7 @@ extension XunleiResolver: DriveManager {
         return try await loginIdentity()
     }
 
-    // MARK: 请求体 / 解析
+    // MARK: Request bodies / parsing
 
     static func driveParent(_ folderId: String) -> String { folderId == "0" ? "" : folderId }
 
@@ -566,7 +566,7 @@ extension XunleiResolver: DriveManager {
             "&with_audit=true&filters=\(filters.formEncoded)"
     }
 
-    /// space 必须是字符串，数字会 400
+    /// space must be a string; a number gives 400
     static func createFolderBody(name: String, parent: String) -> OrderedJSON {
         .object([("kind", .string("drive#folder")), ("name", .string(name)), ("parent_id", .string(parent)), ("space", .string(""))])
     }
@@ -580,12 +580,12 @@ extension XunleiResolver: DriveManager {
         .object([("ids", .array(ids.map { .string($0) })), ("space", .string(""))])
     }
 
-    /// expiration_days 为字符串天数，"-1" = 永久；restore_limit "-1" = 不限转存次数
+    /// expiration_days is a string number of days, "-1" = never expires; restore_limit "-1" = unlimited saves
     static func shareBody(ids: [String], title: String, days: Int = -1) -> OrderedJSON {
         let params = OrderedJSON.object([("subscribe_push", .string("false")), ("WithPassCodeInLink", .string("true")),
                                          ("with_pass_code_in_link", .string("true"))])
         return .object([("file_ids", .array(ids.map { .string($0) })), ("share_to", .string("copy")), ("params", params),
-                        ("title", .string(title.nilIfBlank ?? "分享文件")), ("restore_limit", .string("-1")),
+                        ("title", .string(title.nilIfBlank ?? "Shared files")), ("restore_limit", .string("-1")),
                         ("expiration_days", .string(String(days)))])
     }
 
@@ -605,12 +605,12 @@ extension XunleiResolver: DriveManager {
     }
 }
 
-// MARK: - 上传到我的网盘
+// MARK: - Upload to My Drive
 
-/// 参考 OpenList（AGPL-3.0）thunder / pikpak 驱动：算 GCID → POST drive/v1/files（同 GCID 已存在即秒传）→
-/// 用返回的 STS 临时凭证直传对象存储。阿里云 OSS 走 V1 签名，其余按 S3 SigV4（region "xunlei"）
+/// Based on OpenList's (AGPL-3.0) thunder / pikpak drivers: compute GCID → POST drive/v1/files (instant upload when the GCID exists) →
+/// upload directly to object storage with the returned STS temporary credentials. Aliyun OSS uses V1 signing, others S3 SigV4 (region "xunlei")
 extension XunleiResolver: DriveUploader {
-    /// s3manager 的默认分片 5MB，最多 10000 片
+    /// s3manager's default chunk is 5MB, at most 10000 chunks
     static let s3PartSize: Int64 = 5 << 20
 
     public func upload(_ file: URL, name: String, to folderId: String, progress: UploadProgress) async throws {
@@ -623,18 +623,18 @@ extension XunleiResolver: DriveUploader {
         let created = try await pan("POST:/drive/v1/files", url: panBase + "/drive/v1/files",
                                     body: Self.uploadFileBody(name: name, parent: Self.driveParent(folderId), size: size, gcid: hash),
                                     identity: id)
-        // 秒传：服务端已有同 GCID 的文件（phase 直接完成，或不再要求断点续传上传）
+        // Instant upload: the server already has a file with the same GCID (phase is done right away, or resumable upload is no longer requested)
         if Self.isRapidUpload(created) { progress(.finishing, 1); return }
-        guard let ticket = Self.parseUploadTicket(created) else { throw CloudnError("迅雷未返回上传凭证，请稍后重试") }
+        guard let ticket = Self.parseUploadTicket(created) else { throw CloudnError("Xunlei returned no upload credentials; try again later") }
         try await putObject(file, size: size, ticket: ticket, progress: progress)
-        // 对象存储收齐后由迅雷异步落库（OpenList 也不轮询），稍等再让调用方刷新
+        // Once object storage has everything, Xunlei stores it asynchronously (OpenList doesn't poll either); wait a moment before letting the caller refresh
         progress(.finishing, 1)
         try? await Task.sleep(nanoseconds: 1_000_000_000)
     }
 
     // MARK: GCID
 
-    /// GCID：文件按块切开，每块 SHA-1 的 20 字节摘要依次喂给外层 SHA-1；空文件即 SHA-1("")
+    /// GCID: the file is split into blocks, and each block's 20-byte SHA-1 digest is fed in turn to an outer SHA-1; an empty file is SHA-1("")
     struct GCIDHasher {
         let blockSize: Int
         private var outer = SHA1Hasher()
@@ -666,40 +666,40 @@ extension XunleiResolver: DriveUploader {
         }
     }
 
-    /// 块大小从 256KB 起翻倍，直到块数不超过 512（最大 2MB）。与 OpenList 一样按「size / bs > 512」的实数比较
+    /// Block size starts at 256KB and doubles until there are at most 512 blocks (max 2MB). Like OpenList, compares "size / bs > 512" as a real number
     static func gcidBlockSize(_ size: Int64) -> Int64 {
         var bs: Int64 = 0x40000
         while size > 0x200 * bs && bs < 0x200000 { bs <<= 1 }
         return bs
     }
 
-    /// 内存里一段数据的 GCID（大写十六进制，网页端即大写）
+    /// GCID of a chunk of in-memory data (uppercase hex, as the web uses)
     static func gcid(_ data: Data) -> String {
         var h = GCIDHasher(size: Int64(data.count))
         h.update(data)
         return Crypto.hex(h.finalize()).uppercased()
     }
 
-    // MARK: 请求体 / 解析
+    // MARK: Request bodies / parsing
 
-    /// 字段顺序与网页端一致；space 必须是字符串（见 createFolderBody）
+    /// Field order matches the web client; space must be a string (see createFolderBody)
     static func uploadFileBody(name: String, parent: String, size: Int64, gcid: String) -> OrderedJSON {
         .object([("kind", .string("drive#file")), ("parent_id", .string(parent)), ("name", .string(name)), ("size", .int(size)),
                  ("hash", .string(gcid)), ("upload_type", .string("UPLOAD_TYPE_RESUMABLE")), ("space", .string(""))])
     }
 
-    /// file.phase 已完成，或服务端给的 upload_type 不是断点续传（OpenList 视为无需上传）
+    /// file.phase is done, or the server's upload_type isn't resumable (OpenList treats this as no upload needed)
     static func isRapidUpload(_ json: JSON) -> Bool {
         if json["file"]["phase"].string == "PHASE_TYPE_COMPLETE" { return true }
         let type = json["upload_type"].string
         return !type.isEmpty && type != "UPLOAD_TYPE_RESUMABLE"
     }
 
-    /// resumable.params 里的 STS 临时凭证与对象位置
+    /// STS temporary credentials and object location in resumable.params
     struct UploadTicket: Equatable {
         let provider: String
         let bucket: String
-        /// 去掉 scheme、路径与「bucket.」前缀后的域名
+        /// Host with the scheme, path and "bucket." prefix removed
         let endpoint: String
         let key: String
         let accessKeyId: String
@@ -707,7 +707,7 @@ extension XunleiResolver: DriveUploader {
         let securityToken: String
 
         var isAliyun: Bool { provider == "PROVIDER_ALIYUN" || endpoint.hasSuffix("aliyuncs.com") }
-        /// 虚拟主机风格（AWS SDK 默认）
+        /// Virtual-hosted style (AWS SDK default)
         var host: String { bucket + "." + endpoint }
         var path: String { "/" + UploadUtil.encodePath(key) }
         var objectURL: String { "https://" + host + path }
@@ -726,7 +726,7 @@ extension XunleiResolver: DriveUploader {
         return ticket
     }
 
-    /// endpoint 可能带 scheme，也可能已经是「bucket.域名」：只留下域名本身
+    /// endpoint may have a scheme, or may already be "bucket.host": keep only the host itself
     static func objectEndpoint(_ endpoint: String, bucket: String) -> String {
         var host = endpoint.trimmed
         for p in ["https://", "http://"] where host.hasPrefix(p) { host.removeFirst(p.count) }
@@ -736,13 +736,13 @@ extension XunleiResolver: DriveUploader {
         return host
     }
 
-    /// 分片大小：5MB；超过 10000 片时按 size / 9999 放大（同 s3manager）
+    /// Chunk size: 5MB; above 10000 chunks it grows to size / 9999 (same as s3manager)
     static func uploadPartSize(for size: Int64) -> Int64 {
         let maxParts: Int64 = 10000
         return size > maxParts * s3PartSize ? size / (maxParts - 1) : s3PartSize
     }
 
-    /// URL 查询串：值为空时 OSS 写「键」、S3 写「键=」，与各自签名时的规范串一致
+    /// URL query string: for empty values OSS writes "key", S3 writes "key=", matching each one's canonical string when signing
     static func objectQuery(_ query: [(String, String)], oss: Bool) -> String {
         var items: [String] = []
         for (k, v) in query {
@@ -755,7 +755,7 @@ extension XunleiResolver: DriveUploader {
         return items.joined(separator: "&")
     }
 
-    // MARK: 对象存储
+    // MARK: Object storage
 
     enum ObjectSigner {
         case oss(OSSSigner)
@@ -778,7 +778,7 @@ extension XunleiResolver: DriveUploader {
         }
     }
 
-    /// 不足一片时单个 PUT；否则 初始化 → 顺序传分片 → 合并
+    /// Less than one chunk: a single PUT; otherwise init → sequential chunks → merge
     private func putObject(_ file: URL, size: Int64, ticket: UploadTicket, progress: UploadProgress) async throws {
         let signer: ObjectSigner
         if ticket.isAliyun {
@@ -801,19 +801,19 @@ extension XunleiResolver: DriveUploader {
 
         let initiated = try await objectRequest(ticket, signer: signer, method: "POST", query: [("uploads", "")], contentType: octet, body: Data())
         guard let uploadId = UploadUtil.xmlValue("UploadId", in: initiated.text)?.nilIfBlank else {
-            throw CloudnError("迅雷对象存储未返回分片上传 ID")
+            throw CloudnError("Xunlei object storage returned no multipart upload ID")
         }
         var etags: [String] = []
         var sent: Int64 = 0
         for (i, part) in parts.enumerated() {
-            // S3 要对分片内容算 SHA-256，一片（默认 5MB）读进内存
+            // S3 needs a SHA-256 of the chunk content, so one chunk (5MB by default) is read into memory
             let data = try FileChunks.read(file, offset: part.offset, length: Int(part.length))
             let base = sent
             let query: [(String, String)] = [("partNumber", String(i + 1)), ("uploadId", uploadId)]
             let r = try await objectRequest(ticket, signer: signer, method: "PUT", query: query, contentType: octet, body: data) { done in
                 progress(.uploading, Double(base + done) / total)
             }
-            guard let etag = r.header("ETag")?.nilIfBlank else { throw CloudnError("迅雷分片上传未返回 ETag") }
+            guard let etag = r.header("ETag")?.nilIfBlank else { throw CloudnError("Xunlei chunk upload returned no ETag") }
             etags.append(etag)
             sent += part.length
         }
@@ -822,13 +822,13 @@ extension XunleiResolver: DriveUploader {
         let xml = UploadUtil.completeXML(etags, s3Namespace: !signer.isOSS)
         let done = try await objectRequest(ticket, signer: signer, method: "POST", query: [("uploadId", uploadId)],
                                            contentType: "application/xml", body: Data(xml.utf8))
-        // S3 合并失败时可能是 HTTP 200 + <Error>
+        // An S3 merge failure may be HTTP 200 + <Error>
         if done.text.contains("<Error>") {
-            throw CloudnError("迅雷合并分片失败：\(UploadUtil.xmlValue("Code", in: done.text) ?? "未知错误")")
+            throw CloudnError("Xunlei failed to merge chunks: \(UploadUtil.xmlValue("Code", in: done.text) ?? "unknown error")")
         }
     }
 
-    /// 发一个签名请求；非 2xx 时重新签名重试，共 3 次
+    /// Send one signed request; on non-2xx re-sign and retry, 3 times total
     private func objectRequest(_ ticket: UploadTicket, signer: ObjectSigner, method: String, query: [(String, String)], contentType: String,
                                body: Data, onSent: (@Sendable (Int64) -> Void)? = nil) async throws -> HTTPResponse {
         let q = Self.objectQuery(query, oss: signer.isOSS)
@@ -841,6 +841,6 @@ extension XunleiResolver: DriveUploader {
             last = r
         }
         let code = last.flatMap { UploadUtil.xmlValue("Code", in: $0.text) } ?? ""
-        throw CloudnError("迅雷对象存储上传失败（HTTP \(last?.status ?? 0)\(code.isEmpty ? "" : " " + code)）")
+        throw CloudnError("Xunlei object storage upload failed (HTTP \(last?.status ?? 0)\(code.isEmpty ? "" : " " + code))")
     }
 }

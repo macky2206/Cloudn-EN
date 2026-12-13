@@ -77,6 +77,7 @@ CloudnKit/Sources/CloudnKit/Download/TSRemuxer.swift
 CloudnKit/Sources/CloudnKit/GitHub/GitHub.swift
 CloudnKit/Sources/CloudnKit/Share/Aliyun.swift
 CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift
+CloudnKit/Sources/CloudnKit/Share/Baidu.swift
 CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift
 CloudnKit/Sources/CloudnKit/Share/C139.swift
 CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift
@@ -106,6 +107,7 @@ CloudnKit/Sources/CloudnKit/Share/ShareResolver.swift
 CloudnKit/Sources/CloudnKit/Share/Upload/EC115.swift
 CloudnKit/Sources/CloudnKit/Share/Upload/UploadSupport.swift
 CloudnKit/Sources/CloudnKit/Share/WebDAV.swift
+CloudnKit/Sources/CloudnKit/Share/Xunlei.swift
 CloudnKit/Sources/CloudnKit/Share/XunleiKouling.swift
 CloudnKit/Sources/CloudnKit/Share/XunleiOffline.swift
 CloudnKit/Sources/CloudnKit/Support/CookieUtil.swift

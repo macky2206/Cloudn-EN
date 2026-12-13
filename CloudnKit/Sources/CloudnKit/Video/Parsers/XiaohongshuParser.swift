@@ -189,7 +189,7 @@ struct XiaohongshuParser: VideoParser {
         return DomesticVariant.normalized([head] + entries.map(\.variant))
     }
 
-    /// Original URL of an image in the gallery (url Default for explore, url for discovery), watermarked, only used as conversion input
+    /// Original URL of an image in the gallery (urlDefault for explore, url for discovery), watermarked, only used as conversion input
     static func rawImageURL(_ item: JSON) -> String { item.string("urlDefault", "url") }
 
     /// Live photo video: the imageList item's stream (H.264 first, best compatibility); empty string if not a live photo

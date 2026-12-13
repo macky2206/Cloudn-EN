@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**202 / 302 files done · 4134 / 8744 source lines (47.3%)**
+**207 / 302 files done · 4443 / 8744 source lines (50.8%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -14,7 +14,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `.gitignore` | 1 | 0 | ✅ done |
 | `Cloudn.xcodeproj/project.pbxproj` | 2 | 0 | ✅ done |
 | `Cloudn/App/AppDelegate.swift` | 4 | 0 | ✅ done |
-| `Cloudn/App/AppModel.swift` | 61 | 61 | ⬜ todo |
+| `Cloudn/App/AppModel.swift` | 61 | 0 | ✅ done |
 | `Cloudn/App/CloudnApp.swift` | 14 | 0 | ✅ done |
 | `Cloudn/App/ScreenshotMode.swift` | 212 | 212 | ⬜ todo |
 | `Cloudn/Services/AccountStore.swift` | 112 | 112 | ⬜ todo |
@@ -57,10 +57,10 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Components/RemoteImage.swift` | 5 | 0 | ✅ done |
 | `Cloudn/Views/Components/States.swift` | 5 | 0 | ✅ done |
 | `Cloudn/Views/Components/TextPreview.swift` | 12 | 0 | ✅ done |
-| `Cloudn/Views/Components/Theme.swift` | 64 | 64 | ⬜ todo |
+| `Cloudn/Views/Components/Theme.swift` | 64 | 0 | ✅ done |
 | `Cloudn/Views/Components/Toast.swift` | 5 | 0 | ✅ done |
 | `Cloudn/Views/Components/ToastWindow.swift` | 3 | 0 | ✅ done |
-| `Cloudn/Views/Downloads/DownloadDebugView.swift` | 64 | 64 | ⬜ todo |
+| `Cloudn/Views/Downloads/DownloadDebugView.swift` | 64 | 0 | ✅ done |
 | `Cloudn/Views/Downloads/DownloadsView.swift` | 127 | 127 | ⬜ todo |
 | `Cloudn/Views/Drive/DriveShareSheet.swift` | 28 | 0 | ✅ done |
 | `Cloudn/Views/Drive/MyDriveView.swift` | 70 | 70 | ⬜ todo |
@@ -125,7 +125,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/ShareResolver.swift` | 21 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Upload/EC115.swift` | 21 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Upload/UploadSupport.swift` | 28 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/WebDAV.swift` | 62 | 62 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/WebDAV.swift` | 62 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Xunlei.swift` | 106 | 106 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/XunleiKouling.swift` | 17 | 2 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/XunleiOffline.swift` | 13 | 0 | ✅ done |
@@ -213,7 +213,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeParser.swift` | 87 | 87 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSignature.swift` | 25 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSolverScripts.swift` | 11 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Video/Parsers/ZhihuParser.swift` | 58 | 58 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Video/Parsers/ZhihuParser.swift` | 58 | 4 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/ZuiyouParser.swift` | 9 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/SubtitleConverter.swift` | 20 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/VideoHTTP.swift` | 10 | 0 | ✅ done |

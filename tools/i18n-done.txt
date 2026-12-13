@@ -4,6 +4,7 @@
 .gitignore
 Cloudn.xcodeproj/project.pbxproj
 Cloudn/App/AppDelegate.swift
+Cloudn/App/AppModel.swift
 Cloudn/App/CloudnApp.swift
 Cloudn/Services/AppSettings.swift
 Cloudn/Services/AuthBackup.swift
@@ -41,8 +42,10 @@ Cloudn/Views/Components/RemoteFilePreview.swift
 Cloudn/Views/Components/RemoteImage.swift
 Cloudn/Views/Components/States.swift
 Cloudn/Views/Components/TextPreview.swift
+Cloudn/Views/Components/Theme.swift
 Cloudn/Views/Components/Toast.swift
 Cloudn/Views/Components/ToastWindow.swift
+Cloudn/Views/Downloads/DownloadDebugView.swift
 Cloudn/Views/Drive/DriveShareSheet.swift
 Cloudn/Views/Drive/OfflineDownloadViews.swift
 Cloudn/Views/GitHub/GitHubViews.swift
@@ -85,6 +88,7 @@ CloudnKit/Sources/CloudnKit/Share/ShareModels.swift
 CloudnKit/Sources/CloudnKit/Share/ShareResolver.swift
 CloudnKit/Sources/CloudnKit/Share/Upload/EC115.swift
 CloudnKit/Sources/CloudnKit/Share/Upload/UploadSupport.swift
+CloudnKit/Sources/CloudnKit/Share/WebDAV.swift
 CloudnKit/Sources/CloudnKit/Share/XunleiKouling.swift
 CloudnKit/Sources/CloudnKit/Share/XunleiOffline.swift
 CloudnKit/Sources/CloudnKit/Support/CookieUtil.swift
@@ -170,6 +174,7 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/XinpianchangParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeCollections.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSignature.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSolverScripts.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/ZhihuParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/ZuiyouParser.swift
 CloudnKit/Sources/CloudnKit/Video/SubtitleConverter.swift
 CloudnKit/Sources/CloudnKit/Video/VideoHTTP.swift

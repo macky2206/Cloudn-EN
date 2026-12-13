@@ -1,22 +1,22 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 zhihu 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) zhihu parser.
 import Foundation
 
-/// 知乎：回答 / 问题（取第一个回答）/ 专栏文章 / 想法（pin）/ 日报（跟随「查看知乎原文」）。
+/// Zhihu: answers / questions (first answer) / column articles / pins / Daily (follows "查看知乎原文", the link to the original).
 ///
-/// - 接口要求请求头 `x-zse-96` 签名：md5(版本 + 路径 + d_c0) 后做魔改 SM4-CBC + 自定义 base64；
-/// - 签名依赖 Cookie 里的 `d_c0`，且未登录基本拿不到内容，所以必须先登录知乎；
-/// - 只取媒体：回答/文章正文里的图片、想法里的原图和视频（最高清晰度）。
+/// - The API requires an `x-zse-96` signature header: md5(version + path + d_c0), then a modified SM4-CBC + custom base64;
+/// - The signature depends on `d_c0` in the cookie, and almost nothing is available without login, so signing in to Zhihu is required;
+/// - Only media is taken: images in answer/article bodies, original images and videos (highest quality) in pins.
 struct ZhihuParser: VideoParser {
     let platform = VideoPlatform.zhihu
 
     static let zse93 = "101_3_3.0"
     static let loginURL = "https://www.zhihu.com/signin"
     static let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36 Edg/123.0.0.0"
-    static let needLogin = "知乎需要登录：请先到「我的」页登录知乎"
-    static let noMedia = "这条内容没有可下载的图片或视频"
+    static let needLogin = "Zhihu requires login: sign in to Zhihu on the \"Me\" tab first"
+    static let noMedia = "This content has no downloadable images or videos"
 
-    /// 链接指向的内容
+    /// What the link points to
     enum Target: Equatable {
         case answer(String)
         case question(String)
@@ -25,12 +25,12 @@ struct ZhihuParser: VideoParser {
         case story(String)
     }
 
-    // MARK: 入口
+    // MARK: Entry
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         guard let dC0 = Self.dC0(in: cookie) else { throw VideoParseError(.unsupported, Self.needLogin) }
         guard let target = Self.target(kind: link.kind, id: link.id) ?? Self.target(of: link.url) else {
-            throw VideoParseError(.unsupported, "不支持的知乎链接形态")
+            throw VideoParseError(.unsupported, "Unsupported Zhihu link format")
         }
         return try await parse(target, cookie: cookie, dC0: dC0, followStory: true)
     }
@@ -42,26 +42,26 @@ struct ZhihuParser: VideoParser {
         case .question(let qid):
             let list = try await api("https://www.zhihu.com/api/v4/questions/\(qid)/answers",
                                      query: [("offset", ""), ("limit", "1"), ("sort_by", "default"), ("include", "data[*].content")],
-                                     cookie: cookie, dC0: dC0, what: "知乎问题回答列表")
+                                     cookie: cookie, dC0: dC0, what: "Zhihu question answers")
             let first = list["data"][0]["id"].string
-            guard !first.isEmpty else { throw VideoParseError(.unsupported, "这个问题还没有回答，没有可下载的图片或视频") }
+            guard !first.isEmpty else { throw VideoParseError(.unsupported, "This question has no answers yet, so there are no downloadable images or videos") }
             return try await parseAnswer(first, cookie: cookie, dC0: dC0)
         case .article(let id):
             return try await parseArticle(id, cookie: cookie, dC0: dC0)
         case .pin(let id):
             return try await parsePin(id, cookie: cookie, dC0: dC0)
         case .story(let id):
-            guard followStory else { throw VideoParseError(.unsupported, "知乎日报原文链接无法识别") }
+            guard followStory else { throw VideoParseError(.unsupported, "Couldn't recognize the Zhihu Daily original link") }
             return try await parseStory(id, cookie: cookie, dC0: dC0)
         }
     }
 
     private func parseAnswer(_ id: String, cookie: String, dC0: String) async throws -> VideoParseResult {
         let json = try await api("https://www.zhihu.com/api/v4/answers/\(id)", query: [("include", "data[*].content")],
-                                 cookie: cookie, dC0: dC0, what: "知乎回答")
+                                 cookie: cookie, dC0: dC0, what: "Zhihu answer")
         let title = json["question"]["title"].string
         var refs = Self.contentImages(json["content"].string).map { (url: $0, kind: MediaKind.image) }
-        // 视频回答：视频挂在 attachment 上
+        // Video answers: the video hangs on attachment
         let attachedVariants = Self.playlistVariants(json["attachment"]["video"]["video_info"])
         if let attached = attachedVariants.first?.url { refs.insert((url: attached, kind: MediaKind.video), at: 0) }
         let qid = json["question"]["id"].string
@@ -74,7 +74,7 @@ struct ZhihuParser: VideoParser {
     }
 
     private func parseArticle(_ id: String, cookie: String, dC0: String) async throws -> VideoParseResult {
-        let json = try await api("https://zhuanlan.zhihu.com/api/articles/\(id)", query: [], cookie: cookie, dC0: dC0, what: "知乎专栏文章")
+        let json = try await api("https://zhuanlan.zhihu.com/api/articles/\(id)", query: [], cookie: cookie, dC0: dC0, what: "Zhihu column article")
         let refs = Self.contentImages(json["content"].string).map { (url: $0, kind: MediaKind.image) }
         let author = json["author"]
         return try build(refs, title: json["title"].string, fallback: "zhihu_article_\(id)", author: author["name"].string,
@@ -84,10 +84,10 @@ struct ZhihuParser: VideoParser {
     }
 
     private func parsePin(_ id: String, cookie: String, dC0: String) async throws -> VideoParseResult {
-        let json = try await api("https://www.zhihu.com/api/v4/pins/\(id)", query: [], cookie: cookie, dC0: dC0, what: "知乎想法")
+        let json = try await api("https://www.zhihu.com/api/v4/pins/\(id)", query: [], cookie: cookie, dC0: dC0, what: "Zhihu pin")
         var refs = Self.pinMedias(json)
         var variants = Self.pinVideoVariants(json)
-        // 转发的想法：自己没有媒体时取原想法的
+        // Reposted pins: take the original pin's media when it has none
         if refs.isEmpty && json["origin_pin"].isObject {
             refs = Self.pinMedias(json["origin_pin"])
             variants = Self.pinVideoVariants(json["origin_pin"])
@@ -99,21 +99,21 @@ struct ZhihuParser: VideoParser {
                          url: "https://www.zhihu.com/pin/\(id)", variants: variants)
     }
 
-    /// 日报正文里找「查看知乎原文」跳回知乎本站解析（日报接口本身不需要签名）
+    /// Find "查看知乎原文" in the Daily body and jump back to the main Zhihu site to parse (the Daily API itself needs no signature)
     private func parseStory(_ id: String, cookie: String, dC0: String) async throws -> VideoParseResult {
-        let json = try await VideoHTTP.getJSON("https://daily.zhihu.com/api/7/story/\(id)", headers: ["User-Agent": Self.ua], what: "知乎日报")
+        let json = try await VideoHTTP.getJSON("https://daily.zhihu.com/api/7/story/\(id)", headers: ["User-Agent": Self.ua], what: "Zhihu Daily")
         let body = json["body"].string
         if let origin = Self.storyOriginURL(body), let target = Self.target(of: origin) {
             return try await parse(target, cookie: cookie, dC0: dC0, followStory: false)
         }
-        // 没有原文链接：退回日报正文里的图片
+        // No original link: fall back to images in the Daily body
         let refs = Self.contentImages(body).map { (url: $0, kind: MediaKind.image) }
-        guard !refs.isEmpty else { throw VideoParseError(.unsupported, "未在知乎日报中找到原文链接，也没有可下载的图片") }
+        guard !refs.isEmpty else { throw VideoParseError(.unsupported, "No original link found in the Zhihu Daily story, and no downloadable images") }
         return try build(refs, title: json["title"].string, fallback: "zhihu_story_\(id)", cover: json["image"].string,
                          url: "https://daily.zhihu.com/story/\(id)")
     }
 
-    /// variants：视频默认地址 → 该视频的各档清晰度（第一档即默认地址）
+    /// variants: the video's default URL → its qualities (the first is the default URL)
     private func build(_ refs: [(url: String, kind: MediaKind)], title: String, fallback: String, author: String = "",
                        avatar: String = "", cover: String = "", text: String = "", timestamp: Int64 = 0, url: String,
                        variants: [String: [DomesticVariant]] = [:]) throws -> VideoParseResult {
@@ -130,7 +130,7 @@ struct ZhihuParser: VideoParser {
                 continue
             }
             let isHLS = ref.kind == .video && ref.url.contains(".m3u8")
-            let quality = ref.kind == .video ? "最高清晰度" : "原图"
+            let quality = ref.kind == .video ? "Highest quality" : "Original"
             medias.append(VideoMedia(url: ref.url, kind: ref.kind, fileName: name, isHLS: isHLS, headers: headers, quality: quality))
         }
         let firstImage = refs.first(where: { $0.kind == .image })?.url ?? ""
@@ -138,9 +138,9 @@ struct ZhihuParser: VideoParser {
                                 cover: cover.isEmpty ? firstImage : cover, text: text, timestamp: timestamp, url: url, medias: medias)
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
-    /// 带 x-zse-96 签名的 GET。签名用未编码的查询串（与网页端一致），实际请求把方括号转义
+    /// GET with the x-zse-96 signature. The signature uses the unencoded query string (same as the web); the actual request escapes square brackets
     private func api(_ base: String, query: [(String, String)], cookie: String, dC0: String, what: String) async throws -> JSON {
         let path = Self.signPath(url: base, query: query)
         let signature = Self.xZse96(path: path, dC0: dC0)
@@ -169,7 +169,7 @@ struct ZhihuParser: VideoParser {
         ]
     }
 
-    /// 知乎接口出错时返回 `{"error":{"code":…,"message":…}}`（HTTP 状态可能是 401/403/404）
+    /// Zhihu API errors return `{"error":{"code":…,"message":…}}` (HTTP status may be 401/403/404)
     static func check(_ r: HTTPResponse, _ what: String) throws -> JSON {
         let json = r.json ?? JSON(nil)
         let error = json["error"]
@@ -177,20 +177,20 @@ struct ZhihuParser: VideoParser {
             throw mapError(status: r.status, code: error["code"].int, message: error["message"].string)
         }
         try VideoHTTP.requireSuccess(r, what)
-        guard json.isObject else { throw VideoParseError(.unknown, "\(what) 返回的不是合法 JSON") }
+        guard json.isObject else { throw VideoParseError(.unknown, "\(what) didn't return valid JSON") }
         return json
     }
 
     static func mapError(status: Int, code: Int, message: String) -> VideoParseError {
         if status == 401 || code == 100 || code == 101 {
-            return VideoParseError(.unsupported, "知乎登录已失效，请到「我的」页重新登录知乎")
+            return VideoParseError(.unsupported, "Zhihu login expired; sign in to Zhihu again on the \"Me\" tab")
         }
-        if status == 404 || status == 410 { return VideoParseError(.notFound, "知乎内容不存在或已删除（\(message)）") }
-        if status == 403 { return VideoParseError(.blocked, "知乎拒绝了请求（\(code)：\(message)）") }
-        return VideoParseError(.unknown, "知乎接口错误 \(code)：\(message)")
+        if status == 404 || status == 410 { return VideoParseError(.notFound, "The Zhihu content doesn't exist or was deleted (\(message))") }
+        if status == 403 { return VideoParseError(.blocked, "Zhihu refused the request (\(code): \(message))") }
+        return VideoParseError(.unknown, "Zhihu API error \(code): \(message)")
     }
 
-    /// 登录态校验：带签名请求 /api/v4/me，返回昵称
+    /// Login state validation: signed request to /api/v4/me, returns the nickname
     static func validate(cookie: String) async -> String? {
         guard let dC0 = dC0(in: cookie) else { return nil }
         let base = "https://www.zhihu.com/api/v4/me"
@@ -198,17 +198,17 @@ struct ZhihuParser: VideoParser {
         guard let r = try? await HTTPClient.shared.send(.get(base, headers: headers)), r.isSuccess,
               let json = r.json, json.isObject, !json["error"].isObject else { return nil }
         let name = json["name"].string
-        return name.isEmpty ? "知乎用户" : name
+        return name.isEmpty ? "Zhihu user" : name
     }
 
-    // MARK: 链接
+    // MARK: Links
 
     static func dC0(in cookie: String) -> String? {
         guard !cookie.isEmpty, let v = CookieUtil.value(of: "d_c0", in: cookie), !v.isEmpty else { return nil }
         return v
     }
 
-    /// VideoLinkParser 的 kind + id → 内容
+    /// VideoLinkParser's kind + id → content
     static func target(kind: String, id: String) -> Target? {
         guard !id.isEmpty else { return nil }
         switch kind {
@@ -221,7 +221,7 @@ struct ZhihuParser: VideoParser {
         }
     }
 
-    /// 从完整链接识别（日报原文链接、规则 id 不可用时）
+    /// Recognize from a full link (Daily original links, when the rule id isn't usable)
     static func target(of url: String) -> Target? {
         guard url.lowercased().contains("zhihu.com") else { return nil }
         if let a = Rx(#"/answer/(\d+)"#).first(in: url) { return .answer(a) }
@@ -232,7 +232,7 @@ struct ZhihuParser: VideoParser {
         return nil
     }
 
-    /// 日报 body 里文字含「查看知乎原文」的 <a> 的 href
+    /// The href of the <a> in the Daily body whose text contains "查看知乎原文"
     static func storyOriginURL(_ body: String) -> String? {
         let rx = Rx(#"<a\b[^>]*?href\s*=\s*["']([^"']+)["'][^>]*>((?:(?!</a>).)*?)</a>"#, ignoreCase: true, dotAll: true)
         for m in rx.allMatches(in: body) where m.count > 2 && m[2].contains("查看知乎原文") {
@@ -241,9 +241,9 @@ struct ZhihuParser: VideoParser {
         return nil
     }
 
-    // MARK: 签名
+    // MARK: Signature
 
-    /// 签名用的路径：path + "?" + 未编码的 k=v（按传入顺序）
+    /// Path used for signing: path + "?" + unencoded k=v (in the given order)
     static func signPath(url: String, query: [(String, String)]) -> String {
         let afterScheme = url.range(of: "://").map { String(url[$0.upperBound...]) } ?? url
         let path = afterScheme.firstIndex(of: "/").map { String(afterScheme[$0...]) } ?? "/"
@@ -251,7 +251,7 @@ struct ZhihuParser: VideoParser {
         return path + "?" + query.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
     }
 
-    /// 实际发出的查询串：只转义 URL 里不合法的方括号，其余保持原样（与签名串一一对应）
+    /// The query string actually sent: only escape square brackets, which are invalid in URLs; everything else as-is (matching the signed string one-to-one)
     static func encodedQuery(_ query: [(String, String)]) -> String {
         guard !query.isEmpty else { return "" }
         let parts = query.map { pair -> String in
@@ -261,20 +261,20 @@ struct ZhihuParser: VideoParser {
         return "?" + parts.joined(separator: "&")
     }
 
-    /// x-zse-96 头的值。iv 仅供测试注入，正常请求用随机 16 字节
+    /// Value of the x-zse-96 header. iv is only injected in tests; normal requests use 16 random bytes
     static func xZse96(path: String, dC0: String, iv: [UInt8]? = nil) -> String {
         let source = [zse93, path, dC0].joined(separator: "+")
         return "2.0_" + encryptMD5(source, iv: iv)
     }
 
-    /// md5(source) 后加密，返回不带 "2.0_" 前缀的签名主体
+    /// Encrypt after md5(source), returning the signature body without the "2.0_" prefix
     static func encryptMD5(_ source: String, iv: [UInt8]? = nil) -> String {
         let digest = Crypto.md5Hex(source)
         let theIV = iv ?? (0..<16).map { _ in UInt8.random(in: 0...255) }
         return encrypt(digest: digest, iv: theIV)
     }
 
-    /// digest[14...] 的 ASCII 补齐到 32 字节 → SM4-CBC → iv + 密文 → 自定义 base64
+    /// ASCII of digest[14...] padded to 32 bytes → SM4-CBC → iv + ciphertext → custom base64
     static func encrypt(digest: String, iv: [UInt8]) -> String {
         let tail: [UInt8] = Array(Array(digest.utf8).dropFirst(14))
         let plain = pkcs7(tail)
@@ -328,7 +328,7 @@ struct ZhihuParser: VideoParser {
 
     private static func rotl(_ x: UInt32, _ n: UInt32) -> UInt32 { (x << n) | (x >> (32 - n)) }
 
-    /// S 盒逐字节替换后做 L 变换
+    /// Byte-wise S-box substitution, then the L transform
     private static func tauL(_ x: UInt32) -> UInt32 {
         let t0 = UInt32(sm4ZB[Int((x >> 24) & 0xff)]) << 24
         let t1 = UInt32(sm4ZB[Int((x >> 16) & 0xff)]) << 16
@@ -340,7 +340,7 @@ struct ZhihuParser: VideoParser {
         return b ^ r1 ^ r2
     }
 
-    /// 48 字节 → 64 个 6 位组（高位在前），倒序后逐个异或掩码再查表
+    /// 48 bytes → 64 6-bit groups (high bits first), reversed, each XORed with a mask then looked up
     static func customBase64(_ blob: [UInt8]) -> String {
         guard blob.count == 48 else { return "" }
         var bits: [UInt8] = []
@@ -364,10 +364,10 @@ struct ZhihuParser: VideoParser {
     }
 
     static let b64Alphabet = "6fpLRqJO8M/c3jnYxFkUVC4ZIG12SiH=5v0mXDazWBTsuw7QetbKdoPyAl+hN9rgE"
-    /// 每 16 组循环一次，共 4 轮
+    /// Cycles every 16 groups, 4 rounds in total
     static let b64Masks: [Int] = [58, 0, 0, 0, 0, 40, 3, 0, 0, 0, 32, 14, 0, 0, 0, 0]
 
-    /// SM4 S 盒（取自网页端 VM，与标准 SM4 不同）
+    /// SM4 S-box (taken from the web VM, different from standard SM4)
     static let sm4ZB: [UInt8] = [
         20, 223, 245, 7, 248, 2, 194, 209, 87, 6, 227, 253, 240, 128, 222, 91,
         237, 9, 125, 157, 230, 93, 252, 205, 90, 79, 144, 199, 159, 197, 186, 167,
@@ -387,7 +387,7 @@ struct ZhihuParser: VideoParser {
         210, 134, 250, 201, 164, 89, 216, 202, 220, 50, 221, 152, 140, 33, 235, 214
     ]
 
-    /// 预展开的 32 轮轮密钥（原样照抄的有符号 32 位值）
+    /// Pre-expanded 32 round keys (signed 32-bit values copied verbatim)
     static let sm4ZKRaw: [Int64] = [
         1170614578, 1024848638, 1413669199, -343334464, -766094290, -1373058082, -143119608, -297228157,
         1933479194, -971186181, -406453910, 460404854, -547427574, -1891326262, -1679095901, 2119585428,
@@ -397,9 +397,9 @@ struct ZhihuParser: VideoParser {
 
     static let sm4ZK: [UInt32] = sm4ZKRaw.map { UInt32(truncatingIfNeeded: $0) }
 
-    // MARK: 媒体
+    // MARK: Media
 
-    /// 回答 / 文章正文里的图片：优先 data-original（原图），跳过 svg 占位与公式图
+    /// Images in answer / article bodies: prefer data-original (the original), skipping svg placeholders and formula images
     static func contentImages(_ html: String) -> [String] {
         var out: [String] = []
         for m in Rx(#"<img\b[^>]*>"#, ignoreCase: true).allMatches(in: html) {
@@ -423,7 +423,7 @@ struct ZhihuParser: VideoParser {
         return rx.first(in: tag) ?? ""
     }
 
-    /// 想法：图片取 original_url，视频取播放列表里最高清的一档
+    /// Pins: images take original_url, videos take the highest quality in the playlist
     static func pinMedias(_ pin: JSON) -> [(url: String, kind: MediaKind)] {
         var out: [(url: String, kind: MediaKind)] = []
         for c in pin["content"].array {
@@ -441,7 +441,7 @@ struct ZhihuParser: VideoParser {
         return out
     }
 
-    /// 想法里各视频的清晰度：默认地址 → 各档（与 pinMedias 的视频地址一致）
+    /// Qualities of each video in a pin: default URL → qualities (consistent with pinMedias' video URLs)
     static func pinVideoVariants(_ pin: JSON) -> [String: [DomesticVariant]] {
         var out: [String: [DomesticVariant]] = [:]
         for c in pin["content"].array where c["type"].string == "video" {
@@ -461,14 +461,14 @@ struct ZhihuParser: VideoParser {
 
     static let playlistRank: [String: Int] = ["fhd": 4, "hd": 3, "sd": 2, "ld": 1]
 
-    static let playlistNames: [String: String] = ["fhd": "超清", "hd": "高清", "sd": "标清", "ld": "流畅"]
+    static let playlistNames: [String: String] = ["fhd": "Full HD", "hd": "HD", "sd": "SD", "ld": "Smooth"]
 
-    /// video_info.playlist：「清晰度 → {url,width,height}」（偶尔是数组）；取分辨率最大的一档
+    /// video_info.playlist: "quality → {url,width,height}" (occasionally an array); take the highest resolution
     static func bestPlaylistURL(_ videoInfo: JSON) -> String {
         playlistVariants(videoInfo).first.map { $0.url } ?? ""
     }
 
-    /// 播放列表的各档（地址已补 https）：分辨率最大的一档在前（与 bestPlaylistURL 一致），其余按分辨率降序
+    /// Playlist qualities (URLs with https added): the highest resolution first (consistent with bestPlaylistURL), the rest by resolution descending
     static func playlistVariants(_ videoInfo: JSON) -> [DomesticVariant] {
         var playlist = videoInfo["playlist"]
         if playlist.keys.isEmpty && playlist.array.isEmpty { playlist = videoInfo["playlist_v2"] }
@@ -489,7 +489,7 @@ struct ZhihuParser: VideoParser {
             let v = DomesticVariant(url: full, label: label, size: entry.item["size"].int64, isHLS: full.contains(".m3u8"))
             scored.append((score: w * h * 10 + entry.rank, order: order, variant: v))
         }
-        // 同分取先出现的（与以前「严格大于才替换」一致）
+        // Ties take the first one (consistent with the old "replace only if strictly greater")
         scored.sort { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
         return DomesticVariant.normalized(scored.map { $0.variant })
     }

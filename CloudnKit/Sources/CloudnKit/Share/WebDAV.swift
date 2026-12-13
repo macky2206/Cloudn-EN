@@ -1,8 +1,8 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// WebDAV（坚果云、群晖 / NAS、Alist / OpenList 的 /dav 等）我的网盘：PROPFIND 列目录、MKCOL 新建、
-// MOVE 重命名 / 移动（Overwrite: F）、DELETE 删除、PUT 上传、quota-*-bytes 容量。
-// 协议细节参考 OpenList（AGPL-3.0）drivers/webdav 与其使用的 gowebdav；RFC 4918 / RFC 4331。
-// WebDAV 没有分享链接：只提供「我的网盘」。
+// WebDAV (Jianguoyun, Synology / NAS, Alist / OpenList's /dav, etc.) My Drive: PROPFIND to list, MKCOL to create,
+// MOVE to rename / move (Overwrite: F), DELETE to delete, PUT to upload, quota-*-bytes for quota.
+// Protocol details based on OpenList (AGPL-3.0) drivers/webdav and the gowebdav it uses; RFC 4918 / RFC 4331.
+// WebDAV has no share links: only "My Drive" is provided.
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -11,9 +11,9 @@ import FoundationNetworking
 import FoundationXML
 #endif
 
-/// WebDAV 登录凭据：服务地址（含路径）+ 用户名 + 密码，以 JSON 存在账号的 Cookie 槽位里
+/// WebDAV login credentials: server URL (with path) + username + password, stored as JSON in the account's cookie slot
 public struct WebDAVCredential: Equatable, Sendable {
-    /// 规范化后的服务地址：带协议、以 / 结尾，例如 https://dav.jianguoyun.com/dav/
+    /// Normalized server URL: with scheme, ending in /, e.g. https://dav.jianguoyun.com/dav/
     public var url: String
     public var username: String
     public var password: String
@@ -24,7 +24,7 @@ public struct WebDAVCredential: Equatable, Sendable {
         self.password = password
     }
 
-    /// 解析存储的 JSON（兼容 address / user / pass 等别名）；地址不合法返回 nil
+    /// Parse the stored JSON (accepts aliases like address / user / pass); nil if the URL is invalid
     public static func parse(_ raw: String) -> WebDAVCredential? {
         let text = raw.trimmed
         guard text.hasPrefix("{"), let obj = JSON(text: text), obj.isObject else { return nil }
@@ -39,24 +39,24 @@ public struct WebDAVCredential: Equatable, Sendable {
         OrderedJSON.object([("url", .string(url)), ("username", .string(username)), ("password", .string(password))]).text
     }
 
-    /// 补上协议、去掉查询串、路径以 / 结尾
+    /// Add the scheme, drop the query string, end the path with /
     static func normalizeURL(_ raw: String) -> String {
         var s = raw.trimmed
         guard !s.isEmpty else { return s }
-        // 没写协议默认 https；写了别的协议（ftp:// 等）原样保留，随后的地址校验会拒绝
+        // Default to https without a scheme; other schemes (ftp:// etc.) are kept as-is and rejected by the later URL validation
         if !s.contains("://") { s = "https://" + s }
-        // 部分客户端的写法：davs:// / dav://
+        // Forms some clients use: davs:// / dav://
         if s.lowercased().hasPrefix("davs://") { s = "https://" + s.dropFirst(7) }
         if s.lowercased().hasPrefix("dav://") { s = "http://" + s.dropFirst(6) }
         if let q = s.firstIndex(where: { $0 == "?" || $0 == "#" }) { s = String(s[..<q]) }
-        // 只有主机名时补根路径
+        // Add the root path when only a host name is given
         let afterScheme = s.range(of: "://").map { s[$0.upperBound...] } ?? Substring(s)
         if !afterScheme.contains("/") { s += "/" }
         if !s.hasSuffix("/") { s += "/" }
         return s
     }
 
-    /// 协议 + 主机（含端口）与基础路径（已编码，以 / 结尾）
+    /// Scheme + host (with port) and base path (encoded, ending in /)
     var base: (origin: String, path: String)? {
         guard let comps = URLComponents(string: url), let scheme = comps.scheme?.lowercased(),
               scheme == "http" || scheme == "https", let host = comps.host, !host.isEmpty else { return nil }
@@ -68,20 +68,20 @@ public struct WebDAVCredential: Equatable, Sendable {
         return (origin, path)
     }
 
-    /// 基础路径（解码后、以 / 结尾），用来把服务端返回的 href 换成相对路径
+    /// Base path (decoded, ending in /), used to turn hrefs returned by the server into relative paths
     var decodedBasePath: String {
         let p = base?.path ?? "/"
         return p.removingPercentEncoding ?? p
     }
 
-    /// 显示用的主机名（非默认端口带上端口）
+    /// Host name for display (with the port if non-default)
     var host: String? {
         guard let comps = URLComponents(string: url), let host = comps.host else { return nil }
         if let port = comps.port { return "\(host):\(port)" }
         return host
     }
 
-    /// Basic 认证头；没填账号密码时不带
+    /// Basic auth header; omitted when no username and password are filled in
     var authorization: String? {
         guard !username.isEmpty || !password.isEmpty else { return nil }
         return "Basic " + Data("\(username):\(password)".utf8).base64EncodedString()
@@ -102,25 +102,25 @@ public final class WebDAVResolver: ShareResolver, @unchecked Sendable {
 
     static let userAgent = "Cloudn-WebDAV/1.0"
 
-    /// 登录表单：把地址、账号、密码拼成要保存的凭据串（随后走正常的 normalizeCredential + validate）
+    /// Login form: join the URL, username and password into the credential string to save (then normalizeCredential + validate as usual)
     public static func makeCredential(url: String, username: String, password: String) -> String {
         WebDAVCredential(url: url, username: username.trimmed, password: password).serialized
     }
 
-    /// 凭据里的服务器主机名（账号列表里显示）
+    /// Server host name in the credentials (shown in the account list)
     public static func displayHost(_ credential: String) -> String? {
         WebDAVCredential.parse(credential)?.host
     }
 
-    /// WebDAV 没有分享链接
+    /// WebDAV has no share links
     static func shareTarget(_ url: String) -> (id: String, pwd: String?)? { nil }
 
-    /// 凭据统一成保存的形态（规范化地址后的 JSON）
+    /// Normalize credentials into the saved form (JSON with the normalized URL)
     static func normalizeCredential(_ raw: String) -> String {
         WebDAVCredential.parse(raw)?.serialized ?? raw.trimmed
     }
 
-    /// 对根目录 PROPFIND（Depth: 0）：成功返回「用户名@主机」，认证失败 / 不是 WebDAV 返回 nil
+    /// PROPFIND on the root (Depth: 0): returns "username@host" on success, nil on auth failure / not WebDAV
     static func validate(cookie: String) async -> String? {
         guard let cred = WebDAVCredential.parse(cookie), let host = cred.host else { return nil }
         let resolver = WebDAVResolver()
@@ -129,16 +129,16 @@ public final class WebDAVResolver: ShareResolver, @unchecked Sendable {
     }
 
     public func openSession(_ share: ParsedShare, pwd: String?) async throws -> ShareSession {
-        throw CloudnError("WebDAV 没有分享链接，请在「我的网盘」里浏览")
+        throw CloudnError("WebDAV has no share links; browse it in \"My Drive\"")
     }
 
     public func list(_ session: ShareSession, dirId: String) async throws -> [ShareFile] { [] }
 
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
-        throw CloudnError("WebDAV 没有分享链接，请在「我的网盘」里下载")
+        throw CloudnError("WebDAV has no share links; download from \"My Drive\"")
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
     private func credential() async throws -> WebDAVCredential {
         guard let raw = await credentials.cookie(for: .webdav)?.nilIfBlank, let cred = WebDAVCredential.parse(raw) else {
@@ -147,14 +147,14 @@ public final class WebDAVResolver: ShareResolver, @unchecked Sendable {
         return cred
     }
 
-    /// ASCII 非保留字符之外一律百分号编码（中文、空格、#、? 等）
+    /// Percent-encode everything except ASCII unreserved characters (Chinese, spaces, #, ?, etc.)
     static let segmentAllowed: CharacterSet = {
         var set = CharacterSet()
         set.insert(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~!$&'()*+,;=:@")
         return set
     }()
 
-    /// 相对路径（解码后，以 / 开头）→ 完整地址；目录可要求以 / 结尾
+    /// Relative path (decoded, starting with /) → full URL; folders may be required to end with /
     static func resourceURL(_ cred: WebDAVCredential, path: String, directory: Bool = false) -> String {
         guard let base = cred.base else { return cred.url }
         let segments = path.split(separator: "/", omittingEmptySubsequences: true).map {
@@ -165,7 +165,7 @@ public final class WebDAVResolver: ShareResolver, @unchecked Sendable {
         return url
     }
 
-    /// 服务端返回的 href（完整地址或路径，已编码）→ 相对路径（解码后，以 / 开头，不以 / 结尾；根为 /）
+    /// href returned by the server (full URL or path, encoded) → relative path (decoded, starting with /, not ending with /; root is /)
     static func relativePath(href: String, cred: WebDAVCredential) -> String {
         var path = href.trimmed
         if let comps = URLComponents(string: path), comps.scheme != nil {
@@ -181,7 +181,7 @@ public final class WebDAVResolver: ShareResolver, @unchecked Sendable {
         } else if decoded + "/" == base {
             decoded = "/"
         } else if decoded.lowercased().hasPrefix(base.lowercased()) {
-            // 个别服务端返回的大小写与配置的地址不同
+            // Some servers return a different case than the configured URL
             decoded = "/" + decoded.dropFirst(base.count)
         }
         while decoded.count > 1 && decoded.hasSuffix("/") { decoded.removeLast() }
@@ -216,15 +216,15 @@ public final class WebDAVResolver: ShareResolver, @unchecked Sendable {
 
     static func statusError(_ status: Int, action: String) -> CloudnError {
         switch status {
-        case 401: return CloudnError("WebDAV 账号或密码错误，请重新登录")
-        case 403: return CloudnError("没有权限\(action)")
-        case 404: return CloudnError("文件不存在或已被删除")
-        case 405: return CloudnError("服务器不允许\(action)（可能已存在同名文件）")
-        case 409: return CloudnError("目标文件夹不存在")
-        case 412: return CloudnError("目标位置已有同名文件")
-        case 423: return CloudnError("文件已被锁定")
-        case 507: return CloudnError("WebDAV 空间不足")
-        default: return CloudnError("\(action)失败（HTTP \(status)）")
+        case 401: return CloudnError("Wrong WebDAV username or password; sign in again")
+        case 403: return CloudnError("No permission to \(action.lowercased())")
+        case 404: return CloudnError("The file doesn't exist or was deleted")
+        case 405: return CloudnError("The server doesn't allow this (\(action.lowercased())); a file with the same name may already exist")
+        case 409: return CloudnError("The destination folder doesn't exist")
+        case 412: return CloudnError("A file with the same name already exists at the destination")
+        case 423: return CloudnError("The file is locked")
+        case 507: return CloudnError("Not enough WebDAV space")
+        default: return CloudnError("\(action) failed (HTTP \(status))")
         }
     }
 
@@ -233,8 +233,8 @@ public final class WebDAVResolver: ShareResolver, @unchecked Sendable {
                               headers: headers(cred, [("Depth", depth), ("Content-Type", "application/xml; charset=utf-8")]),
                               body: Data(body.utf8))
         let r = try await client.send(req)
-        guard r.status == 207 || r.status == 200 else { throw Self.statusError(r.status, action: "读取目录") }
-        guard let entries = WebDAVMultistatus.parse(r.body) else { throw CloudnError("服务器返回的不是 WebDAV 目录") }
+        guard r.status == 207 || r.status == 200 else { throw Self.statusError(r.status, action: "Read folder") }
+        guard let entries = WebDAVMultistatus.parse(r.body) else { throw CloudnError("The server didn't return a WebDAV folder") }
         return entries
     }
 
@@ -243,17 +243,17 @@ public final class WebDAVResolver: ShareResolver, @unchecked Sendable {
         guard (200..<300).contains(r.status) else { throw Self.statusError(r.status, action: action) }
     }
 
-    /// 移动 / 重命名：目录的源地址以 / 结尾（与 gowebdav 一致），不覆盖同名
+    /// Move / rename: a folder's source URL ends with / (same as gowebdav), without overwriting same-named items
     private func moveItem(_ cred: WebDAVCredential, from path: String, isDirectory: Bool, to dest: String, action: String) async throws {
         try await perform(cred, method: "MOVE", url: Self.resourceURL(cred, path: path, directory: isDirectory),
                           extra: [("Destination", Self.resourceURL(cred, path: dest)), ("Overwrite", "F")], action: action)
     }
 }
 
-// MARK: - 我的网盘
+// MARK: - My Drive
 
 extension WebDAVResolver: DriveManager {
-    /// 目录 id 为相对凭据地址的路径（解码后），根为 /
+    /// Folder id is the path relative to the credential URL (decoded); the root is /
     public var driveRootId: String { "/" }
     public var driveCapabilities: DriveCapabilities { [.createFolder, .rename, .move, .delete] }
 
@@ -264,7 +264,7 @@ extension WebDAVResolver: DriveManager {
         return Self.files(entries, in: dir, cred: cred)
     }
 
-    /// PROPFIND 结果 → 文件列表：去掉目录自身，名字取 href 末段（displayname 兜底）
+    /// PROPFIND results → file list: drop the folder itself; names from the last href segment (displayname as fallback)
     static func files(_ entries: [WebDAVEntry], in dir: String, cred: WebDAVCredential) -> [ShareFile] {
         let current = relativePath(href: resourceURL(cred, path: dir, directory: true), cred: cred)
         var seen = Set<String>()
@@ -282,7 +282,7 @@ extension WebDAVResolver: DriveManager {
         return result
     }
 
-    /// getlastmodified（RFC 1123）→「yyyy-MM-dd HH:mm」，认不出原样返回
+    /// getlastmodified (RFC 1123) → "yyyy-MM-dd HH:mm"; returned as-is if unrecognized
     static func listText(_ text: String) -> String {
         guard !text.isEmpty else { return "" }
         let input = DateFormatter()
@@ -300,19 +300,19 @@ extension WebDAVResolver: DriveManager {
         return ISO8601DateFormatter.listText(text)
     }
 
-    /// 文件地址 + Basic 认证头。Alist / OpenList 的 /dav 会 302 到真实存储：先不跟随跳转 HEAD 一次取 Location，
-    /// 跳到别的主机时不再带认证头（直链自带签名）
+    /// File URL + Basic auth header. Alist / OpenList's /dav 302s to the real storage: HEAD once without following redirects to get Location,
+    /// and don't send the auth header when redirected to another host (the direct link carries its own signature)
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹不能直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         let cred = try await credential()
         let url = Self.resourceURL(cred, path: file.fid)
         var headers = ["User-Agent": Self.userAgent]
         if let auth = cred.authorization { headers["Authorization"] = auth }
-        // 用 HEAD 探测：不支持 Range 的服务端对 GET 会回整个文件
+        // Probe with HEAD: servers without Range support return the whole file for GET
         let probe = HTTPRequest(url: url, method: "HEAD", headers: self.headers(cred), followRedirects: false, timeout: 20)
         if let r = try? await client.send(probe) {
-            if r.status == 401 { throw Self.statusError(401, action: "下载") }
-            if r.status == 404 { throw Self.statusError(404, action: "下载") }
+            if r.status == 401 { throw Self.statusError(401, action: "Download") }
+            if r.status == 404 { throw Self.statusError(404, action: "Download") }
             if [301, 302, 303, 307, 308].contains(r.status), let location = r.header("location")?.nilIfBlank,
                let target = URL(string: location, relativeTo: URL(string: url))?.absoluteURL.absoluteString {
                 if URL(string: target)?.host?.lowercased() != URL(string: url)?.host?.lowercased() {
@@ -327,14 +327,14 @@ extension WebDAVResolver: DriveManager {
     public func createFolder(_ name: String, in parentId: String) async throws {
         let cred = try await credential()
         let path = Self.join(parentId.isEmpty ? "/" : parentId, name)
-        try await perform(cred, method: "MKCOL", url: Self.resourceURL(cred, path: path, directory: true), action: "新建文件夹")
+        try await perform(cred, method: "MKCOL", url: Self.resourceURL(cred, path: path, directory: true), action: "Create folder")
     }
 
     public func rename(_ file: ShareFile, to name: String) async throws {
         let cred = try await credential()
         let dest = Self.join(Self.parentPath(file.fid), name)
         guard dest != file.fid else { return }
-        try await moveItem(cred, from: file.fid, isDirectory: file.isDirectory, to: dest, action: "重命名")
+        try await moveItem(cred, from: file.fid, isDirectory: file.isDirectory, to: dest, action: "Rename")
     }
 
     public func move(_ files: [ShareFile], to folderId: String) async throws {
@@ -343,18 +343,18 @@ extension WebDAVResolver: DriveManager {
         for file in files {
             let dest = Self.join(target, file.name)
             guard dest != file.fid else { continue }
-            try await moveItem(cred, from: file.fid, isDirectory: file.isDirectory, to: dest, action: "移动")
+            try await moveItem(cred, from: file.fid, isDirectory: file.isDirectory, to: dest, action: "Move")
         }
     }
 
     public func delete(_ files: [ShareFile]) async throws {
         let cred = try await credential()
         for file in files {
-            try await perform(cred, method: "DELETE", url: Self.resourceURL(cred, path: file.fid, directory: file.isDirectory), action: "删除")
+            try await perform(cred, method: "DELETE", url: Self.resourceURL(cred, path: file.fid, directory: file.isDirectory), action: "Delete")
         }
     }
 
-    /// RFC 4331 quota-used-bytes / quota-available-bytes；服务端不支持时返回 nil
+    /// RFC 4331 quota-used-bytes / quota-available-bytes; nil when the server doesn't support it
     public func quota() async -> DriveQuota? {
         guard let cred = try? await credential(),
               let entries = try? await propfind(cred, path: "/", depth: "0", body: Self.quotaBody) else { return nil }
@@ -369,10 +369,10 @@ extension WebDAVResolver: DriveManager {
     }
 }
 
-// MARK: - 上传
+// MARK: - Upload
 
 extension WebDAVResolver: DriveUploader {
-    /// PUT 整个文件（流式从磁盘读，不进内存）
+    /// PUT the whole file (streamed from disk, not loaded into memory)
     public func upload(_ file: URL, name: String, to folderId: String, progress: UploadProgress) async throws {
         let cred = try await credential()
         let size = FileChunks.size(of: file)
@@ -382,14 +382,14 @@ extension WebDAVResolver: DriveUploader {
         let r = try await client.upload(req, body: .file(file, offset: 0, length: size)) { sent in
             progress(.uploading, size > 0 ? Double(sent) / Double(size) : 1)
         }
-        guard (200..<300).contains(r.status) else { throw Self.statusError(r.status, action: "上传") }
+        guard (200..<300).contains(r.status) else { throw Self.statusError(r.status, action: "Upload") }
         progress(.finishing, 1)
     }
 }
 
-// MARK: - PROPFIND 响应解析
+// MARK: - PROPFIND response parsing
 
-/// multistatus 里的一条 response（只取 200 的 propstat）
+/// One response in a multistatus (only 200 propstats are taken)
 struct WebDAVEntry: Equatable, Sendable {
     var href = ""
     var displayName = ""
@@ -400,7 +400,7 @@ struct WebDAVEntry: Equatable, Sendable {
     var quotaAvailable: Int64?
 }
 
-/// 最小的 multistatus 解析器（XMLParser）：忽略命名空间前缀（D: / d: / lp1: 等）
+/// Minimal multistatus parser (XMLParser): ignores namespace prefixes (D: / d: / lp1: etc.)
 final class WebDAVMultistatus: NSObject, XMLParserDelegate {
     private var entries: [WebDAVEntry] = []
     private var current: WebDAVEntry?
@@ -411,7 +411,7 @@ final class WebDAVMultistatus: NSObject, XMLParserDelegate {
     private var text = ""
     private var sawMultistatus = false
 
-    /// 不是合法的 multistatus 返回 nil
+    /// nil if not a valid multistatus
     static func parse(_ data: Data) -> [WebDAVEntry]? {
         let delegate = WebDAVMultistatus()
         let parser = XMLParser(data: data)
@@ -461,7 +461,7 @@ final class WebDAVMultistatus: NSObject, XMLParserDelegate {
         case "quota-available-bytes": pending.quotaAvailable = Int64(value)
         case "propstat":
             inPropstat = false
-            // 没写状态或 2xx 的才算数（不支持的属性会放在 404 的 propstat 里）
+            // Only propstats without a status or with 2xx count (unsupported properties go in the 404 propstat)
             let ok = propstatStatus.isEmpty || propstatStatus.range(of: #"\s2\d\d(\s|$)"#, options: .regularExpression) != nil
             if ok, var c = current {
                 if !pending.displayName.isEmpty { c.displayName = pending.displayName }

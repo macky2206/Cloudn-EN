@@ -3,9 +3,9 @@ import CloudnKit
 import SwiftUI
 import UIKit
 
-// MARK: - 色彩：纸与陶土
+// MARK: - Colors: paper and clay
 
-/// 浅色 / 深色两套取值的动态颜色
+/// Dynamic color with light / dark values
 private func dynamic(_ light: UInt32, _ dark: UInt32) -> Color {
     Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
 }
@@ -16,51 +16,51 @@ extension UIColor {
                   blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
     }
 
-    /// 正文墨色（给 UIKit 视图用，取值与 Color.ink 一致）
+    /// Body ink color (for UIKit views, same value as Color.ink)
     static let cloudnInk = UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0xEDEAE3) : UIColor(hex: 0x1F1E1B) }
 }
 
 extension Color {
-    /// 页面底色
+    /// Page background
     static let paper = dynamic(0xF7F5EF, 0x161513)
-    /// 卡片
+    /// Card
     static let surface = dynamic(0xFFFEFB, 0x23221F)
-    /// 图标底、输入框底等弱填充
+    /// Weak fill for icon backgrounds, input fields, etc.
     static let fillMuted = dynamic(0xEFEBE2, 0x2E2C28)
-    /// 1pt 细线
+    /// 1pt hairline
     static let hairline = dynamic(0xE3DED3, 0x3A3833)
-    /// 卡片内分隔线（比外框更淡）
+    /// Divider inside cards (lighter than the outer border)
     static let divider = dynamic(0xECE8DE, 0x302E2A)
-    /// 进度条 / 进度环的底轨：比细线深一级，在卡片上看得出来；强调色进度对它仍有 3:1 以上
+    /// Base track of progress bars / rings: one step darker than the hairline, visible on cards; accent progress still has 3:1+ against it
     static let track = dynamic(0xD6CFC2, 0x4A4740)
     static let ink = dynamic(0x1F1E1B, 0xEDEAE3)
     static let ink2 = dynamic(0x66625A, 0xA8A397)
-    /// 三级文字：对纸色、卡片底的对比度在两种外观下都不低于 4.5:1
+    /// Tertiary text: contrast against paper and card backgrounds is at least 4.5:1 in both appearances
     static let ink3 = dynamic(0x736E66, 0x8F8A80)
-    /// 视频平台图标底（陶土浅）
+    /// Video platform icon background (light clay)
     static let claySoft = dynamic(0xF2E2D7, 0x3A2A22)
     static let clayInk = dynamic(0x8E3F22, 0xF0A383)
-    /// 滑动操作按钮的底色：系统在上面画白字，深浅色下都要够深（clayInk / ink2 在深色下偏浅，白字看不清）
+    /// Background of swipe action buttons: the system draws white text on it, so it must be dark enough in both modes (clayInk / ink2 are too light in dark mode for white text)
     static let swipeDestructive = dynamic(0x8E3F22, 0x9A4A2A)
     static let swipeNeutral = dynamic(0x66625A, 0x5A554C)
     static let swipePositive = dynamic(0x3F7D52, 0x3E7350)
     static let success = dynamic(0x3F7D52, 0x7FB38E)
 }
 
-// MARK: - 字体
+// MARK: - Fonts
 
 extension Font {
-    /// 衬线标题（内置思源宋体子集，跟随动态字号）
+    /// Serif titles (bundled Source Han Serif subset, follows Dynamic Type)
     static func serif(_ size: CGFloat, relativeTo style: Font.TextStyle = .title2) -> Font {
         .custom(Typeface.serifName, size: size, relativeTo: style)
     }
 
     static let pageTitle = Font.serif(30, relativeTo: .largeTitle)
     static let cardTitle = Font.serif(19, relativeTo: .title3)
-    /// 链接、提取码、直链、哈希、分支名这类「原样照抄」的字符串。数字不用它：等宽字体排中文字距很松
+    /// Strings copied "verbatim" like links, access codes, direct links, hashes and branch names. Not for numbers: monospaced fonts space Chinese very loosely
     static let mono = Font.system(.footnote, design: .monospaced)
     static let monoSmall = Font.system(.caption, design: .monospaced)
-    /// 大小、速度、时长、计数：系统字体 + 等宽数字（变化时不跳动），和中文排在一起字距正常
+    /// Sizes, speeds, durations, counts: system font + monospaced digits (no jumping when they change), with normal spacing next to Chinese
     static let figures = Font.footnote.monospacedDigit()
     static let figuresSmall = Font.caption.monospacedDigit()
 }
@@ -68,7 +68,7 @@ extension Font {
 enum Typeface {
     static let serifName = "NotoSerifSC-SemiBold"
 
-    /// 导航栏标题也用衬线
+    /// Navigation bar titles also use the serif
     static func applyNavigationBarFonts() {
         guard let large = UIFont(name: serifName, size: 30), let inline = UIFont(name: serifName, size: 17) else { return }
         let metrics = UIFontMetrics(forTextStyle: .largeTitle)
@@ -78,7 +78,7 @@ enum Typeface {
     }
 }
 
-// MARK: - 图标
+// MARK: - Icons
 
 enum Icon: String {
     case link, arrowUp = "arrow-up", plus, paste, download, folder, file, video, image, music, archive, doc, text, cloud, star
@@ -87,11 +87,11 @@ enum Icon: String {
 }
 
 extension Image {
-    /// 应用内线性图标（模板渲染，跟随前景色）
+    /// In-app line icons (template rendering, follows the foreground color)
     init(icon: Icon) { self.init("i.\(icon.rawValue)") }
 }
 
-/// 统一尺寸的线性图标
+/// Line icon with a uniform size
 struct IconView: View {
     let icon: Icon
     var size: CGFloat = 20
@@ -106,9 +106,9 @@ struct IconView: View {
     }
 }
 
-// MARK: - 平台标识
+// MARK: - Platform marks
 
-/// 平台图标资源名与类别（网盘暖灰底 / 视频平台陶土浅底）
+/// Platform icon asset names and categories (drives on warm gray, video platforms on light clay)
 struct PlatformMark: Equatable {
     let name: String
     let isVideo: Bool
@@ -122,11 +122,11 @@ struct PlatformMark: Equatable {
         PlatformMark(name: kind.rawValue, isVideo: !kind.isDrive)
     }
 
-    /// 线性在 Platforms/p.*，实心在 PlatformsSolid/ps.*
+    /// Line icons in Platforms/p.*, solid in PlatformsSolid/ps.*
     func asset(_ style: PlatformIconStyle) -> String { (style == .solid ? "ps." : "p.") + name }
 }
 
-/// 平台图标方块
+/// Platform icon tile
 struct PlatformTile: View {
     let mark: PlatformMark
     var size: CGFloat = 36
@@ -139,7 +139,7 @@ struct PlatformTile: View {
             .fill(mark.isVideo ? Color.claySoft : Color.fillMuted)
             .frame(width: size, height: size)
             .overlay {
-                // 实心图形视觉上更重，略缩一点与线性对齐
+                // Solid shapes look heavier, so shrink a bit to align with line icons
                 Image(mark.asset(style))
                     .resizable()
                     .scaledToFit()
@@ -160,7 +160,7 @@ struct PlatformTile: View {
     }
 }
 
-/// 行内小图标（标签、说明文字里）
+/// Small inline icon (in tags and captions)
 struct PlatformGlyph: View {
     let mark: PlatformMark
     var size: CGFloat = 14
@@ -174,16 +174,16 @@ struct PlatformGlyph: View {
 typealias Glyph = Icon
 
 extension Label where Title == Text, Icon == Image {
-    /// 用线性图标集的 Label（菜单、按钮）
+    /// Label using the line icon set (menus, buttons)
     init(_ title: String, glyph: Glyph) {
         self.init { Text(title) } icon: { Image(icon: glyph) }
     }
 }
 
-// MARK: - 卡片与列表
+// MARK: - Cards and lists
 
 extension View {
-    /// 卡片：暖白底 + 1pt 细线
+    /// Card: warm white background + 1pt hairline
     func card(radius: CGFloat = 16, padding: CGFloat? = nil) -> some View {
         self
             .padding(padding ?? 0)
@@ -191,22 +191,22 @@ extension View {
             .overlay { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1) }
     }
 
-    /// List / Form 放到纸色底上
+    /// Put a List / Form on the paper background
     func paperList() -> some View {
         self.scrollContentBackground(.hidden).background(Color.paper)
     }
 
-    /// 列表分组行：卡片底色 + 淡分隔线
+    /// Grouped list row: card background + light divider
     func paperRow() -> some View {
         self.listRowBackground(Color.surface).listRowSeparatorTint(Color.divider)
     }
 
-    /// iPad 等宽屏上把主内容收窄并居中，避免一行拉得过长；iPhone 宽度不到上限，不受影响
+    /// On wide screens like iPad, narrow and center the main content so lines don't get too long; iPhone widths are under the limit and unaffected
     func readableWidth(_ maxWidth: CGFloat = 700) -> some View {
         self.frame(maxWidth: maxWidth).frame(maxWidth: .infinity)
     }
 
-    /// 点按区域上下（左右）各扩出一截、外观与布局不变：小胶囊、文字按钮也有 44pt 高的点按区域
+    /// Extend the tap area vertically (horizontally) without changing appearance or layout: small capsules and text buttons get a 44pt-tall tap area too
     func expandedHitArea(_ vertical: CGFloat, horizontal: CGFloat = 0) -> some View {
         self
             .padding(.vertical, vertical)
@@ -216,12 +216,12 @@ extension View {
             .padding(.horizontal, -horizontal)
     }
 
-    /// 浮层阴影（菜单、操作栏、Toast）：浅色是淡淡的暖棕，深色底上暖棕看不出来，改用更深的黑影把浮层托起来
+    /// Floating shadow (menus, action bars, toasts): a faint warm brown in light mode; warm brown is invisible on dark backgrounds, so use a deeper black shadow to lift the layer
     func floatingShadow() -> some View {
         self.shadow(color: Color.floatingShadow, radius: 12, y: 6)
     }
 
-    /// 底部悬浮栏纸色衬底：向上柔化过渡、向下铺满底部安全区，避免滚动列表与平台图标穿透到悬浮标签栏后面
+    /// Paper backing behind the bottom floating bar: softly fades upward and fills the bottom safe area downward, so scrolling lists and platform icons don't show through behind the floating tab bar
     func bottomBarBackdrop() -> some View {
         self.background(alignment: .top) {
             VStack(spacing: 0) {
@@ -245,7 +245,7 @@ private extension Color {
 }
 
 extension View {
-    /// 确认框挂在触发它的那一行 / 那张卡片上：iOS 26 起确认框是指向来源视图的气泡，挂在整页上会跑到屏幕顶部
+    /// Attach the confirmation dialog to the row / card that triggers it: since iOS 26 confirmation dialogs are popovers pointing at the source view, and attaching to the whole page sends them to the top of the screen
     func rowDialog<A: View>(_ title: String, isPresented: Binding<Bool>, message: String? = nil,
                             @ViewBuilder actions: () -> A) -> some View {
         let content = actions()
@@ -257,12 +257,12 @@ extension View {
     }
 }
 
-/// 可选状态「正好是这一项」时为 true；关闭时清空
+/// true when the optional state is "exactly this item"; clears it when closing
 func presenting<T>(_ value: Binding<T?>, _ matches: @escaping (T) -> Bool) -> Binding<Bool> {
     Binding(get: { value.wrappedValue.map(matches) ?? false }, set: { if !$0 { value.wrappedValue = nil } })
 }
 
-/// 平时横排、辅助字号（AX1 以上）下改为竖排：免得按钮和文字被挤成一字一行
+/// Horizontal normally, vertical at accessibility sizes (AX1 and up): so buttons and text don't get squeezed into one character per line
 struct AdaptiveStack<Content: View>: View {
     var spacing: CGFloat?
     var rowAlignment: VerticalAlignment
@@ -286,7 +286,7 @@ struct AdaptiveStack<Content: View>: View {
     }
 }
 
-/// 卡片内行与行之间的分隔线（从图标右侧开始）
+/// Divider between rows inside a card (starting right of the icon)
 struct RowDivider: View {
     var leading: CGFloat = 62
 
@@ -295,7 +295,7 @@ struct RowDivider: View {
     }
 }
 
-/// 分组标题（小号次要色）
+/// Section heading (small secondary color)
 struct SectionLabel: View {
     let title: String
     var trailing: String?
@@ -310,9 +310,9 @@ struct SectionLabel: View {
     }
 }
 
-// MARK: - 按钮
+// MARK: - Buttons
 
-/// 主按钮（实心胶囊）/ 次按钮（细线胶囊）
+/// Primary button (solid capsule) / secondary button (hairline capsule)
 struct PillButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, dark }
     var kind: Kind = .primary
@@ -326,7 +326,7 @@ struct PillButtonStyle: ButtonStyle {
             .modifier(OnAccentForeground(fallback: kind == .secondary ? Color.ink : (kind == .dark ? Color.paper : nil)))
             .background(background, in: Capsule())
             .overlay { if kind == .secondary { Capsule().strokeBorder(Color.hairline, lineWidth: 1) } }
-            // 矮胶囊（30pt 的「登录」等）点按区域补到 44pt
+            // Short capsules (30pt ones like "Sign In") get their tap area padded to 44pt
             .expandedHitArea(max(0, (44 - height) / 2))
             .modifier(PressScale(pressed: configuration.isPressed, scale: 0.96))
             .opacity(configuration.isPressed ? 0.9 : 1)
@@ -343,7 +343,7 @@ struct PillButtonStyle: ButtonStyle {
     }
 }
 
-/// 当前强调色（浅色 / 深色各一份的动态 UIColor，由根视图注入）
+/// Current accent color (dynamic UIColor with light / dark versions, injected by the root view)
 private struct AccentTintKey: EnvironmentKey {
     static let defaultValue = UIColor(named: "AccentColor") ?? .systemOrange
 }
@@ -355,7 +355,7 @@ extension EnvironmentValues {
     }
 }
 
-/// fallback 为 nil 时用强调色底上的前景色（按对比度选白色或深墨色），否则用 fallback
+/// When fallback is nil, use the foreground color on the accent background (white or dark ink by contrast); otherwise use fallback
 struct OnAccentForeground: ViewModifier {
     let fallback: Color?
     @Environment(\.accentTint) private var accentTint
@@ -365,9 +365,9 @@ struct OnAccentForeground: ViewModifier {
         content.foregroundStyle(fallback ?? Self.readable(on: accentTint, dark: colorScheme == .dark))
     }
 
-    /// 按当前浅色 / 深色显式取出强调色再按对比度选字色。
-    /// 不能交给动态颜色自己解析：Color(uiColor:) 的动态回调拿到的常是浅色特征，
-    /// 深色模式提亮的陶土色上就成了看不清的白字
+    /// Explicitly take the accent for the current light / dark mode, then choose the text color by contrast.
+    /// It can't be left to the dynamic color to resolve: Color(uiColor:)'s dynamic callback often gets light traits,
+    /// which would produce unreadable white text on the brightened clay of dark mode
     static func readable(on accent: UIColor, dark: Bool) -> Color {
         let resolved = accent.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -379,8 +379,8 @@ struct OnAccentForeground: ViewModifier {
     }
 }
 
-/// 文字按钮（分组标题旁的「全部」「清空」「多选」等）：强调色文字。
-/// 强调色和正文墨色几乎一样时（墨黑主题）加粗，免得和普通文字分不开
+/// Text button ("All", "Clear", "Select" next to section headings, etc.): accent-colored text.
+/// When the accent is almost the same as the body ink (Ink Black theme), make it bold so it doesn't blend with regular text
 struct TextLinkButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         TextLinkLabel(configuration: configuration)
@@ -401,7 +401,7 @@ private struct TextLinkLabel: View {
             .opacity(configuration.isPressed ? 0.5 : (isEnabled ? 1 : 0.45))
     }
 
-    /// 强调色与正文墨色对比不到 1.6:1
+    /// Contrast between the accent and the body ink is under 1.6:1
     static func looksLikeInk(_ accent: UIColor, dark: Bool) -> Bool {
         let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
         func luminance(_ color: UIColor) -> CGFloat {
@@ -415,11 +415,11 @@ private struct TextLinkLabel: View {
     }
 }
 
-/// 圆形图标按钮（细线）
+/// Circular icon button (hairline)
 struct CircleIconButtonStyle: ButtonStyle {
     var size: CGFloat = 36
     var filled = false
-    /// 细线样式的图标颜色（默认墨色）
+    /// Icon color for the hairline style (ink by default)
     var foreground: Color?
 
     func makeBody(configuration: Configuration) -> some View {
@@ -428,7 +428,7 @@ struct CircleIconButtonStyle: ButtonStyle {
             .modifier(OnAccentForeground(fallback: filled ? nil : (foreground ?? Color.ink)))
             .background(filled ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.clear), in: Circle())
             .overlay { if !filled { Circle().strokeBorder(Color.hairline, lineWidth: 1) } }
-            // 视觉上小一些，点按区域不小于 44pt
+            // Visually smaller, with a tap area of at least 44pt
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
             .modifier(PressScale(pressed: configuration.isPressed, scale: 0.92))
@@ -437,7 +437,7 @@ struct CircleIconButtonStyle: ButtonStyle {
     }
 }
 
-/// 按下时略微缩小；打开了「减弱动态效果」就不缩放（按下变淡的反馈仍在）
+/// Shrink slightly when pressed; no scaling with "Reduce Motion" on (the fade-on-press feedback remains)
 private struct PressScale: ViewModifier {
     let pressed: Bool
     let scale: CGFloat
@@ -448,7 +448,7 @@ private struct PressScale: ViewModifier {
     }
 }
 
-/// 按钮不可用时统一变淡（各按钮样式共用，调用处不用再各自写透明度）
+/// Uniform fade when a button is disabled (shared by all button styles, so call sites don't each set opacity)
 private struct DimWhenDisabled: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
 
@@ -457,7 +457,7 @@ private struct DimWhenDisabled: ViewModifier {
     }
 }
 
-/// 筛选胶囊
+/// Filter capsule
 struct FilterChip: View {
     let title: String
     let selected: Bool
@@ -483,9 +483,9 @@ struct FilterChip: View {
     }
 }
 
-// MARK: - 进度
+// MARK: - Progress
 
-/// 3pt 进度细线
+/// 3pt progress line
 struct ProgressLine: View {
     let value: Double?
     var tint: Color?
@@ -506,7 +506,7 @@ struct ProgressLine: View {
         }
         .frame(height: 3)
         .accessibilityElement()
-        .accessibilityValue(value.map { "\(Int($0 * 100))%" } ?? "进行中")
+        .accessibilityValue(value.map { "\(Int($0 * 100))%" } ?? "In progress")
     }
 }
 
@@ -516,7 +516,7 @@ private struct IndeterminateBar: View {
     var body: some View {
         GeometryReader { geo in
             TimelineView(.animation) { context in
-                // 1.1 秒从左滑到右，用缓动曲线算位置
+                // Slides left to right in 1.1 seconds, position computed with an easing curve
                 let p = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.1) / 1.1
                 let eased = p < 0.5 ? 2 * p * p : 1 - pow(-2 * p + 2, 2) / 2
                 Capsule()
@@ -529,13 +529,13 @@ private struct IndeterminateBar: View {
     }
 }
 
-/// 圆环进度（下载按钮原地变成它）
+/// Progress ring (the download button turns into it in place)
 struct ProgressRing: View {
     let value: Double?
     var size: CGFloat = 26
     var lineWidth: CGFloat = 2.4
     var paused = false
-    /// 中间是否画暂停 / 继续符号（只表示「正在处理」时关掉）
+    /// Whether to draw the pause / resume symbol in the middle (off when it only means "processing")
     var glyph = true
 
     var body: some View {
@@ -548,7 +548,7 @@ struct ProgressRing: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut(duration: 0.4), value: value)
             } else {
-                // 进度未知：按时间转，不用 repeatForever（放在列表里会带着整行漂移）
+                // Unknown progress: rotate over time, without repeatForever (in a list it would drag the whole row along)
                 TimelineView(.animation) { context in
                     let t = context.date.timeIntervalSinceReferenceDate
                     Circle()

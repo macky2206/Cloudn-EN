@@ -4,8 +4,8 @@ import CryptoKit
 import SwiftUI
 import UIKit
 
-/// 下载页长按 →「调试信息」：单个任务的地址、请求头、分片、错误与相关日志，可整份复制给开发者。
-/// Cookie / 令牌类请求头只显示开头几位，直链查询串照原样保留（复制前会去掉）
+/// Downloads page long press → "Debug Info": a single task's URL, request headers, segments, errors and related logs, copyable in full for the developer.
+/// Cookie / token request headers only show the first few characters; direct link query strings are kept as-is (stripped before copying)
 struct DownloadDebugView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -13,7 +13,7 @@ struct DownloadDebugView: View {
     @State private var sha256: String?
     @State private var hashing = false
     @State private var logLines: [String] = []
-    /// 可计算校验值的文件（已完成且不是目录）；任务完成时查一次，不在界面刷新时查磁盘
+    /// File whose checksum can be computed (completed and not a folder); checked once when the task completes, not on every UI refresh
     @State private var hashTarget: URL?
 
     private var item: DownloadItem? { app.downloads.items.first { $0.id == itemId } }
@@ -24,24 +24,24 @@ struct DownloadDebugView: View {
                 if let item {
                     content(item)
                 } else {
-                    EmptyStateCard(icon: .warning, title: "任务已删除")
+                    EmptyStateCard(icon: .warning, title: "Task Deleted")
                         .padding(16)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(Color.paper)
                 }
             }
-            .navigationTitle("调试信息")
+            .navigationTitle("Debug Info")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("关闭") { dismiss() }
+                    Button("Close") { dismiss() }
                 }
                 if let item {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("复制") {
-                            // 走 Clipboard：解析页不会把复制出去的地址当成新链接再提示
+                        Button("Copy") {
+                            // Goes through Clipboard: so the Resolve page won't treat the copied URL as a new link and prompt
                             Clipboard.copy(Self.snapshot(item, sha256: sha256, log: logLines))
-                            app.show("已复制调试信息")
+                            app.show("Debug info copied")
                         }
                     }
                 }
@@ -72,10 +72,10 @@ struct DownloadDebugView: View {
                                 .foregroundStyle(chunk.isDone ? Color.ink3 : Color.ink)
                         }
                         if item.chunks.count > 64 {
-                            Text("…另有 \(item.chunks.count - 64) 个分片，复制后可看到全部").font(.footnote).foregroundStyle(Color.ink3)
+                            Text("…\(item.chunks.count - 64) more segments; copy to see them all").font(.footnote).foregroundStyle(Color.ink3)
                         }
                     } header: {
-                        Text("分片（\(item.chunks.filter(\.isDone).count)/\(item.chunks.count) 完成）")
+                        Text("Segments (\(item.chunks.filter(\.isDone).count)/\(item.chunks.count) done)")
                     }
                 }
                 if item.status == .completed, let url = hashTarget {
@@ -87,7 +87,7 @@ struct DownloadDebugView: View {
                                 Task { await computeHash(url) }
                             } label: {
                                 HStack {
-                                    Text(hashing ? "正在计算…" : "计算 SHA-256")
+                                    Text(hashing ? "Computing…" : "Compute SHA-256")
                                     Spacer()
                                     if hashing { Spinner(size: 18) }
                                 }
@@ -95,21 +95,21 @@ struct DownloadDebugView: View {
                             .disabled(hashing)
                         }
                     } header: {
-                        Text("文件校验")
+                        Text("File Checksum")
                     } footer: {
-                        Text("与发布方给出的校验值比对，确认文件完整、未被篡改。")
+                        Text("Compare with the checksum the publisher provides to confirm the file is complete and untampered.")
                     }
                 }
                 Section {
                     if logLines.isEmpty {
-                        Text("诊断日志里没有这个任务的记录").font(.footnote).foregroundStyle(Color.ink3)
+                        Text("No records of this task in the diagnostic log").font(.footnote).foregroundStyle(Color.ink3)
                     } else {
                         Text(logLines.joined(separator: "\n"))
                             .font(.monoSmall)
                             .textSelection(.enabled)
                     }
                 } header: {
-                    Text("相关日志")
+                    Text("Related Logs")
                 }
             }
             .listRowBackground(Color.surface)
@@ -136,10 +136,10 @@ struct DownloadDebugView: View {
                 hasher.update(data: data)
             }
             return hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        }.value ?? "读取文件失败"
+        }.value ?? "Failed to read the file"
     }
 
-    // MARK: - 内容
+    // MARK: - Content
 
     struct InfoSection {
         let title: String
@@ -150,47 +150,47 @@ struct DownloadDebugView: View {
         let r = item.request
         let date = Date.FormatStyle(date: .numeric, time: .standard)
         var basic: [(String, String)] = [
-            ("文件名", r.fileName),
-            ("任务 ID", item.id.uuidString),
-            ("状态", statusText(item)),
-            ("来源 / 类型", "\(r.source) · \(kindText(r.kind))"),
-            ("创建时间", item.createdAt.formatted(date))
+            ("File name", r.fileName),
+            ("Task ID", item.id.uuidString),
+            ("Status", statusText(item)),
+            ("Source / type", "\(r.source) · \(kindText(r.kind))"),
+            ("Created", item.createdAt.formatted(date))
         ]
-        if !r.folder.isEmpty { basic.append(("子目录", r.folder)) }
-        if let group = r.group { basic.append(("分组", group.title)) }
+        if !r.folder.isEmpty { basic.append(("Subfolder", r.folder)) }
+        if let group = r.group { basic.append(("Group", group.title)) }
         if let finished = item.finishedAt {
             let seconds = max(1, finished.timeIntervalSince(item.createdAt))
-            basic.append(("完成时间", finished.formatted(date)))
-            basic.append(("用时 / 平均速度", "\(Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))) · \(ByteFormat.speed(Double(item.receivedBytes) / seconds))"))
+            basic.append(("Finished", finished.formatted(date)))
+            basic.append(("Time / average speed", "\(Duration.seconds(seconds).formatted(.time(pattern: .hourMinuteSecond))) · \(ByteFormat.speed(Double(item.receivedBytes) / seconds))"))
         }
 
         var progress: [(String, String)] = [
-            ("大小", item.totalBytes > 0 ? "\(ByteFormat.string(item.totalBytes))（\(item.totalBytes) 字节）" : "未知"),
-            ("已下载", "\(ByteFormat.string(item.receivedBytes))（\(item.receivedBytes) 字节）")
+            ("Size", item.totalBytes > 0 ? "\(ByteFormat.string(item.totalBytes)) (\(item.totalBytes) bytes)" : "Unknown"),
+            ("Downloaded", "\(ByteFormat.string(item.receivedBytes)) (\(item.receivedBytes) bytes)")
         ]
-        if item.status == .running { progress.append(("当前速度", ByteFormat.speed(item.speed))) }
-        if item.segmentsTotal > 0 { progress.append(("分段", "\(item.segmentsDone)/\(item.segmentsTotal)（阶段 \(item.phase)）")) }
-        if item.backgrounded { progress.append(("后台", "已交给系统后台下载")) }
-        if case .torrent = r.kind { progress.append(("节点", "已连接 \(item.peers) · 已知 \(item.knownPeers)")) }
-        if let note = item.note, !note.isEmpty { progress.append(("说明", note)) }
-        if let error = item.errorMessage, !error.isEmpty { progress.append(("失败原因", error)) }
+        if item.status == .running { progress.append(("Current speed", ByteFormat.speed(item.speed))) }
+        if item.segmentsTotal > 0 { progress.append(("Segments", "\(item.segmentsDone)/\(item.segmentsTotal) (stage \(item.phase))")) }
+        if item.backgrounded { progress.append(("Background", "Handed to system background download")) }
+        if case .torrent = r.kind { progress.append(("Peers", "\(item.peers) connected · \(item.knownPeers) known")) }
+        if let note = item.note, !note.isEmpty { progress.append(("Note", note)) }
+        if let error = item.errorMessage, !error.isEmpty { progress.append(("Failure reason", error)) }
 
-        var request: [(String, String)] = [("下载地址", r.url)]
-        if case .dash(let audio) = r.kind { request.append(("音轨地址", audio)) }
-        for (i, m) in (r.mirrors ?? []).enumerated() { request.append(("备用源 \(i + 1)", m.url)) }
+        var request: [(String, String)] = [("Download URL", r.url)]
+        if case .dash(let audio) = r.kind { request.append(("Audio URL", audio)) }
+        for (i, m) in (r.mirrors ?? []).enumerated() { request.append(("Mirror \(i + 1)", m.url)) }
         if !r.headers.isEmpty {
             let lines = r.headers.sorted { $0.key.lowercased() < $1.key.lowercased() }.map { "\($0.key): \(maskHeader($0.key, $0.value))" }
-            request.append(("请求头", lines.joined(separator: "\n")))
+            request.append(("Request headers", lines.joined(separator: "\n")))
         }
-        request.append(("直链过期时", r.canRefresh ? "可重新取链" : "不能重新取链（需重新解析）"))
-        if let cleanup = r.cleanup { request.append(("下载后清理", "\(cleanup.platform) 临时转存文件")) }
+        request.append(("When the direct link expires", r.canRefresh ? "Link can be re-fetched" : "Link can't be re-fetched (resolve again)"))
+        if let cleanup = r.cleanup { request.append(("Cleanup after download", "\(cleanup.platform) temporary save")) }
 
         var output: [(String, String)] = []
-        if let path = item.outputPath { output.append(("保存位置", path)) }
-        if let exported = item.exportedTo { output.append(("已移到", exported)) }
+        if let path = item.outputPath { output.append(("Saved to", path)) }
+        if let exported = item.exportedTo { output.append(("Moved to", exported)) }
 
-        return [InfoSection(title: "任务", rows: basic), InfoSection(title: "进度", rows: progress),
-                InfoSection(title: "请求", rows: request), InfoSection(title: "文件", rows: output)].filter { !$0.rows.isEmpty }
+        return [InfoSection(title: "Task", rows: basic), InfoSection(title: "Progress", rows: progress),
+                InfoSection(title: "Request", rows: request), InfoSection(title: "File", rows: output)].filter { !$0.rows.isEmpty }
     }
 
     static func chunkLine(_ i: Int, _ c: DownloadChunk) -> String {
@@ -200,35 +200,35 @@ struct DownloadDebugView: View {
         return "#\(i) \(c.start)-\(end)  \(ByteFormat.string(c.received))\(length > 0 ? "/" + ByteFormat.string(length) : "")  \(mark)"
     }
 
-    /// 凭据类请求头只露开头几位与长度，复制给别人也不会把登录态交出去
+    /// Credential request headers only show the first few characters and the length, so copying to others doesn't hand over the login state
     static func maskHeader(_ key: String, _ value: String) -> String {
         let k = key.lowercased()
         let sensitive = ["cookie", "authorization", "token", "x-csrf", "sign"].contains { k.contains($0) }
         guard sensitive, value.count > 8 else { return value }
-        return "\(value.prefix(6))…（共 \(value.count) 字符）"
+        return "\(value.prefix(6))… (\(value.count) characters)"
     }
 
     static func statusText(_ item: DownloadItem) -> String {
         switch item.status {
-        case .queued: return "排队中"
-        case .running: return "下载中"
-        case .paused: return "已暂停"
-        case .merging: return "合并中"
-        case .completed: return "已完成"
-        case .failed: return "失败"
+        case .queued: return "Queued"
+        case .running: return "Downloading"
+        case .paused: return "Paused"
+        case .merging: return "Merging"
+        case .completed: return "Completed"
+        case .failed: return "Failed"
         }
     }
 
     static func kindText(_ kind: DownloadKind) -> String {
         switch kind {
-        case .file: return "普通文件"
-        case .hls: return "m3u8（HLS）"
-        case .dash: return "音视频分轨（DASH）"
-        case .torrent(let files): return files.map { "BT（选了 \($0.count) 个文件）" } ?? "BT（全部文件）"
+        case .file: return "Regular file"
+        case .hls: return "m3u8 (HLS)"
+        case .dash: return "Separate audio/video (DASH)"
+        case .torrent(let files): return files.map { "BT (\($0.count) files selected)" } ?? "BT (all files)"
         }
     }
 
-    /// 诊断日志里提到这个文件名的最近几十行
+    /// The last few dozen lines of the diagnostic log mentioning this file name
     static func relatedLog(_ fileName: String) async -> [String] {
         guard !fileName.isEmpty, let url = Log.fileURL else { return [] }
         return await Task.detached(priority: .utility) {
@@ -238,20 +238,20 @@ struct DownloadDebugView: View {
         }.value
     }
 
-    /// 整份文本（复制用）：直链查询串里的签名去掉，免得贴出去就能被人直接下载
+    /// Full text (for copying): signatures in direct link query strings are removed, so pasting it doesn't let others download directly
     static func snapshot(_ item: DownloadItem, sha256: String?, log: [String]) -> String {
-        var out = ["Cloudn \(AppModel.currentVersion) 下载调试信息"]
+        var out = ["Cloudn \(AppModel.currentVersion) download debug info"]
         for section in sections(item) {
             out.append("\n[\(section.title)]")
-            for (k, v) in section.rows { out.append("\(k)：\(stripQuery(v))") }
+            for (k, v) in section.rows { out.append("\(k): \(stripQuery(v))") }
         }
         if !item.chunks.isEmpty {
-            out.append("\n[分片]")
+            out.append("\n[Segments]")
             out += item.chunks.enumerated().map { chunkLine($0.offset, $0.element) }
         }
-        if let sha256 { out.append("\nSHA-256：\(sha256)") }
+        if let sha256 { out.append("\nSHA-256: \(sha256)") }
         if !log.isEmpty {
-            out.append("\n[相关日志]")
+            out.append("\n[Related logs]")
             out += log
         }
         return out.joined(separator: "\n")

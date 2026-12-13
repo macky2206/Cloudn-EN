@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 pinterest 解析。
+// Based on yt-dlp's (Unlicense) pinterest parser.
 import Foundation
 
-/// Pinterest：PinResource 接口（field_set_key=unauth_react_main_pin，匿名可用）。
-/// 视频取带音轨的 mp4（没有才用 HLS）；图片取 orig 原图；故事 Pin（多页）/ 轮播逐页取。
-/// 接口失败时退回 Pin 页面内嵌的 __PWS_DATA__，再不行取 og:image 并换成 originals 原图。
-/// pin.it 短链要经过 api.pinterest.com 跳板，在解析器里逐跳展开。
+/// Pinterest: the PinResource API (field_set_key=unauth_react_main_pin, usable anonymously).
+/// Videos take the mp4 with an audio track (HLS only if none); images take the orig original; story Pins (multi-page) / carousels page by page.
+/// If the API fails, fall back to __PWS_DATA__ embedded in the Pin page, and failing that og:image switched to the originals size.
+/// pin.it short links go through an api.pinterest.com hop and are expanded hop by hop in the parser.
 struct PinterestParser: VideoParser {
     let platform = VideoPlatform.pinterest
 
@@ -17,7 +17,7 @@ struct PinterestParser: VideoParser {
         let url: String
         var isHLS = false
         var quality = ""
-        /// 同一视频的其余清晰度（其他 mp4 档，从高到低，不含 url 本身）
+        /// Other qualities of the same video (other mp4 tiers, high to low, excluding url itself)
         var alternatives: [OverseasVariants.Option] = []
     }
 
@@ -27,7 +27,7 @@ struct PinterestParser: VideoParser {
             let target = try await OverseasHTTP.expandShareLink(link.url, until: Self.pinRx, site: "Pinterest")
             id = Self.pinRx.first(in: target) ?? ""
         }
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 Pinterest Pin ID") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a Pinterest Pin ID in the link") }
 
         var pin = try await fetchAPI(id: id)
         var fallbackImages: [String] = []
@@ -38,20 +38,20 @@ struct PinterestParser: VideoParser {
         }
         if let pin {
             if Self.isExternalEmbed(pin) {
-                throw VideoParseError(.unsupported, "该 Pin 的视频来自外部网站（\(pin["domain"].string)），请到原站解析")
+                throw VideoParseError(.unsupported, "This Pin's video comes from an external site (\(pin["domain"].string)); resolve it on the original site")
             }
             let items = Self.items(pin)
             if !items.isEmpty { return build(pin: pin, id: id, items: items) }
         }
         if !fallbackImages.isEmpty {
-            let items = fallbackImages.map { Item(kind: .image, url: Self.originalImage($0), quality: "原图") }
+            let items = fallbackImages.map { Item(kind: .image, url: Self.originalImage($0), quality: "Original") }
             return build(pin: pin ?? JSON(nil), id: id, items: items)
         }
-        if pin == nil { throw VideoParseError(.notFound, "Pin 不存在或不可见") }
-        throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频")
+        if pin == nil { throw VideoParseError(.notFound, "The Pin doesn't exist or isn't visible") }
+        throw VideoParseError(.unsupported, "This content has no downloadable images or videos")
     }
 
-    /// PinResource 接口；拿不到数据返回 nil（交给网页兜底），明确 404 直接报错
+    /// PinResource API; returns nil when there's no data (leaving it to the web fallback), throws directly on an explicit 404
     private func fetchAPI(id: String) async throws -> JSON? {
         let options = #"{"options":{"field_set_key":"unauth_react_main_pin","id":"\#(id)"}}"#
         let url = "https://www.pinterest.com/resource/PinResource/get/?data=" + options.urlQueryEncoded
@@ -61,7 +61,7 @@ struct PinterestParser: VideoParser {
             ("X-Requested-With", "XMLHttpRequest")
         ]
         let r = try await OverseasHTTP.send(.get(url, headers: headers), site: "Pinterest")
-        if r.status == 404 { throw VideoParseError(.notFound, "Pin 不存在或已删除（HTTP 404）") }
+        if r.status == 404 { throw VideoParseError(.notFound, "The Pin doesn't exist or was deleted (HTTP 404)") }
         guard r.isSuccess, let json = r.json else { return nil }
         let data = json["resource_response"]["data"]
         return data.isObject ? data : nil
@@ -71,8 +71,8 @@ struct PinterestParser: VideoParser {
         let url = "https://www.pinterest.com/pin/\(id)/"
         let headers: [(String, String)] = [("Accept-Language", "en-US,en;q=0.9"), ("User-Agent", VideoHTTP.uaChrome)]
         let r = try await OverseasHTTP.send(.get(url, headers: headers), site: "Pinterest")
-        if r.status == 404 { throw VideoParseError(.notFound, "Pin 不存在或已删除（HTTP 404）") }
-        guard r.isSuccess else { throw VideoParseError(.unknown, "Pinterest 页面请求失败（HTTP \(r.status)）") }
+        if r.status == 404 { throw VideoParseError(.notFound, "The Pin doesn't exist or was deleted (HTTP 404)") }
+        guard r.isSuccess else { throw VideoParseError(.unknown, "Pinterest page request failed (HTTP \(r.status))") }
         let html = r.text
         return (Self.pinFromPage(html, id: id), OverseasHTTP.metaContent("og:image", in: html))
     }
@@ -109,15 +109,15 @@ struct PinterestParser: VideoParser {
                                 url: "https://www.pinterest.com/pin/\(id)/", medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 外站嵌入（YouTube / Vimeo 等）：Pinterest 自己没有文件
+    /// External embeds (YouTube / Vimeo, etc.): Pinterest has no file of its own
     static func isExternalEmbed(_ pin: JSON) -> Bool {
         let domain = pin["domain"].string.lowercased()
         return domain != "uploaded by user" && !pin["embed"]["src"].string.isEmpty && pin["videos"]["video_list"].isNull
     }
 
-    /// Pin 数据 → 媒体：视频 → 故事 Pin 各页 → 轮播 → 主图
+    /// Pin data → media: video → story Pin pages → carousel → main image
     static func items(_ pin: JSON) -> [Item] {
         if let video = bestVideo(pin["videos"]["video_list"]) { return [video] }
 
@@ -129,7 +129,7 @@ struct PinterestParser: VideoParser {
                     continue
                 }
                 let image = bestImage(block["image"]["images"])
-                if !image.isEmpty { story.append(Item(kind: .image, url: image, quality: "原图")) }
+                if !image.isEmpty { story.append(Item(kind: .image, url: image, quality: "Original")) }
             }
         }
         if !story.isEmpty { return dedupe(story) }
@@ -137,16 +137,16 @@ struct PinterestParser: VideoParser {
         var carousel: [Item] = []
         for slot in pin["carousel_data"]["carousel_slots"].array {
             let image = bestImage(slot["images"])
-            if !image.isEmpty { carousel.append(Item(kind: .image, url: image, quality: "原图")) }
+            if !image.isEmpty { carousel.append(Item(kind: .image, url: image, quality: "Original")) }
         }
         if !carousel.isEmpty { return dedupe(carousel) }
 
         let image = bestImage(pin["images"])
-        return image.isEmpty ? [] : [Item(kind: .image, url: image, quality: "原图")]
+        return image.isEmpty ? [] : [Item(kind: .image, url: image, quality: "Original")]
     }
 
-    /// video_list：优先面积最大的 mp4（带音轨），其余 mp4 档（V_720P / V_EXP… 等）按面积从大到小作为可选清晰度；
-    /// 没有 mp4 才用 HLS
+    /// video_list: prefer the largest-area mp4 (with audio); other mp4 tiers (V_720P / V_EXP… etc.) by area descending as selectable qualities;
+    /// HLS only when there's no mp4
     static func bestVideo(_ list: JSON) -> Item? {
         guard list.isObject else { return nil }
         var mp4: [(index: Int, area: Int, option: OverseasVariants.Option)] = []
@@ -173,7 +173,7 @@ struct PinterestParser: VideoParser {
         return nil
     }
 
-    /// images 字典：orig / originals 优先，否则取宽度最大的一档
+    /// images dictionary: orig / originals first, otherwise the widest
     static func bestImage(_ images: JSON) -> String {
         guard images.isObject else { return "" }
         for key in ["orig", "originals"] {
@@ -198,7 +198,7 @@ struct PinterestParser: VideoParser {
         Rx(#"(pinimg\.com/)(?:\d+x\d*|\d+x)(?=/)"#).replacing(in: url, with: "$1originals")
     }
 
-    /// Pin 页面内嵌的 __PWS_DATA__ / __PWS_INITIAL_PROPS__ 里的 Pin 数据
+    /// Pin data in __PWS_DATA__ / __PWS_INITIAL_PROPS__ embedded in the Pin page
     static func pinFromPage(_ html: String, id: String) -> JSON? {
         let rx = Rx(#"<script[^>]*\bid="__PWS_(?:DATA|INITIAL_PROPS)__"[^>]*>(.*?)</script>"#, dotAll: true)
         for m in rx.allMatches(in: html) {
@@ -219,7 +219,7 @@ struct PinterestParser: VideoParser {
         return out
     }
 
-    /// `Sat, 13 Jan 2024 05:42:11 +0000` → 秒
+    /// `Sat, 13 Jan 2024 05:42:11 +0000` → seconds
     static func parseTime(_ s: String) -> Int64 {
         guard !s.isEmpty else { return 0 }
         let f = DateFormatter()

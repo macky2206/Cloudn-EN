@@ -4,7 +4,7 @@ import Foundation
 import Observation
 import UIKit
 
-/// 上传队列：一次传一个（各网盘对并发上传都很敏感），离开页面也继续；切到后台借一段执行时间
+/// Upload queue: one at a time (drives are all sensitive to concurrent uploads), continues after leaving the page; borrows some execution time when going to the background
 @MainActor
 @Observable
 final class UploadStore {
@@ -17,9 +17,9 @@ final class UploadStore {
         let size: Int64
         let platform: SharePlatform
         let folderId: String
-        /// 用完删除（相册导出的临时文件）
+        /// Delete when done (temp files exported from Photos)
         let temporary: Bool
-        /// 安全作用域（从「文件」选的）：上传期间保持访问
+        /// Security-scoped (picked from Files): keep access during the upload
         let scoped: Bool
         var status: Status = .waiting
         var phase: UploadPhase = .hashing
@@ -29,7 +29,7 @@ final class UploadStore {
     }
 
     private(set) var items: [Item] = []
-    /// 每完成一个就加一，「我的网盘」页据此刷新
+    /// Incremented as each finishes; the "My Drive" page refreshes based on it
     private(set) var finishedRevision = 0
 
     @ObservationIgnored private let resolvers: ShareResolvers
@@ -37,7 +37,7 @@ final class UploadStore {
     @ObservationIgnored private var current: Task<Void, Error>?
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored var onMessage: ((String, Bool) -> Void)?
-    /// 这一批已传完的文件名：队列全部结束时合并成一条提示，不逐个弹
+    /// File names finished in this batch: merged into one message when the whole queue finishes, instead of one per file
     @ObservationIgnored private var uploadedNames: [String] = []
 
     init(resolvers: ShareResolvers) { self.resolvers = resolvers }
@@ -48,11 +48,11 @@ final class UploadStore {
 
     var activeCount: Int { items.filter(\.isActive).count }
 
-    /// 加入队列；超过平台单文件上限的直接提示
+    /// Add to the queue; files over the platform's per-file limit get a message right away
     func enqueue(_ files: [(url: URL, temporary: Bool, scoped: Bool)], platform: SharePlatform, folderId: String) {
         guard let uploader = resolvers.uploader(for: platform) else {
-            onMessage?("\(platform.displayName)暂不支持上传", true)
-            // 相册导出的临时文件没人再用，删掉
+            onMessage?("\(platform.displayName) doesn't support uploads yet", true)
+            // Nobody will use the temp file exported from Photos, so delete it
             for f in files where f.temporary { try? FileManager.default.removeItem(at: f.url) }
             return
         }
@@ -61,7 +61,7 @@ final class UploadStore {
             if f.scoped { _ = f.url.startAccessingSecurityScopedResource() }
             let size = FileChunks.size(of: f.url)
             if let limit = uploader.uploadSizeLimit, size > limit {
-                onMessage?("「\(f.url.lastPathComponent)」超过单文件 \(ByteFormat.string(limit)) 上限", true)
+                onMessage?("\"\(f.url.lastPathComponent)\" exceeds the \(ByteFormat.string(limit)) per-file limit", true)
                 release(f.url, temporary: f.temporary, scoped: f.scoped)
                 continue
             }
@@ -69,13 +69,13 @@ final class UploadStore {
                               temporary: f.temporary, scoped: f.scoped))
             added += 1
         }
-        if added > 0 { onMessage?(added > 1 ? "已加入上传队列 · \(added) 个" : "已开始上传", false) }
+        if added > 0 { onMessage?(added > 1 ? "Added to upload queue · \(added) files" : "Upload started", false) }
         pump()
     }
 
     func cancel(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-        // 正在传的由 run() 在取消后收尾；排队中的在这里放掉文件
+        // The one uploading is wrapped up by run() after cancellation; queued ones release their files here
         if items[i].status == .running { current?.cancel() } else if items[i].status == .waiting { release(items[i]) }
         items.remove(at: i)
     }
@@ -95,7 +95,7 @@ final class UploadStore {
             return
         }
         let item = items.remove(at: i)
-        // 失败后不再重试：相册导出的临时文件删掉（作用域在失败时已放掉，这里不再重复放）
+        // No retry after failure: delete temp files exported from Photos (scope was already released on failure, so don't release again)
         if case .failed = item.status { release(item.file, temporary: item.temporary, scoped: false) }
     }
 
@@ -113,9 +113,9 @@ final class UploadStore {
 
     private func run(_ id: UUID) async {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-        // 没有上传器也要改掉「等待」状态，否则 pump 会一直取到同一条、原地空转
+        // Even without an uploader, change the "waiting" state, or pump would keep picking the same item and spin in place
         guard let uploader = resolvers.uploader(for: items[i].platform) else {
-            items[i].status = .failed("暂不支持上传")
+            items[i].status = .failed("Uploads not supported yet")
             return
         }
         let item = items[i]
@@ -130,30 +130,30 @@ final class UploadStore {
             try await task.value
             set(id, .done)
             finishedRevision += 1
-            Log.info("上传完成：\(item.name) → \(item.platform.displayName)")
+            Log.info("Upload finished: \(item.name) → \(item.platform.displayName)")
             items.removeAll { $0.id == id }
             release(item)
             uploadedNames.append(item.name)
         } catch _ where !items.contains(where: { $0.id == id }) {
-            // 用户取消（任务已从列表移除）：上传请求被取消时抛的多是 URLError.cancelled 而不是 CancellationError，
-            // 不论抛的是什么都按取消收尾：放掉作用域、删掉临时文件
+            // User cancelled (task already removed from the list): a cancelled upload request mostly throws URLError.cancelled rather than CancellationError,
+            // so whatever is thrown, wrap up as cancelled: release the scope and delete the temp file
             release(item)
         } catch {
-            // 还在列表里却被取消（系统中断）：按失败处理，留着可重试
-            let message = Self.isCancellation(error) ? "上传被中断，请重试"
+            // Still in the list but cancelled (system interruption): treat as failed, kept for retry
+            let message = Self.isCancellation(error) ? "Upload interrupted; please retry"
                 : ((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
-            Log.error("上传失败：\(item.name)：\(message)")
+            Log.error("Upload failed: \(item.name): \(message)")
             set(id, .failed(message))
-            // 失败的留着可重试；作用域先放掉，重试时再申请
+            // Failed ones stay for retry; release the scope first and request it again on retry
             if item.scoped { item.file.stopAccessingSecurityScopedResource() }
         }
         current = nil
     }
 
-    /// 队列跑完：这一批传完的合并成一条提示（失败的在列表里显示，不另弹）
+    /// Queue finished: merge this batch's finished uploads into one message (failures show in the list, no separate popup)
     private func reportUploaded() {
         guard let first = uploadedNames.first else { return }
-        onMessage?(uploadedNames.count > 1 ? "已上传 \(uploadedNames.count) 个文件" : "「\(first)」已上传", false)
+        onMessage?(uploadedNames.count > 1 ? "Uploaded \(uploadedNames.count) files" : "\"\(first)\" uploaded", false)
         uploadedNames = []
     }
 
@@ -166,7 +166,7 @@ final class UploadStore {
 
     private func update(_ id: UUID, phase: UploadPhase, fraction: Double) {
         guard let i = items.firstIndex(where: { $0.id == id }), items[i].status == .running else { return }
-        // 每读一块、每传一片都会回报：变化不到 1% 不改，免得整个列表跟着高频重绘
+        // Reported on every chunk read and every piece sent: don't update for changes under 1%, so the whole list doesn't redraw at high frequency
         guard phase != items[i].phase || (fraction >= 1 && items[i].fraction < 1) || abs(fraction - items[i].fraction) >= 0.01 else { return }
         items[i].phase = phase
         items[i].fraction = fraction
@@ -186,8 +186,8 @@ final class UploadStore {
 
     private func beginBackgroundTask() {
         guard backgroundTask == .invalid else { return }
-        // 到期回调在主线程上同步调用，必须在它返回前结束后台任务，否则系统会直接杀掉应用；
-        // 绕一道 Task 是异步的，来不及
+        // The expiration handler is called synchronously on the main thread, and the background task must end before it returns or the system kills the app;
+        // going through a Task is asynchronous and too late
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "uploads") { [weak self] in
             MainActor.assumeIsolated { self?.endBackgroundTask() }
         }

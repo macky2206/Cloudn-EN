@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 城通网盘分享解析（免登录）：文件 getfile.php 取 file_chk → get_down_url.php 取直链；
-// 文件夹 getdir.php 拿列表地址 → DataTables 分页接口（每行是 HTML 片段）列目录，子文件夹用 folder_id + fk 继续进入。
-// 接口与解析做法参考 qaiu/netdisk-fast-download（MIT License，Copyright (c) 2023 qaiu）的 CtTool。
+// CTFile share parsing (no login): for files, getfile.php gets file_chk → get_down_url.php gets the direct link;
+// for folders, getdir.php gets the list URL → the DataTables paging API (each row is an HTML fragment) lists the folder, and subfolders continue with folder_id + fk.
+// API and parsing approach based on qaiu/netdisk-fast-download's (MIT License, Copyright (c) 2023 qaiu) CtTool.
 import Foundation
 
 public final class CtFileResolver: ShareResolver, @unchecked Sendable {
@@ -12,7 +12,7 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
     static let fileURLPrefix = "https://ctfile.com/file/"
     static let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     static let pageSize = 200
-    /// 单文件分享的根目录标记
+    /// Root marker for single-file shares
     static let singleRoot = "#file"
 
     private let credentials: CredentialStore
@@ -23,9 +23,9 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         self.client = client
     }
 
-    // MARK: 链接识别
+    // MARK: Link detection
 
-    /// ctfile.com 及其各个用户子域名、备用域名；/f/ /file/ 为文件，/d/ 为文件夹；?p= 为提取码
+    /// ctfile.com and its user subdomains and alternate domains; /f/ /file/ are files, /d/ is a folder; ?p= is the access code
     private static let linkRx = Rx(#"https?://(?:[A-Za-z0-9-]+\.)*(?:ctfile|545c|u062|089u|ghpym|474b)\.com/(f|file|d)/([0-9A-Za-z_-]+)"#, ignoreCase: true)
     private static let pwdRx = Rx(#"[?&#]p=(\w+)"#)
 
@@ -34,12 +34,12 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         return (m[2], pwdRx.first(in: url))
     }
 
-    /// 链接里的类型段：f / file / d
+    /// Type segment in the link: f / file / d
     static func pathKind(_ url: String) -> String {
         linkRx.firstMatch(in: url)?[1].lowercased() ?? "f"
     }
 
-    /// 会话里存提取码 + 原始链接（接口要带上原链接作 url / Referer）
+    /// The session stores the access code + original link (the API needs the original link as url / Referer)
     static func encodeToken(pwd: String, url: String) -> String { pwd + "\n" + url }
 
     static func decodeToken(_ token: String) -> (pwd: String, url: String) {
@@ -54,11 +54,11 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         let token = Self.encodeToken(pwd: password, url: share.url)
         if Self.pathKind(share.url) == "d" {
             let dir = try await getDir(shareKey: share.shareId, url: share.url, pwd: password, dirId: "")
-            let title = dir.string("folder_name", "name", "title").nilIfBlank.map(GoogleDriveResolver.decodeEntities) ?? "城通网盘分享"
+            let title = dir.string("folder_name", "name", "title").nilIfBlank.map(GoogleDriveResolver.decodeEntities) ?? "CTFile share"
             return ShareSession(platform: .ctfile, shareId: share.shareId, stoken: token, title: title, rootId: "")
         }
         let file = try await getFile(shareKey: share.shareId, url: share.url, pwd: password)
-        let title = file["file_name"].string.nilIfBlank ?? "城通网盘文件"
+        let title = file["file_name"].string.nilIfBlank ?? "CTFile file"
         return ShareSession(platform: .ctfile, shareId: share.shareId, stoken: token, title: title, rootId: Self.singleRoot)
     }
 
@@ -72,7 +72,7 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         }
         let dir = try await getDir(shareKey: session.shareId, url: url, pwd: pwd, dirId: dirId)
         let listURL = dir["url"].string.trimmed
-        guard !listURL.isEmpty else { throw CloudnError("城通网盘没有返回文件列表，分享可能已失效") }
+        guard !listURL.isEmpty else { throw CloudnError("CTFile returned no file list; the share may have expired") }
         let base = listURL.hasPrefix("http") ? listURL : Self.apiBase + listURL
         var all: [ShareFile] = []
         var seen = Set<String>()
@@ -80,7 +80,7 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         for _ in 0..<50 {
             let pageURL = base + (base.contains("?") ? "&" : "?") + Self.pageParams(start: start, length: Self.pageSize) + "&_=\(Self.millis())"
             let r = try await client.send(.get(pageURL, headers: Self.ajaxHeaders(url)))
-            guard let json = r.json, json.isObject else { throw CloudnError("城通网盘列表请求失败（HTTP \(r.status)）") }
+            guard let json = r.json, json.isObject else { throw CloudnError("CTFile list request failed (HTTP \(r.status))") }
             let rows = json["aaData"].array
             for row in rows {
                 guard let f = Self.parseRow(row, parent: dirId), seen.insert(f.fid).inserted else { continue }
@@ -94,7 +94,7 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
     }
 
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹无法直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         let (pwd, rootURL) = Self.decodeToken(session.stoken)
         let url = file.token.hasPrefix("http") ? file.token : (rootURL.nilIfBlank ?? Self.fileURLPrefix + file.fid)
         let info = try await getFile(shareKey: file.fid, url: url, pwd: pwd)
@@ -102,26 +102,26 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         let uid = info["userid"].string.nilIfBlank ?? parts.first ?? ""
         let fid = info["file_id"].string.nilIfBlank ?? (parts.count > 1 ? parts[1] : "")
         let chk = info["file_chk"].string
-        guard !uid.isEmpty, !fid.isEmpty, !chk.isEmpty else { throw CloudnError("城通网盘下载参数不完整，分享可能已失效或提取码不对") }
+        guard !uid.isEmpty, !fid.isEmpty, !chk.isEmpty else { throw CloudnError("Incomplete CTFile download parameters; the share may have expired or the access code is wrong") }
         let query = [("uid", uid), ("fid", fid), ("file_chk", chk), ("start_time", info["start_time"].string),
                      ("wait_seconds", info["wait_seconds"].string), ("rd", Self.random())]
         let r = try await client.send(.get(Self.apiBase + "/get_down_url.php?" + Self.query(query), headers: Self.ajaxHeaders(url)))
-        guard let json = r.json, json.isObject else { throw CloudnError("城通网盘下载接口请求失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("CTFile download API request failed (HTTP \(r.status))") }
         let link = json["downurl"].string
         guard !link.isEmpty else {
-            throw CloudnError(json["message"].string.nilIfBlank.map { "城通网盘：\($0)" } ?? "城通网盘没有返回下载地址，分享可能已失效")
+            throw CloudnError(json["message"].string.nilIfBlank.map { "CTFile: \($0)" } ?? "CTFile returned no download URL; the share may have expired")
         }
         let size = file.size > 0 ? file.size : ByteFormat.parseDisplay(info["file_size"].string)
         return DownloadLink(fileName: file.name, url: link, size: size, headers: ["User-Agent": Self.ua, "Referer": url])
     }
 
-    // MARK: 接口
+    // MARK: API
 
-    /// getfile.php → file 对象（含 file_chk / start_time / wait_seconds）
+    /// getfile.php → file object (with file_chk / start_time / wait_seconds)
     private func getFile(shareKey: String, url: String, pwd: String) async throws -> JSON {
         let query = [("path", Self.pathKind(url)), ("f", shareKey), ("passcode", pwd), ("r", Self.random()), ("ref", ""), ("url", url)]
         let r = try await client.send(.get(Self.apiBase + "/getfile.php?" + Self.query(query), headers: Self.ajaxHeaders(url)))
-        guard let json = r.json, json.isObject else { throw CloudnError("城通网盘请求失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("CTFile request failed (HTTP \(r.status))") }
         let file = json["file"]
         guard file.isObject, !file["file_chk"].string.isEmpty || !file["file_name"].string.isEmpty else {
             throw Self.fileError(json)
@@ -129,13 +129,13 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         return file
     }
 
-    /// getdir.php → file 对象（url 为列表接口地址）；dirId 为「folder_id:fk」，空串时用链接里的参数
+    /// getdir.php → file object (url is the list API address); dirId is "folder_id:fk", using the link's parameters when empty
     private func getDir(shareKey: String, url: String, pwd: String, dirId: String) async throws -> JSON {
         let ctx = Self.directoryContext(url: url, dirId: dirId)
         let query = [("path", Self.pathKind(url)), ("d", shareKey), ("folder_id", ctx.folderId), ("fk", ctx.folderKey), ("passcode", pwd),
                      ("r", Self.random()), ("ref", ""), ("url", url)]
         let r = try await client.send(.get(Self.apiBase + "/getdir.php?" + Self.query(query), headers: Self.ajaxHeaders(url)))
-        guard let json = r.json, json.isObject else { throw CloudnError("城通网盘请求失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("CTFile request failed (HTTP \(r.status))") }
         let dir = json["file"]
         guard dir.isObject, !dir["url"].string.trimmed.isEmpty else { throw Self.fileError(json) }
         return dir
@@ -145,10 +145,10 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         let code = json["code"].int
         let message = json["file"]["message"].string.nilIfBlank ?? json["message"].string
         if code == 423 || code == 401 || message.contains("密码") || message.contains("提取码") {
-            return CloudnError("城通网盘提取码错误或缺失，请填写后重新解析", code: code)
+            return CloudnError("CTFile access code is wrong or missing; enter it and resolve again", code: code)
         }
-        if code == 404 || message.contains("不存在") || message.contains("删除") { return CloudnError("城通网盘分享不存在或已被删除", code: code) }
-        return CloudnError(message.nilIfBlank.map { "城通网盘：\($0)" } ?? "城通网盘分享解析失败（\(code)），可能已失效", code: code)
+        if code == 404 || message.contains("不存在") || message.contains("删除") { return CloudnError("The CTFile share doesn't exist or was deleted", code: code) }
+        return CloudnError(message.nilIfBlank.map { "CTFile: \($0)" } ?? "CTFile share parsing failed (\(code)); it may have expired", code: code)
     }
 
     struct DirectoryContext: Equatable {
@@ -170,7 +170,7 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         URLComponents(string: url)?.queryItems?.first { $0.name == name }?.value?.nilIfBlank
     }
 
-    // MARK: 列表行（DataTables：[勾选框 HTML, 名称 HTML, 大小, 日期]）
+    // MARK: List rows (DataTables: [checkbox HTML, name HTML, size, date])
 
     private static let fileIdRx = Rx(#"value=["']f(\d+)["']"#)
     private static let folderIdRx = Rx(#"value=["']d(\d+)["']"#)
@@ -208,7 +208,7 @@ public final class CtFileResolver: ShareResolver, @unchecked Sendable {
         return s + "&sSearch=&bRegex=false&iSortCol_0=3&sSortDir_0=desc&iSortingCols=1"
     }
 
-    // MARK: 请求构造
+    // MARK: Request building
 
     static func ajaxHeaders(_ shareURL: String) -> [(String, String)] {
         var h: [(String, String)] = [("User-Agent", ua), ("Accept", "application/json, text/javascript, */*; q=0.01"),

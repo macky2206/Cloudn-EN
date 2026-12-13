@@ -1,19 +1,19 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 ixigua 与 parse-video（MIT，wujunwei928/parse-video）的 xigua 解析。
+// Based on yt-dlp's (Unlicense) ixigua and parse-video's (MIT, wujunwei928/parse-video) xigua parsers.
 import Foundation
 
-/// 西瓜视频：
-/// - 主路线（yt-dlp）：PC 作品页 `www.ixigua.com/{id}` 的 `<script id="SSR_HYDRATED_DATA">`
-///   → anyVideo.gidInformation.packerData.video.videoResource；main_url 为 base64。
-///   优先最高清：DASH 分轨（dynamic_video）比整段 mp4（video_list）更高时取分轨，交给 App 合轨。
-/// - 回退（parse-video）：`m.ixigua.com/douyin/share/video/{id}` 的 window._ROUTER_DATA（抖音分享页同构），play_addr 去水印。
-/// 分享短链 v.ixigua.com/xxx 在解析器内展开（kind = "share"）。
+/// Xigua Video:
+/// - Main route (yt-dlp): the PC post page `www.ixigua.com/{id}`'s `<script id="SSR_HYDRATED_DATA">`
+///   → anyVideo.gidInformation.packerData.video.videoResource; main_url is base64.
+///   Highest quality first: when the DASH tracks (dynamic_video) are higher than the whole mp4 (video_list), take the tracks and let the app mux them.
+/// - Fallback (parse-video): window._ROUTER_DATA of `m.ixigua.com/douyin/share/video/{id}` (same shape as the Douyin share page), play_addr without watermark.
+/// Short share links v.ixigua.com/xxx are expanded inside the parser (kind = "share").
 struct IxiguaParser: VideoParser {
     let platform = VideoPlatform.ixigua
 
     static let idRx = Rx(#"(?:ixigua\.com/(?:video/|douyin/share/video/)?|douyin\.com/(?:share/)?video/)(\d{8,})"#, ignoreCase: true)
 
-    /// parse-video 里随请求带的游客 Cookie（PC 页没有 Cookie 时只回 JS 挑战页）
+    /// Guest cookie sent with requests in parse-video (without cookies the PC page only returns a JS challenge page)
     static let visitorCookie = "MONITOR_WEB_ID=7892c49b-296e-4499-8704-e47c1b150c18; ixigua-a-s=1; ttcid=af99669b6304453480454f150701d5c226; BD_REF=1; __ac_nonce=060d88ff000a75e8d17eb; __ac_signature=_02B4Z6wo00f01kX9ZpgAAIDAKIBBQUIPYT5F2WIAAPG2ad; ttwid=1%7CcIsVF_3vqSIk4XErhPB0H2VaTxT0tdsTMRbMjrJOPN8%7C1624806049%7C08ce7dd6f7d20506a41ba0a331ef96a6505d96731e6ad9f6c8c709f53f227ab1"
 
     private var headers: [String: String] { ["User-Agent": VideoHTTP.uaChrome] }
@@ -28,7 +28,7 @@ struct IxiguaParser: VideoParser {
             let start = link.id.isEmpty ? link.url : "https://v.ixigua.com/\(link.id)/"
             id = try await resolveShare(start)
         }
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法识别西瓜视频链接") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Unrecognized Xigua Video link") }
 
         if let result = try? await parsePC(id) { return result }
         return try await parseShare(id)
@@ -42,11 +42,11 @@ struct IxiguaParser: VideoParser {
             if let id = Self.idRx.first(in: current) { return id }
         }
         if let id = Self.idRx.first(in: current) { return id }
-        throw VideoParseError(.unsupported, "西瓜视频分享链接展开失败，请复制完整链接后重试")
+        throw VideoParseError(.unsupported, "Failed to expand the Xigua Video share link; copy the full link and try again")
     }
 
     private func parsePC(_ id: String) async throws -> VideoParseResult? {
-        let html = try await VideoHTTP.getText("https://www.ixigua.com/\(id)", headers: pageHeaders, what: "西瓜视频作品页")
+        let html = try await VideoHTTP.getText("https://www.ixigua.com/\(id)", headers: pageHeaders, what: "Xigua Video post page")
         guard let video = Self.packerVideo(fromHTML: html) else { return nil }
         let variants = Self.variants(video["videoResource"])
         guard !variants.isEmpty else { return nil }
@@ -62,12 +62,12 @@ struct IxiguaParser: VideoParser {
 
     private func parseShare(_ id: String) async throws -> VideoParseResult {
         let url = "https://m.ixigua.com/douyin/share/video/\(id)?aweme_type=107&schema_type=1&utm_source=copy&utm_campaign=client_share&utm_medium=android&app=aweme"
-        let html = try await VideoHTTP.getText(url, headers: pageHeaders, what: "西瓜视频分享页")
+        let html = try await VideoHTTP.getText(url, headers: pageHeaders, what: "Xigua Video share page")
         guard let item = Self.routerItem(fromHTML: html) else {
-            throw VideoParseError(.blocked, "西瓜视频拦截了本次请求或作品已删除，请稍后重试")
+            throw VideoParseError(.blocked, "Xigua Video blocked this request or the post was deleted; try again later")
         }
         guard let play = Self.routerPlayURL(item) else {
-            throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频")
+            throw VideoParseError(.unsupported, "This content has no downloadable images or videos")
         }
         let title = item["desc"].string
         let base = FileNames.base(title, fallback: "ixigua_\(id)")
@@ -79,9 +79,9 @@ struct IxiguaParser: VideoParser {
                                 url: "https://www.ixigua.com/\(id)", medias: [media])
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// SSR_HYDRATED_DATA（JS 字面量，含 undefined）→ packerData.video
+    /// SSR_HYDRATED_DATA (JS literal, contains undefined) → packerData.video
     static func packerVideo(fromHTML html: String) -> JSON? {
         let rx = Rx(#"<script[^>]*\bid\s*=\s*["']SSR_HYDRATED_DATA["'][^>]*>(.*?)</script>"#, ignoreCase: true, dotAll: true)
         guard var text = rx.first(in: html)?.trimmed else { return nil }
@@ -94,7 +94,7 @@ struct IxiguaParser: VideoParser {
         return video.isObject ? video : nil
     }
 
-    /// main_url 是 base64 编码的直链
+    /// main_url is a base64-encoded direct link
     static func decodeMainURL(_ value: String) -> String {
         if value.hasPrefix("http://") || value.hasPrefix("https://") || value.hasPrefix("//") { return value }
         guard let data = Crypto.base64Decode(value) else { return "" }
@@ -136,14 +136,14 @@ struct IxiguaParser: VideoParser {
         return best
     }
 
-    /// videoResource 下各档（normal / hdr …）的整段 mp4 与 DASH 分轨里挑最高清
+    /// Pick the highest quality from the whole mp4s and DASH tracks of each tier (normal / hdr …) under videoResource
     static func bestMedia(_ resource: JSON) -> (url: String, audioURL: String, quality: String)? {
         guard let pick = bestPick(collect(resource)) else { return nil }
         return (url: pick.video.url, audioURL: pick.audio?.url ?? "", quality: Self.quality(pick.video))
     }
 
-    /// 各档清晰度：默认档同 bestMedia（最高清），其余为各分辨率 / 编码的整段 mp4；
-    /// 整段 mp4 没有的分辨率再补上 DASH 分轨（带最高码率音轨，交给 App 合轨）
+    /// Each quality: the default matches bestMedia (highest); the rest are whole mp4s for each resolution / codec;
+    /// resolutions missing from the whole mp4s are filled in with DASH tracks (with the highest-bitrate audio track, muxed by the app)
     static func variants(_ resource: JSON) -> [DomesticVariant] {
         let all = collect(resource)
         guard let pick = bestPick(all) else { return [] }
@@ -152,7 +152,7 @@ struct IxiguaParser: VideoParser {
                             size: audio.isEmpty && c.size > 0 ? c.size : -1, audioURL: audio)
         }
         struct Key: Hashable { let side: Int; let hevc: Bool }
-        // 每个（分辨率, 编码）只留一条：整段 mp4 优先，同类取更好的
+        // Keep only one per (resolution, codec): whole mp4 first, the better one within the same type
         var chosen: [Key: (c: Candidate, dash: Bool)] = [:]
         for c in all.progressive {
             let k = Key(side: c.shortSide, hevc: c.hevc)
@@ -208,7 +208,7 @@ struct IxiguaParser: VideoParser {
         return Collected(progressive: progressive, dashVideos: dashVideos, audio: bestAudio)
     }
 
-    /// 最高清的一档：DASH 分轨比整段 mp4 更高（且有音轨）时取分轨
+    /// The highest-quality one: take the DASH tracks when they're higher than the whole mp4 (and have audio)
     private static func bestPick(_ all: Collected) -> (video: Candidate, audio: Candidate?)? {
         let bestProgressive = pickBest(all.progressive)
         let bestDash = pickBest(all.dashVideos)
@@ -227,7 +227,7 @@ struct IxiguaParser: VideoParser {
         return c.definition
     }
 
-    /// m.ixigua.com 抖音同构分享页的 _ROUTER_DATA → item_list[0]
+    /// _ROUTER_DATA of the Douyin-shaped share page on m.ixigua.com → item_list[0]
     static func routerItem(fromHTML html: String) -> JSON? {
         guard let text = VideoHTTP.extractInlineJSON(html, key: "window._ROUTER_DATA"), let router = JSON(text: text) else { return nil }
         let page = router["loaderData"]["video_(id)/page"]
@@ -235,7 +235,7 @@ struct IxiguaParser: VideoParser {
         return item.isObject ? item : nil
     }
 
-    /// play_addr 首个地址，playwm → play 去水印
+    /// First play_addr address, playwm → play to remove the watermark
     static func routerPlayURL(_ item: JSON) -> String? {
         let play = item["video"].object("play_addr", "playAddr")
         guard let url = play.arrayValue("url_list", "urlList").map({ $0.string }).first(where: { !$0.isEmpty }) else { return nil }

@@ -2,7 +2,7 @@
 import CloudnKit
 import SwiftUI
 
-/// 选择「我的网盘」里的目标文件夹并转存
+/// Pick a destination folder in "My Drive" and save there
 struct SaveToDriveView: View {
     let model: ShareBrowserModel
     let files: [ShareFile]
@@ -14,19 +14,19 @@ struct SaveToDriveView: View {
     @State private var errorMessage: String?
     @State private var saving = false
     @State private var quota: DriveQuota?
-    /// 新建文件夹：输入框是否弹出、名字、是否正在建
+    /// New folder: whether the input is shown, the name, and whether it's being created
     @State private var naming = false
     @State private var newName = ""
     @State private var creating = false
 
-    /// 能在「我的网盘」里新建文件夹的平台才给入口
+    /// Only platforms that can create folders in "My Drive" get the entry
     private var manager: DriveManager? {
         guard let manager = app.resolvers.manager(for: model.share.platform),
               manager.driveCapabilities.contains(.createFolder) else { return nil }
         return manager
     }
 
-    /// 已知大小（文件夹的大小列表里拿不到，不计入）
+    /// Known size (folder sizes aren't available from the list, so they aren't counted)
     private var knownSize: Int64 { files.reduce(0) { $0 + ($1.isDirectory ? 0 : max(0, $1.size)) } }
     private var notEnoughSpace: Bool {
         guard let quota, quota.total > 0 else { return false }
@@ -45,9 +45,9 @@ struct SaveToDriveView: View {
                         QuotaBar(quota: quota).paperRow()
                     } footer: {
                         if notEnoughSpace {
-                            Text("剩余空间不足：所选文件约 \(ByteFormat.string(knownSize))").foregroundStyle(Color.clayInk)
+                            Text("Not enough free space: the selected files are about \(ByteFormat.string(knownSize))").foregroundStyle(Color.clayInk)
                         } else if knownSize > 0 {
-                            Text("所选文件约 \(ByteFormat.string(knownSize))")
+                            Text("Selected files are about \(ByteFormat.string(knownSize))")
                         }
                     }
                 }
@@ -55,7 +55,7 @@ struct SaveToDriveView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             Button { path = [] } label: {
-                                HStack(spacing: 5) { IconView(.cloud, size: 14); Text("我的网盘") }
+                                HStack(spacing: 5) { IconView(.cloud, size: 14); Text("My Drive") }
                             }
                             .foregroundStyle(path.isEmpty ? Color.ink : Color.ink2)
                             .disabled(path.isEmpty)
@@ -75,11 +75,11 @@ struct SaveToDriveView: View {
                 if let errorMessage {
                     Section {
                         Label(errorMessage, glyph: .warning).foregroundStyle(Color.clayInk)
-                        Button("重试") { Task { await load() } }
+                        Button("Retry") { Task { await load() } }
                     }
                     .paperRow()
                 } else if folders.isEmpty && !loading {
-                    Section { Text("这里没有子文件夹").foregroundStyle(Color.ink3) }.paperRow()
+                    Section { Text("No subfolders here").foregroundStyle(Color.ink3) }.paperRow()
                 } else {
                     Section {
                         ForEach(folders) { folder in
@@ -101,28 +101,28 @@ struct SaveToDriveView: View {
             .paperList()
             .listStyle(.insetGrouped)
             .overlay { if loading && folders.isEmpty { Spinner(size: 28) } }
-            .navigationTitle("转存到\(platformName)")
+            .navigationTitle("Save to \(platformName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() }.disabled(saving) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(saving) }
                 if manager != nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button { newName = ""; naming = true } label: { Image(icon: .folderPlus).foregroundStyle(Color.ink) }
                             .disabled(saving || creating || errorMessage != nil)
-                            .accessibilityLabel("新建文件夹")
+                            .accessibilityLabel("New Folder")
                     }
                 }
             }
             .safeAreaInset(edge: .bottom) {
                 Button {
-                    // 先同步占住，连点只转存一次
+                    // Claim it synchronously first so repeated taps save only once
                     guard !saving else { return }
                     saving = true
                     Task { await save() }
                 } label: {
                     HStack(spacing: 8) {
                         if saving { Spinner(size: 18, usesForeground: true) } else { Image(icon: .save) }
-                        Text(saving ? "正在转存…" : (notEnoughSpace ? "空间可能不足，仍要转存" : "转存 \(files.count) 项到「\(path.last?.name ?? "我的网盘")」")).lineLimit(1)
+                        Text(saving ? "Saving…" : (notEnoughSpace ? "Space may be insufficient; save anyway" : "Save \(files.count) items to \"\(path.last?.name ?? "My Drive")\"")).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -134,13 +134,13 @@ struct SaveToDriveView: View {
                 .padding(.bottom, 8)
                 .bottomBarBackdrop()
             }
-            .alert("新建文件夹", isPresented: $naming) {
-                TextField("文件夹名称", text: $newName)
-                Button("取消", role: .cancel) {}
-                Button("新建") { Task { await createFolder() } }
+            .alert("New Folder", isPresented: $naming) {
+                TextField("Folder name", text: $newName)
+                Button("Cancel", role: .cancel) {}
+                Button("Create") { Task { await createFolder() } }
                     .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
             } message: {
-                Text("建在「\(path.last?.name ?? "我的网盘")」里，建好后可直接转存进去")
+                Text("Created in \"\(path.last?.name ?? "My Drive")\"; you can save into it right away")
             }
             .task(id: current) { await load() }
             .task { quota = await app.resolvers.manager(for: model.share.platform)?.quota() }
@@ -153,9 +153,9 @@ struct SaveToDriveView: View {
         let target = current
         loading = true
         errorMessage = nil
-        // 进入新目录时先清掉上一层的列表，免得加载期间点到旧的文件夹
+        // Clear the previous level's list when entering a new folder, so old folders can't be tapped while loading
         folders = []
-        // 被新目录顶掉的旧请求不收加载状态：否则新目录还在加载时会闪一下「这里没有子文件夹」
+        // Old requests superseded by a new folder don't touch the loading state: otherwise "No subfolders here" would flash while the new folder loads
         defer { if target == current { loading = false } }
         do {
             let list = try await saver.listFolders(target)
@@ -168,7 +168,7 @@ struct SaveToDriveView: View {
         }
     }
 
-    /// 在当前目录新建文件夹，建好后刷新并直接进入它
+    /// Create a folder in the current folder, then refresh and enter it
     private func createFolder() async {
         let name = newName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, let manager, !creating else { return }
@@ -181,7 +181,7 @@ struct SaveToDriveView: View {
                 path.append(Crumb(id: made.fid, name: made.name))
             }
         } catch {
-            app.show("新建文件夹失败：\(error.localizedDescription)", error: true)
+            app.show("Failed to create folder: \(error.localizedDescription)", error: true)
         }
     }
 
@@ -190,10 +190,10 @@ struct SaveToDriveView: View {
         defer { saving = false }
         do {
             try await model.save(files, to: current)
-            app.show("已转存 \(files.count) 项到\(platformName)「\(path.last?.name ?? "我的网盘")」")
+            app.show("Saved \(files.count) items to \(platformName) \"\(path.last?.name ?? "My Drive")\"")
             dismiss()
         } catch {
-            app.show("转存失败：\(error.localizedDescription)", error: true)
+            app.show("Save failed: \(error.localizedDescription)", error: true)
         }
     }
 }

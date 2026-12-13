@@ -1,18 +1,18 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 youtube 签名 / n 参数求解（jsc/_builtin/ejs.py + yt-dlp/ejs 求解脚本）。
+// Based on yt-dlp's (Unlicense) YouTube signature / n-parameter solving (jsc/_builtin/ejs.py + yt-dlp/ejs solver scripts).
 import Foundation
 #if canImport(JavaScriptCore)
 import JavaScriptCore
 #endif
 
-/// YouTube 播放地址的两类 JS 挑战：
-/// - sig：`signatureCipher` 里的加密签名 `s`，解出后以 `sp`（默认 signature）参数拼回地址；
-/// - n：地址里的 `n` 参数，不变换会被限速甚至直接 403。
+/// Two kinds of JS challenges in YouTube playback URLs:
+/// - sig: the encrypted signature `s` in `signatureCipher`, which once solved is added back to the URL as the `sp` (default signature) parameter;
+/// - n: the `n` parameter in the URL; without transforming it you get throttled or even a straight 403.
 ///
-/// 做法与 yt-dlp 当前的 EJS 求解器一致：下载播放器 base.js，用内嵌的 meriyah 把它解析成语法树，
-/// 删掉顶层的副作用调用、找到带 `X.set("alr","yes")` 的那个 URL 处理函数，再把整个播放器
-/// 在 JavaScriptCore 里跑一遍，用它把挑战值变换成结果。预处理后的播放器按播放器版本缓存在内存里，
-/// 同一版本只需解析一次。没有 JavaScriptCore 的平台（Linux）直接报不支持。
+/// Same approach as yt-dlp's current EJS solver: download the player base.js, parse it into a syntax tree with the embedded meriyah,
+/// remove top-level side-effect calls, find the URL-processing function containing `X.set("alr","yes")`, then run the whole player
+/// in JavaScriptCore and use it to transform challenge values into results. The preprocessed player is cached in memory per player version,
+/// so each version is parsed only once. Platforms without JavaScriptCore (Linux) report unsupported directly.
 enum YouTubeSignature {
     struct Solution: Sendable, Equatable {
         var sig: [String: String] = [:]
@@ -29,9 +29,9 @@ enum YouTubeSignature {
         #endif
     }
 
-    static let unsupportedError = VideoParseError(.unsupported, "当前平台无法执行 JavaScript，解不开 YouTube 播放地址的签名")
+    static let unsupportedError = VideoParseError(.unsupported, "JavaScript can't run on this platform, so the YouTube playback URL signature can't be solved")
 
-    /// 求解一批挑战。`playerJS` 为空时要求缓存里已有该版本预处理过的播放器。
+    /// Solve a batch of challenges. When `playerJS` is empty, the cache must already hold the preprocessed player for that version.
     static func solve(playerID: String, playerJS: String?, sig: [String], n: [String]) async throws -> Solution {
         let sigs = Array(Set(sig)).sorted()
         let ns = Array(Set(n)).sorted()
@@ -46,7 +46,7 @@ enum YouTubeSignature {
         } else if let js = playerJS, !js.isEmpty {
             player = js
         } else {
-            throw VideoParseError(.unknown, "缺少 YouTube 播放器脚本，无法求解签名")
+            throw VideoParseError(.unknown, "Missing the YouTube player script; can't solve the signature")
         }
 
         let (request, types) = requestJSON(sig: sigs, n: ns)
@@ -58,9 +58,9 @@ enum YouTubeSignature {
         return parsed.solution
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 交给求解脚本的请求（不含播放器本体）；返回 JSON 文本和请求类型的顺序
+    /// The request passed to the solver script (without the player itself); returns the JSON text and the order of request types
     static func requestJSON(sig: [String], n: [String]) -> (String, [String]) {
         var requests: [[String: Any]] = []
         var types: [String] = []
@@ -76,11 +76,11 @@ enum YouTubeSignature {
         return (String(decoding: data, as: UTF8.self), types)
     }
 
-    /// 解析求解脚本的输出：`{"type":"result","responses":[{"type":"result","data":{挑战:结果}}|{"type":"error",...}],"preprocessed_player":"..."}`
+    /// Parse the solver script's output: `{"type":"result","responses":[{"type":"result","data":{challenge:result}}|{"type":"error",...}],"preprocessed_player":"..."}`
     static func parseOutput(_ text: String, types: [String]) throws -> (solution: Solution, preprocessed: String) {
-        guard let json = JSON(text: text) else { throw VideoParseError(.unknown, "YouTube 签名求解脚本输出无法解析") }
+        guard let json = JSON(text: text) else { throw VideoParseError(.unknown, "Couldn't parse the YouTube signature solver output") }
         if json["type"].string == "error" {
-            throw VideoParseError(.unknown, "YouTube 签名求解失败：\(String(json["error"].string.prefix(200)))")
+            throw VideoParseError(.unknown, "YouTube signature solving failed: \(String(json["error"].string.prefix(200)))")
         }
         var solution = Solution()
         let responses = json["responses"].array
@@ -98,7 +98,7 @@ enum YouTubeSignature {
         return (solution, json["preprocessed_player"].string)
     }
 
-    /// 在 JS 里执行的胶水：与 yt-dlp 拼给 deno/node 的 stdin 等价，只是输入走全局变量而不是源码拼接
+    /// Glue executed in JS: equivalent to what yt-dlp pipes to deno/node's stdin, except inputs go through globals instead of source concatenation
     static let glueScript = #"""
     var __cloudnInput = JSON.parse(__cloudnRequest);
     if (__cloudnPreprocessed === "1") {
@@ -124,8 +124,8 @@ enum YouTubeSignature {
         func cancel() { lock.lock(); cancelled = true; lock.unlock() }
     }
 
-    /// JS 执行是同步且耗 CPU 的（首次解析 base.js 约 1～3 秒），放到专用串行队列上，不占协作线程池；
-    /// 复用已加载求解库（meriyah / astring）的 JSContext，排队期间若同版本已完成预处理则直接复用预处理结果
+    /// JS execution is synchronous and CPU-heavy (first parse of base.js takes about 1–3 seconds), so it runs on a dedicated serial queue, off the cooperative thread pool;
+    /// the JSContext with the solver libraries (meriyah / astring) loaded is reused, and if the same version finished preprocessing while queued, that result is reused
     static func evaluate(playerID: String, player: String, preprocessed: Bool, request: String) async throws -> String {
         try Task.checkCancellation()
         let flag = CancellationFlag()
@@ -161,11 +161,11 @@ enum YouTubeSignature {
             cached.exception = nil
             return cached
         }
-        guard let context = JSContext() else { throw VideoParseError(.unknown, "无法创建 JavaScript 运行环境") }
+        guard let context = JSContext() else { throw VideoParseError(.unknown, "Couldn't create a JavaScript runtime") }
         let setup = YouTubeSolverScripts.lib + "\nObject.assign(globalThis, lib);\n" + YouTubeSolverScripts.core
         _ = context.evaluateScript(setup)
         if let e = context.exception {
-            throw VideoParseError(.unknown, "YouTube 签名求解脚本加载失败：\(e.toString() ?? "")")
+            throw VideoParseError(.unknown, "Failed to load the YouTube signature solver script: \(e.toString() ?? "")")
         }
         sharedContext = context
         return context
@@ -185,11 +185,11 @@ enum YouTubeSignature {
         if let e = context.exception {
             let message = String((e.toString() ?? "").prefix(200))
             sharedContext = nil
-            throw VideoParseError(.unknown, "YouTube 签名求解失败（播放器结构可能已变化）：\(message)")
+            throw VideoParseError(.unknown, "YouTube signature solving failed (the player structure may have changed): \(message)")
         }
         guard let value, value.isString, let text = value.toString() else {
             sharedContext = nil
-            throw VideoParseError(.unknown, "YouTube 签名求解脚本没有输出")
+            throw VideoParseError(.unknown, "The YouTube signature solver script produced no output")
         }
         return text
     }
@@ -200,7 +200,7 @@ enum YouTubeSignature {
     #endif
 }
 
-/// 播放器脚本缓存：只留最近一个版本（base.js 与预处理结果各约 2～3 MB）
+/// Player script cache: only the most recent version is kept (base.js and the preprocessed result are about 2–3 MB each)
 final class YouTubePlayerCache: @unchecked Sendable {
     private let lock = NSLock()
     private var playerID = ""
@@ -233,7 +233,7 @@ final class YouTubePlayerCache: @unchecked Sendable {
         timestamp = sts
     }
 
-    /// 预处理结果到手后原始 base.js 就用不上了（签名时间戳另存），释放掉
+    /// Once the preprocessed result is in hand the original base.js is no longer needed (the signature timestamp is stored separately), so release it
     func storePreprocessed(_ code: String, for id: String) {
         lock.lock(); defer { lock.unlock() }
         if id != playerID {

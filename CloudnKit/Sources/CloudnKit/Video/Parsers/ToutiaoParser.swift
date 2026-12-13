@@ -1,12 +1,12 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 toutiao 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) toutiao parser.
 import Foundation
 
-/// 今日头条：移动端 info 接口（`m.toutiao.com/i{id}/info/v2/`）分三种形态：
-/// - 微头条（data.thread）：thread_base.large_image_list 原图；
-/// - 视频（play_auth_token_v2）：令牌 base64 解出 GetPlayInfoToken，向字节点播（vod.bytedanceapi.com）取播放列表，挑最高清；
-/// - 文章：正文 HTML 里的 `<img src>` 与 `div.tt-video-box[data-token]` 视频。
-/// 分享短链 `toutiao.com/is/xxx` 在解析器内自行展开（kind = "share"）。
+/// Toutiao: the mobile info API (`m.toutiao.com/i{id}/info/v2/`) comes in three forms:
+/// - micro posts (data.thread): thread_base.large_image_list originals;
+/// - videos (play_auth_token_v2): base64-decode the token to get GetPlayInfoToken, fetch the play list from ByteDance VOD (vod.bytedanceapi.com), pick the highest quality;
+/// - articles: `<img src>` in the body HTML and `div.tt-video-box[data-token]` videos.
+/// Short share links `toutiao.com/is/xxx` are expanded inside the parser (kind = "share").
 struct ToutiaoParser: VideoParser {
     let platform = VideoPlatform.toutiao
 
@@ -18,15 +18,15 @@ struct ToutiaoParser: VideoParser {
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         var id = link.id
         if link.kind == "share" {
-            // 分享文案里链接后常紧跟中文：用捕获到的短码重建短链
+            // Links in share messages are often followed directly by Chinese text: rebuild the short link from the captured code
             let start = link.id.isEmpty ? link.url : "https://m.toutiao.com/is/\(link.id)/"
             id = try await resolveShare(start)
         }
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法识别今日头条链接") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Unrecognized Toutiao link") }
 
-        let info = try await VideoHTTP.getJSON("https://m.toutiao.com/i\(id)/info/v2/", headers: headers, what: "今日头条内容")
+        let info = try await VideoHTTP.getJSON("https://m.toutiao.com/i\(id)/info/v2/", headers: headers, what: "Toutiao content")
         let data = info["data"]
-        guard data.isObject else { throw VideoParseError(.notFound, "今日头条内容不存在或已删除") }
+        guard data.isObject else { throw VideoParseError(.notFound, "The Toutiao content doesn't exist or was deleted") }
 
         let author = data["media_user"]["screen_name"].string.nilIfBlank ?? data["source"].string
         let avatar = data["media_user"]["avatar_url"].string
@@ -40,9 +40,9 @@ struct ToutiaoParser: VideoParser {
             var medias: [VideoMedia] = []
             for (i, url) in images.enumerated() {
                 medias.append(VideoMedia(url: url, kind: .image, fileName: "\(fileBase)_\(i + 1).\(DomesticHTML.imageExtension(url))",
-                                         headers: mediaHeaders, quality: "原图"))
+                                         headers: mediaHeaders, quality: "Original"))
             }
-            guard !medias.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+            guard !medias.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
             return VideoParseResult(platform: platform, title: String(text.prefix(40)), author: author, avatar: avatar,
                                     cover: images.first ?? "", text: text, url: "https://www.toutiao.com/w/\(id)/", medias: medias)
         }
@@ -57,7 +57,7 @@ struct ToutiaoParser: VideoParser {
                                     medias: DomesticVariant.medias(variants, base: fileBase, headers: mediaHeaders))
         }
 
-        // 文章
+        // Article
         let content = data["content"].string
         var medias: [VideoMedia] = []
         let images = Self.articleImages(content)
@@ -71,12 +71,12 @@ struct ToutiaoParser: VideoParser {
             let name = tokens.count == 1 ? fileBase : "\(fileBase)_v\(i + 1)"
             medias += DomesticVariant.medias(variants, base: name, group: "video\(i + 1)", headers: mediaHeaders)
         }
-        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         return VideoParseResult(platform: platform, title: title, author: author, avatar: avatar, cover: images.first ?? "",
                                 text: DomesticHTML.text(content), url: pageURL, medias: medias)
     }
 
-    /// 分享短链逐跳展开，直到落到带作品 id 的地址
+    /// Expand short share links hop by hop until landing on an address with a post id
     private func resolveShare(_ url: String) async throws -> String {
         var current = url
         for _ in 0..<5 {
@@ -85,37 +85,37 @@ struct ToutiaoParser: VideoParser {
             current = next
         }
         if let id = Self.idRx.first(in: current) { return id }
-        throw VideoParseError(.unsupported, "今日头条分享链接展开失败，请复制完整链接后重试")
+        throw VideoParseError(.unsupported, "Failed to expand the Toutiao share link; copy the full link and try again")
     }
 
-    /// 视频的各档清晰度（最高清在前）
+    /// Video qualities (highest first)
     private func fetchVideo(token: String) async throws -> [DomesticVariant] {
         guard let query = Self.playInfoQuery(token: token) else {
-            throw VideoParseError(.unknown, "今日头条视频令牌解析失败")
+            throw VideoParseError(.unknown, "Failed to parse the Toutiao video token")
         }
-        let payload = try await VideoHTTP.getJSON("https://vod.bytedanceapi.com/?\(query)", headers: headers, what: "今日头条视频")
+        let payload = try await VideoHTTP.getJSON("https://vod.bytedanceapi.com/?\(query)", headers: headers, what: "Toutiao video")
         let error = payload["ResponseMetadata"]["Error"]
         if !error.isNull {
             let message = error.isObject ? error.string("Message", "message", "ErrorMessage") : error.string
-            throw VideoParseError(.unknown, "今日头条视频地址获取失败：\(message.isEmpty ? "未知错误" : message)")
+            throw VideoParseError(.unknown, "Failed to get the Toutiao video URL: \(message.isEmpty ? "unknown error" : message)")
         }
         let variants = Self.playVariants(payload["Result"]["Data"]["PlayInfoList"].array)
         guard !variants.isEmpty else {
-            throw VideoParseError(.unknown, "今日头条视频没有可用的播放地址")
+            throw VideoParseError(.unknown, "The Toutiao video has no usable playback URL")
         }
         return variants
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// play_auth_token_v2 / data-token：base64url 编码的 JSON，取其中的 GetPlayInfoToken（已是完整查询串）
+    /// play_auth_token_v2 / data-token: base64url-encoded JSON; take its GetPlayInfoToken (already a full query string)
     static func playInfoQuery(token: String) -> String? {
         guard let data = Crypto.base64Decode(token), let json = JSON(data: data) else { return nil }
         let query = json["GetPlayInfoToken"].string
         return query.isEmpty ? nil : query
     }
 
-    /// 按 (Height, Size) 取最大的一档
+    /// Take the largest by (Height, Size)
     static func bestPlayInfo(_ list: [JSON]) -> (url: String, quality: String)? {
         let usable = list.filter { !$0["MainPlayUrl"].string.isEmpty }
         let best = usable.max { a, b in
@@ -131,7 +131,7 @@ struct ToutiaoParser: VideoParser {
         return (best["MainPlayUrl"].string, quality)
     }
 
-    /// PlayInfoList → 各档：默认档同 bestPlayInfo（高度、体积最大），其余按分辨率降序、同分辨率 H.264 在前
+    /// PlayInfoList → qualities: the default matches bestPlayInfo (largest height, size), the rest by resolution descending, H.264 first at the same resolution
     static func playVariants(_ list: [JSON]) -> [DomesticVariant] {
         guard let best = bestPlayInfo(list) else { return [] }
         func variant(_ item: JSON) -> DomesticVariant {

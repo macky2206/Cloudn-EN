@@ -1,20 +1,20 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 抖音主页（www.douyin.com/user/{sec_uid}）批量：作品列表接口 aweme/v1/web/aweme/post 需要 a_bogus 签名，
-/// 不自己实现——隐藏浏览器打开主页，钩住页面自己发出的分页响应，并自动下滑翻页，直到没有更多 / 到上限 / 超时。
+/// Douyin profile (www.douyin.com/user/{sec_uid}) batches: the post-list API aweme/v1/web/aweme/post needs an a_bogus signature,
+/// which isn't implemented here — the hidden browser opens the profile, hooks the page's own paging responses and auto-scrolls until no more / limit / timeout.
 extension DouyinParser {
     struct UserPosts {
         let entries: [VideoEntry]
         let nickname: String
-        /// 最后一页仍有更多（被上限 / 超时 / 未登录限制截断）
+        /// The last page still has more (cut off by limit / timeout / signed-out restrictions)
         let hasMore: Bool
     }
 
     func parseUser(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let pageURL = Self.userPageURL(link.id)
         guard let extractor else {
-            throw VideoParseError(.unsupported, "当前环境无法加载抖音主页（需要 App 内置的网页内核）")
+            throw VideoParseError(.unsupported, "Can't load Douyin profiles here (requires the app's built-in web engine)")
         }
         let hook = ProfileCollectionJS.hookScript(urlMarker: "aweme/v1/web/aweme/post", handler: Self.userPostHandlerJS,
                                                   cardSelector: Self.userCardSelector)
@@ -23,26 +23,26 @@ extension DouyinParser {
                                           progressScript: ProfileCollectionJS.progressScript,
                                           extractScript: Self.userExtractJS, timeout: ProfileCollectionJS.extractorTimeout)
         guard let text = raw, let payload = JSON(text: text), payload["error"].string.isEmpty else {
-            throw VideoParseError(.blocked, "抖音主页加载失败（可能需要网页验证），请稍后重试")
+            throw VideoParseError(.blocked, "Failed to load the Douyin profile (web verification may be required); try again later")
         }
         let posts = Self.userPosts([payload])
         guard !posts.entries.isEmpty else {
-            throw VideoParseError(.notFound, "没有取到该抖音用户的作品（主页可能不公开、没有作品，或抖音要求验证）")
+            throw VideoParseError(.notFound, "Couldn't get this Douyin user's posts (the profile may be private, have no posts, or Douyin requires verification)")
         }
         var nickname = posts.nickname
         if nickname.isEmpty { nickname = Self.nickname(fromPageTitle: payload["pageTitle"].string) }
-        let title = nickname.isEmpty ? "抖音用户的作品" : "\(nickname) 的作品"
+        let title = nickname.isEmpty ? "Douyin user's posts" : "\(nickname)'s posts"
         CollectionProgress.report(fetched: posts.entries.count)
         var notice = ""
         if CollectionProgress.isStopRequested && posts.hasMore {
             notice = ProfileCollectionJS.stoppedNotice(posts.entries.count)
         } else if posts.entries.count >= ProfileCollectionJS.maxItems {
-            notice = "作品较多，只列出了前 \(posts.entries.count) 个"
+            notice = "Many posts; only the first \(posts.entries.count) are listed"
         } else if posts.hasMore || (!Self.isLoggedIn(cookie: cookie) && posts.entries.count <= Self.guestPageSize) {
-            // 未登录时网页版常常只给第一页（约 18 个），还报「没有更多」
+            // When signed out, the website often gives only the first page (about 18) and reports "no more"
             notice = Self.isLoggedIn(cookie: cookie)
-                ? "只加载到前 \(posts.entries.count) 个作品（抖音要求验证或加载超时），可稍后重试"
-                : "未登录抖音时网页版通常只给第一页作品，到「我的」页登录抖音后可获取全部"
+                ? "Only the first \(posts.entries.count) posts loaded (Douyin required verification or loading timed out); try again later"
+                : "When not signed in to Douyin the website usually gives only the first page of posts; sign in to Douyin on the \"Me\" tab to get them all"
         }
         return VideoParseResult(platform: platform, title: title, author: nickname, cover: posts.entries.first?.cover ?? "",
                                 url: pageURL, notice: notice, entries: posts.entries)
@@ -50,31 +50,31 @@ extension DouyinParser {
 
     static func userPageURL(_ secUID: String) -> String { "https://www.douyin.com/user/\(secUID)" }
 
-    /// 未登录时主页第一页的作品数
+    /// Number of posts on a profile's first page when signed out
     static let guestPageSize = 20
 
-    /// 网页登录后才有 sessionid（游客没有）
+    /// sessionid only exists after web login (guests don't have it)
     static func isLoggedIn(cookie: String) -> Bool {
         cookie.range(of: #"(^|;\s*)sessionid(_ss)?=[^;]+"#, options: .regularExpression) != nil
     }
 
-    /// 账号校验：passport 接口给出昵称；接口不认识时只要有 sessionid 就先当作有效（取主页时再看效果）
+    /// Account verification: the passport API gives the nickname; if the API doesn't recognize it, treat it as valid as long as there's a sessionid (judged by results when fetching profiles)
     static func validate(cookie: String) async -> String? {
         guard isLoggedIn(cookie: cookie) else { return nil }
         let headers = [("User-Agent", VideoHTTP.uaChrome), ("Cookie", cookie), ("Referer", "https://www.douyin.com/")]
         if let r = try? await VideoHTTP.send(.get("https://www.douyin.com/passport/web/account/info/", headers: headers)),
            let json = r.json, json["message"].string == "success" {
-            return json["data"].string("screen_name", "name").nilIfBlank ?? "抖音用户"
+            return json["data"].string("screen_name", "name").nilIfBlank ?? "Douyin user"
         }
-        return "抖音用户"
+        return "Douyin user"
     }
 
-    /// 作品链接：图文走 /note/，其余走 /video/（两者都能被 VideoLinkParser 识别）
+    /// Post links: image posts go to /note/, the rest to /video/ (both recognized by VideoLinkParser)
     static func workURL(id: String, note: Bool) -> String {
         "https://www.douyin.com/\(note ? "note" : "video")/\(id)"
     }
 
-    /// aweme/post 的一页或多页（也接受钩子脚本汇总后的同形 JSON）→ 作品条目，按 aweme_id 去重、保持顺序
+    /// One or more pages of aweme/post (also accepts the same-shaped JSON aggregated by the hook script) → post entries, deduped by aweme_id in order
     static func userPosts(_ pages: [JSON]) -> UserPosts {
         var entries: [VideoEntry] = []
         var seen = Set<String>()
@@ -105,13 +105,13 @@ extension DouyinParser {
         if cover.isEmpty { cover = video["origin_cover"]["url_list"][0].string }
         if cover.isEmpty { cover = aweme["images"][0]["url_list"][0].string }
         let desc = aweme["desc"].string.trimmed
-        let fallback = note ? "图文 \(id)" : "视频 \(id)"
+        let fallback = note ? "Image post \(id)" : "Video \(id)"
         let title = desc.isEmpty ? fallback : desc
         let duration: Double? = (!note && ms > 0) ? ms / 1000 : nil
         return VideoEntry(title: title, url: workURL(id: id, note: note), duration: duration, cover: cover)
     }
 
-    /// 图文：带 images（或 image_post_info.images），或 aweme_type 为图集类（2 / 68 / 150）
+    /// Image post: has images (or image_post_info.images), or aweme_type is a gallery type (2 / 68 / 150)
     static func isNote(_ aweme: JSON) -> Bool {
         if !aweme["images"].array.isEmpty { return true }
         if !aweme["image_post_info"]["images"].array.isEmpty { return true }
@@ -119,7 +119,7 @@ extension DouyinParser {
         return type == 2 || type == 68 || type == 150
     }
 
-    /// 网页标题「某某的抖音 - 抖音」→「某某」
+    /// Page title "某某的抖音 - 抖音" → "某某"
     static func nickname(fromPageTitle title: String) -> String {
         var t = title.trimmed
         if let r = t.range(of: " - 抖音", options: .backwards) { t = String(t[..<r.lowerBound]) }
@@ -129,7 +129,7 @@ extension DouyinParser {
 
     static let userCardSelector = #"[data-e2e="user-post-list"] li, a[href*="/video/"], a[href*="/note/"]"#
 
-    /// 钩子处理函数体（见 ProfileCollectionJS.hookScript）：只留下列表需要的字段，形状与接口原文一致
+    /// Hook handler body (see ProfileCollectionJS.hookScript): keeps only the fields the list needs, same shape as the raw API response
     static let userPostHandlerJS = #"""
     var list = root.aweme_list;
     if (!list || typeof list.length !== 'number') return false;
@@ -168,7 +168,7 @@ extension DouyinParser {
     """#
 }
 
-/// 应用层用的抖音登录态判断（解析器本身不公开）
+/// Douyin login-state check for the app layer (the parser itself isn't public)
 public enum DouyinAccount {
     public static func looksLoggedIn(cookie: String) -> Bool { DouyinParser.isLoggedIn(cookie: cookie) }
 }

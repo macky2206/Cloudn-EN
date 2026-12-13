@@ -5,15 +5,15 @@ import ImageIO
 import Photos
 import UniformTypeIdentifiers
 
-/// 实况照片：解析结果里实况图的视频部分与图片同名、加 `_live` 后缀（如 `作品_1.jpg` + `作品_1_live.mp4`）。
-/// 存相册时把两者配对：图片写入 Apple MakerNote 的内容标识（键 17），视频写入同一个
-/// `com.apple.quicktime.content.identifier` 和一条 still-image-time 元数据轨，再作为一张实况照片导入
+/// Live Photos: in resolve results, the video part of a Live Photo has the same name as the image plus a `_live` suffix (e.g. `post_1.jpg` + `post_1_live.mp4`).
+/// When saving to Photos the two are paired: the image gets the content identifier in Apple MakerNote (key 17), the video gets the same
+/// `com.apple.quicktime.content.identifier` and a still-image-time metadata track, then they're imported as one Live Photo
 enum LivePhoto {
     static let suffix = "_live"
     private static let videoExtensions = ["mov", "mp4", "m4v"]
     private static let imageExtensions = ["jpg", "jpeg", "png", "webp", "heic", "avif"]
 
-    /// 下载目录里与这个文件配对的另一半：(图片, 视频)；不是实况照片返回 nil
+    /// The other half paired with this file in the downloads folder: (image, video); nil if it isn't a Live Photo
     static func pair(for url: URL) -> (image: URL, video: URL)? {
         let dir = url.deletingLastPathComponent()
         let stem = url.deletingPathExtension().lastPathComponent
@@ -29,7 +29,7 @@ enum LivePhoto {
         return nil
     }
 
-    /// 这个文件是实况照片的一半（按名字判断，另一半可能还没下载完）
+    /// This file is half of a Live Photo (judged by name; the other half may not have finished downloading)
     static func partnerNames(for fileName: String) -> [String] {
         let stem = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension.lowercased()
@@ -41,12 +41,12 @@ enum LivePhoto {
         return []
     }
 
-    /// a 和 b 是同一张实况照片的两半（按文件名判断）
+    /// a and b are the two halves of the same Live Photo (judged by file name)
     static func isPartner(_ a: String, of b: String) -> Bool {
         partnerNames(for: b).contains { $0.caseInsensitiveCompare(a) == .orderedSame }
     }
 
-    /// 一对实况照片共用的名字（图片去掉扩展名）：两半算出来相同；不是实况照片的一半返回 nil
+    /// The name shared by a Live Photo pair (image without extension): both halves compute the same value; nil if not half of a Live Photo
     static func pairKey(for fileName: String) -> String? {
         let stem = (fileName as NSString).deletingPathExtension
         let ext = (fileName as NSString).pathExtension.lowercased()
@@ -69,11 +69,11 @@ enum LivePhoto {
         return nil
     }
 
-    // MARK: 存入相册
+    // MARK: Save to Photos
 
     static func save(image: URL, video: URL) async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
-        guard status == .authorized || status == .limited else { throw LiveError("没有相册权限，请在系统设置中允许") }
+        guard status == .authorized || status == .limited else { throw LiveError("No Photos permission; allow it in system Settings") }
         let identifier = UUID().uuidString
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("live-\(identifier)", isDirectory: true)
         try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
@@ -91,11 +91,11 @@ enum LivePhoto {
         }
     }
 
-    /// 转成 JPEG 并在 MakerNote 里写入内容标识
+    /// Convert to JPEG and write the content identifier into MakerNote
     static func writeImage(_ source: URL, to output: URL, identifier: String) throws {
         guard let src = CGImageSourceCreateWithURL(source as CFURL, nil), CGImageSourceGetCount(src) > 0,
               let dest = CGImageDestinationCreateWithURL(output as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {
-            throw LiveError("实况照片的图片无法读取")
+            throw LiveError("Couldn't read the Live Photo image")
         }
         var properties = (CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]) ?? [:]
         var maker = (properties[kCGImagePropertyMakerAppleDictionary] as? [String: Any]) ?? [:]
@@ -103,13 +103,13 @@ enum LivePhoto {
         properties[kCGImagePropertyMakerAppleDictionary] = maker
         properties[kCGImageDestinationLossyCompressionQuality] = 0.95
         CGImageDestinationAddImageFromSource(dest, src, 0, properties as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { throw LiveError("实况照片的图片写入失败") }
+        guard CGImageDestinationFinalize(dest) else { throw LiveError("Failed to write the Live Photo image") }
     }
 
-    /// 原样复制音视频（不重编码）成 MOV，写入内容标识与 still-image-time 元数据
+    /// Copy audio/video as-is (no re-encoding) into a MOV, writing the content identifier and still-image-time metadata
     static func writeVideo(_ source: URL, to output: URL, identifier: String) async throws {
         let asset = AVURLAsset(url: source)
-        guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else { throw LiveError("实况照片的视频无法读取") }
+        guard let videoTrack = try await asset.loadTracks(withMediaType: .video).first else { throw LiveError("Couldn't read the Live Photo video") }
         let reader = try AVAssetReader(asset: asset)
         let writer = try AVAssetWriter(outputURL: output, fileType: .mov)
 
@@ -126,7 +126,7 @@ enum LivePhoto {
                                          sourceFormatHint: try await videoTrack.load(.formatDescriptions).first)
         videoIn.transform = try await videoTrack.load(.preferredTransform)
         videoIn.expectsMediaDataInRealTime = false
-        guard reader.canAdd(videoOut), writer.canAdd(videoIn) else { throw LiveError("实况照片的视频格式不支持") }
+        guard reader.canAdd(videoOut), writer.canAdd(videoIn) else { throw LiveError("Unsupported Live Photo video format") }
         reader.add(videoOut)
         writer.add(videoIn)
         pairs.append((videoOut, videoIn))
@@ -142,7 +142,7 @@ enum LivePhoto {
             }
         }
 
-        // still-image-time：告诉相册哪一帧对应静态图
+        // still-image-time: tells Photos which frame matches the still image
         let stillKey = "com.apple.quicktime.still-image-time"
         let spec: [String: Any] = [
             kCMMetadataFormatDescriptionMetadataSpecificationKey_Identifier as String: "mdta/\(stillKey)",
@@ -153,11 +153,11 @@ enum LivePhoto {
                                                                     metadataSpecifications: [spec] as CFArray, formatDescriptionOut: &description)
         let metadataIn = AVAssetWriterInput(mediaType: .metadata, outputSettings: nil, sourceFormatHint: description)
         let adaptor = AVAssetWriterInputMetadataAdaptor(assetWriterInput: metadataIn)
-        guard writer.canAdd(metadataIn) else { throw LiveError("实况照片的视频写入失败") }
+        guard writer.canAdd(metadataIn) else { throw LiveError("Failed to write the Live Photo video") }
         writer.add(metadataIn)
 
         guard reader.startReading(), writer.startWriting() else {
-            throw LiveError("实况照片的视频处理失败：\(writer.error?.localizedDescription ?? reader.error?.localizedDescription ?? "未知错误")")
+            throw LiveError("Failed to process the Live Photo video: \(writer.error?.localizedDescription ?? reader.error?.localizedDescription ?? "unknown error")")
         }
         writer.startSession(atSourceTime: .zero)
 
@@ -169,9 +169,9 @@ enum LivePhoto {
         adaptor.append(AVTimedMetadataGroup(items: [stillItem], timeRange: CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 100))))
         metadataIn.markAsFinished()
 
-        // 各轨同时喂数据（写入器要求交错，逐轨写完会卡住）。
-        // append 失败（写入器出错）后 isReadyForMoreMediaData 不会再变回 true、回调也不再来：
-        // 必须当场结束这一轨，否则 group 永远等不齐，整个保存卡死
+        // Feed all tracks at once (the writer requires interleaving; writing one track at a time would stall).
+        // After an append fails (writer error), isReadyForMoreMediaData never turns true again and the callback stops coming:
+        // the track must be finished on the spot, or the group never completes and the whole save hangs
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             let group = DispatchGroup()
             for (index, (out, input)) in pairs.enumerated() {
@@ -191,7 +191,7 @@ enum LivePhoto {
             }
             group.notify(queue: .global()) { cont.resume() }
         }
-        // 写入器已失败时调用 finishWriting 会抛 Objective-C 异常（直接崩溃）：只在仍在写入时收尾
+        // Calling finishWriting after the writer has failed throws an Objective-C exception (an outright crash): only finish while still writing
         if writer.status == .writing, reader.status != .failed {
             await writer.finishWriting()
         } else if writer.status == .writing {
@@ -199,11 +199,11 @@ enum LivePhoto {
         }
         reader.cancelReading()
         if writer.status != .completed {
-            throw LiveError("实况照片的视频写入失败：\(writer.error?.localizedDescription ?? "未知错误")")
+            throw LiveError("Failed to write the Live Photo video: \(writer.error?.localizedDescription ?? "unknown error")")
         }
     }
 
-    /// 每一轨喂数据的状态与轨道句柄（只在该轨自己的串行队列上访问）
+    /// Feeding state and track handles for each track (accessed only on that track's own serial queue)
     private final class FeedState: @unchecked Sendable {
         let out: AVAssetReaderTrackOutput
         let input: AVAssetWriterInput
@@ -225,14 +225,14 @@ enum LivePhoto {
 }
 
 extension MediaTools {
-    /// 存相册：实况照片的任一半都按实况照片存（图片 + 视频配对），否则按原样存。返回给用户看的提示
+    /// Save to Photos: either half of a Live Photo is saved as a Live Photo (image + video paired), otherwise as-is. Returns the message shown to the user
     @discardableResult
     static func saveToPhotosSmart(_ url: URL) async throws -> String {
         if let pair = LivePhoto.pair(for: url) {
             try await LivePhoto.save(image: pair.image, video: pair.video)
-            return "已保存为实况照片"
+            return "Saved as Live Photo"
         }
         try await saveToPhotos(url)
-        return "已保存到相册"
+        return "Saved to Photos"
     }
 }

@@ -1,14 +1,14 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// GitHub 链接解析、仓库浏览与 Release 下载，参考 YunX（AGPL-3.0）的 GitHubLinkParser / GitHubApi / UpdateChecker.mirrorUrl。
+// GitHub link parsing, repository browsing and release downloads, based on YunX's (AGPL-3.0) GitHubLinkParser / GitHubApi / UpdateChecker.mirrorUrl.
 import Foundation
 
-/// 识别出的 GitHub 链接
+/// A recognized GitHub link
 public enum GitHubLink: Hashable, Sendable {
-    /// 文件直链（raw / releases/download / github.com/…/raw/…），直接下载
+    /// Direct file link (raw / releases/download / github.com/…/raw/…), downloaded directly
     case file(url: String, name: String)
-    /// 仓库（可带 tree/blob/releases 等子路径）
+    /// Repository (optionally with tree/blob/releases subpaths)
     case repository(owner: String, repo: String, subPath: String?)
-    /// 用户或组织主页
+    /// User or organization profile
     case account(owner: String)
 
     static let rawRx = Rx(#"raw\.githubusercontent\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/[^/]+/(.+)"#, ignoreCase: true)
@@ -16,14 +16,14 @@ public enum GitHubLink: Hashable, Sendable {
     static let githubRawRx = Rx(#"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/raw/[^/]+/(.+)"#, ignoreCase: true)
     static let repoRx = Rx(#"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:/([^\s]*))?"#, ignoreCase: true)
     static let accountRx = Rx(#"github\.com/([A-Za-z0-9_.-]+)/?(?:[?#]|$)"#, ignoreCase: true)
-    /// github.com 自身的功能页，不是用户 / 组织
+    /// github.com's own feature pages, not users / organizations
     static let specialPaths: Set<String> = [
         "features", "topics", "trending", "collections", "events", "sponsors", "about", "pricing", "login", "signup", "join",
         "marketplace", "explore", "notifications", "settings", "new", "orgs", "sites", "customer-stories", "team", "enterprise",
         "readme", "contact", "security", "resources", "search", "apps", "codespaces"
     ]
 
-    /// 从一段文本里识别 GitHub 链接；优先级：文件直链 > 仓库 > 账号
+    /// Recognize a GitHub link in some text; priority: direct file link > repository > account
     public static func parse(_ text: String) -> GitHubLink? {
         guard var url = ShareLinkParser.firstURL(in: text) else { return nil }
         while let last = url.last, "。，,；;)]}\"'".contains(last) { url.removeLast() }
@@ -57,18 +57,18 @@ public struct GitHubRepo: Equatable, Sendable, Identifiable {
     public let defaultBranch: String
     public let stars: Int
     public let updatedAt: String
-    /// 私有仓库：附件要带 Token 走 API 地址下载
+    /// Private repos: assets must be downloaded via the API URL with a token
     public var isPrivate = false
 }
 
-/// 仓库目录项
+/// Repository directory entry
 public struct GitHubEntry: Equatable, Sendable, Identifiable {
     public var id: String { path }
     public let name: String
     public let path: String
     public let isDirectory: Bool
     public let size: Int64
-    /// 文件的 raw 下载地址（目录为空）
+    /// The file's raw download URL (empty for directories)
     public let downloadURL: String
 }
 
@@ -78,10 +78,10 @@ public struct GitHubAsset: Equatable, Sendable, Identifiable {
     public let size: Int64
     public let url: String
     public let downloads: Int
-    /// API 地址（/releases/assets/<id>）：私有仓库的附件只能带 Token 从这里下载
+    /// API URL (/releases/assets/<id>): private repo assets can only be downloaded from here with a token
     public var apiURL: String = ""
 
-    /// 私有仓库附件的下载请求：带 Token、要求原始字节；服务端 302 到签名的存储地址，跳转时下载会话会去掉 Authorization
+    /// Download request for a private repo asset: with token, requesting raw bytes; the server 302s to a signed storage URL, and the download session drops Authorization on redirect
     public func privateDownloadHeaders(token: String) -> [String: String] {
         ["Authorization": "Bearer " + token, "Accept": "application/octet-stream", "User-Agent": "Cloudn-iOS"]
     }
@@ -97,7 +97,7 @@ public struct GitHubRelease: Equatable, Sendable, Identifiable {
     public let assets: [GitHubAsset]
 }
 
-/// GitHub REST API（匿名 60 次 / 小时；配置 Token 后 5000 次 / 小时）。Token 只用于提高限额，不会写进日志
+/// GitHub REST API (60 requests / hour anonymously; 5000 / hour with a token). The token only raises the limit and is never written to logs
 public struct GitHubClient: Sendable {
     public let token: String
     let client: HTTPClient
@@ -113,12 +113,12 @@ public struct GitHubClient: Sendable {
         Self.parseRepo(try await get("/repos/\(owner)/\(repo)"))
     }
 
-    /// 目录内容（path 为空表示仓库根目录）
+    /// Directory contents (empty path means the repo root)
     public func contents(_ owner: String, _ repo: String, path: String, ref: String) async throws -> [GitHubEntry] {
         let encoded = path.split(separator: "/").map { String($0).addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }
             .joined(separator: "/")
         let json = try await get("/repos/\(owner)/\(repo)/contents/\(encoded)?ref=\(ref.urlQueryEncoded)")
-        // 指向文件时返回单个对象
+        // Returns a single object when pointing at a file
         let items = json.isArray ? json.array : [json]
         return items.map(Self.parseEntry).sorted { a, b in
             if a.isDirectory != b.isDirectory { return a.isDirectory }
@@ -130,15 +130,15 @@ public struct GitHubClient: Sendable {
         try await get("/repos/\(owner)/\(repo)/releases?per_page=50").array.filter { !$0["draft"].bool }.map(Self.parseRelease)
     }
 
-    /// 用户或组织的公开仓库（按更新时间排序）
+    /// Public repos of a user or organization (sorted by update time)
     public func repositories(of owner: String) async throws -> [GitHubRepo] {
         try await get("/users/\(owner)/repos?per_page=100&sort=updated").array.map(Self.parseRepo)
     }
 
-    /// 校验 Token：返回登录名
+    /// Verify a token: returns the login name
     public func validate() async throws -> String {
         let login = try await get("/user")["login"].string
-        guard !login.isEmpty else { throw CloudnError("Token 无效") }
+        guard !login.isEmpty else { throw CloudnError("Invalid token") }
         return login
     }
 
@@ -153,11 +153,11 @@ public struct GitHubClient: Sendable {
     static func error(_ r: HTTPResponse) -> CloudnError {
         let msg = r.json?["message"].string ?? ""
         switch r.status {
-        case 401: return CloudnError("GitHub Token 无效或已过期")
+        case 401: return CloudnError("GitHub token is invalid or expired")
         case 403 where msg.lowercased().contains("rate limit") || r.header("x-ratelimit-remaining") == "0":
-            return CloudnError("GitHub 接口调用次数已达上限，请稍后再试，或在设置中填写 GitHub Token")
-        case 404: return CloudnError("GitHub 上找不到该仓库或路径（私有仓库需要有权限的 Token）")
-        default: return CloudnError(msg.isEmpty ? "GitHub 请求失败（HTTP \(r.status)）" : "GitHub：\(msg)")
+            return CloudnError("GitHub API rate limit reached; try again later, or enter a GitHub token in Settings")
+        case 404: return CloudnError("Repository or path not found on GitHub (private repos need a token with access)")
+        default: return CloudnError(msg.isEmpty ? "GitHub request failed (HTTP \(r.status))" : "GitHub: \(msg)")
         }
     }
 
@@ -183,9 +183,9 @@ public struct GitHubClient: Sendable {
     }
 }
 
-/// GitHub 下载镜像（可选，仅使用用户自己填写的前缀，不内置任何第三方镜像）：给 GitHub 下载地址加前缀
+/// GitHub download mirror (optional; only uses a prefix the user entered, no built-in third-party mirrors): prefixes GitHub download URLs
 public enum GitHubMirror {
-    /// prefix 为空串时原样返回；只处理 GitHub 自己的下载地址
+    /// Returned as-is when prefix is empty; only handles GitHub's own download URLs
     public static func apply(_ url: String, prefix: String) -> String {
         let p = prefix.trimmed
         guard !p.isEmpty, let host = URL(string: url)?.host?.lowercased(),

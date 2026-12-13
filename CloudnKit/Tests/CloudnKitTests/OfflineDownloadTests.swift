@@ -1,9 +1,9 @@
 import XCTest
 @testable import CloudnKit
 
-/// 迅雷 / 115 / 123 / 光鸭 / 百度 / 夸克离线下载：请求体构造与任务列表解析（纯逻辑，不联网）
+/// Xunlei / 115 / 123 / GuangYa / Baidu / Quark offline downloads: request body construction and task list parsing (pure logic, offline)
 final class OfflineDownloadTests: XCTestCase {
-    // MARK: 迅雷
+    // MARK: Xunlei
 
     func testXunleiOfflineRequests() {
         XCTAssertEqual(XunleiResolver.offlineAddBody(url: "magnet:?xt=urn:btih:abc", parent: "VP1").text,
@@ -50,11 +50,11 @@ final class OfflineDownloadTests: XCTestCase {
         XCTAssertEqual(try Pan115Resolver.parseOfflineAddResult(ok), "movie")
         let quota = JSON(text: #"{"state":true,"result":[{"state":false,"errcode":10010,"error_msg":"quota"}]}"#)!
         XCTAssertThrowsError(try Pan115Resolver.parseOfflineAddResult(quota)) { error in
-            XCTAssertEqual((error as? CloudnError)?.message, "离线配额已用完，需要会员")
+            XCTAssertEqual((error as? CloudnError)?.message, "Offline quota used up; membership required")
         }
         let exists = JSON(text: #"{"state":false,"errno":10008,"error":"任务已存在"}"#)!
         XCTAssertThrowsError(try Pan115Resolver.parseOfflineAddResult(exists)) { error in
-            XCTAssertEqual((error as? CloudnError)?.message, "该任务已存在")
+            XCTAssertEqual((error as? CloudnError)?.message, "This task already exists")
         }
     }
 
@@ -72,7 +72,7 @@ final class OfflineDownloadTests: XCTestCase {
         XCTAssertEqual(tasks[0], OfflineTask(id: "h1", name: "A", progress: 0.125, size: 2048, state: .running, folderId: "99"))
         XCTAssertEqual(tasks[1].name, "http://x/b")
         XCTAssertEqual(tasks[1].state, .done)
-        XCTAssertEqual(tasks[2].state, .failed("离线下载失败"))
+        XCTAssertEqual(tasks[2].state, .failed("Offline download failed"))
         XCTAssertEqual(tasks[3].state, .waiting)
     }
 
@@ -111,11 +111,11 @@ final class OfflineDownloadTests: XCTestCase {
         XCTAssertEqual(tasks[0], OfflineTask(id: "1", name: "a", progress: 0.25, size: 100, state: .running, folderId: "12"))
         XCTAssertEqual(tasks[1].state, .done)
         XCTAssertEqual(tasks[1].progress, 1)
-        XCTAssertEqual(tasks[2].state, .failed("离线下载失败"))
+        XCTAssertEqual(tasks[2].state, .failed("Offline download failed"))
         XCTAssertEqual(tasks[2].progress, 0.4)
     }
 
-    // MARK: 光鸭
+    // MARK: GuangYa
 
     func testGuangYaOfflineCreateBody() {
         let bt = JSON(text: #"{"resType":2,"url":"magnet:?xt=urn:btih:N","btResInfo":{"fileName":"剧集","subfiles":[{"fileIndex":3},{"fileName":"x"}]}}"#)!
@@ -141,11 +141,11 @@ final class OfflineDownloadTests: XCTestCase {
         XCTAssertEqual(tasks.count, 4)
         XCTAssertEqual(tasks[0], OfflineTask(id: "g1", name: "a", progress: 0.3, size: 10, state: .running))
         XCTAssertEqual(tasks[1].state, .done)
-        XCTAssertEqual(tasks[2].state, .failed("任务已取消"))
+        XCTAssertEqual(tasks[2].state, .failed("Task cancelled"))
         XCTAssertEqual(tasks[3].state, .waiting)
     }
 
-    // MARK: 百度
+    // MARK: Baidu
 
     func testBaiduOfflineParams() {
         func q(_ p: [(String, String)]) -> [String: String] { Dictionary(p, uniquingKeysWith: { _, b in b }) }
@@ -168,7 +168,7 @@ final class OfflineDownloadTests: XCTestCase {
     func testBaiduOfflineErrors() {
         XCTAssertNoThrow(try BaiduResolver.checkCloudDl(JSON(text: #"{"task_id":1,"request_id":2}"#)!))
         XCTAssertThrowsError(try BaiduResolver.checkCloudDl(JSON(text: #"{"error_code":36016,"error_msg":"task already exist"}"#)!)) {
-            XCTAssertEqual(($0 as? CloudnError)?.message, "该任务已存在")
+            XCTAssertEqual(($0 as? CloudnError)?.message, "This task already exists")
         }
         XCTAssertThrowsError(try BaiduResolver.checkCloudDl(JSON(text: #"{"error_code":36099,"error_msg":"unknown"}"#)!)) {
             XCTAssertEqual(($0 as? CloudnError)?.message, "unknown")
@@ -190,7 +190,7 @@ final class OfflineDownloadTests: XCTestCase {
         XCTAssertEqual(tasks[0].folderId, "/下载")
         XCTAssertEqual(tasks[1].name, "http://x/b")
         XCTAssertEqual(tasks[1].progress, 1)
-        XCTAssertEqual(tasks[2].state, .failed("网盘空间不足"))
+        XCTAssertEqual(tasks[2].state, .failed("Not enough drive space"))
 
         let detail = JSON(text: #"{"task_info":{"11":{"status":"1","file_size":"400","finished_size":"100","task_name":"a.iso","save_path":"/下载"}}}"#)!
         tasks = BaiduResolver.mergeQueryTask(tasks, detail)
@@ -198,10 +198,10 @@ final class OfflineDownloadTests: XCTestCase {
         XCTAssertEqual(tasks[1].id, "12")
     }
 
-    // MARK: 夸克
+    // MARK: Quark
 
     func testQuarkWGEnvelope() {
-        // 公开的测试向量（qrypt / QuarkPlusPlus）
+        // Public test vectors (qrypt / QuarkPlusPlus)
         XCTAssertEqual(QuarkFamilyResolver.wgEncrypt("hello"), "NxTFGiL/qySwJSpexPNDuS1r")
         XCTAssertEqual(QuarkFamilyResolver.wgDecrypt("NxTFGiL/qySwJSpexPNDuS1r"), "hello")
         let body = QuarkFamilyResolver.offlineSubmitBody(token: "tk_m", pdirFid: "0", files: [0, 2]).text
@@ -236,12 +236,12 @@ final class OfflineDownloadTests: XCTestCase {
         XCTAssertEqual(tasks.count, 3)
         XCTAssertEqual(tasks[0], OfflineTask(id: "q1", name: "电影", progress: 0.25, size: 0, state: .running))
         XCTAssertEqual(tasks[1], OfflineTask(id: "q2", name: "b.mkv", progress: 1, size: 42, state: .done, folderId: "d9"))
-        XCTAssertEqual(tasks[2].state, .failed("离线下载失败"))
+        XCTAssertEqual(tasks[2].state, .failed("Offline download failed"))
 
         XCTAssertNoThrow(try QuarkFamilyResolver.checkOffline(JSON(text: #"{"status":200,"code":0,"data":{}}"#)!, status: 200, fallback: "x"))
         XCTAssertNoThrow(try QuarkFamilyResolver.checkOffline(JSON(text: #"{"task_id":"q","status":2,"code":0}"#)!, status: 200, fallback: "x"))
         XCTAssertThrowsError(try QuarkFamilyResolver.checkOffline(JSON(text: #"{"status":400,"code":32007,"message":"dup"}"#)!, status: 400, fallback: "x")) {
-            XCTAssertEqual(($0 as? CloudnError)?.message, "该任务已存在")
+            XCTAssertEqual(($0 as? CloudnError)?.message, "This task already exists")
         }
     }
 

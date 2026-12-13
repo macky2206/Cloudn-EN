@@ -1,14 +1,14 @@
 import XCTest
 @testable import CloudnKit
 
-/// 在线巡检（网盘）：用公开分享验证 Google 云端硬盘、OneDrive、阿里云盘的接口没变。
-/// 只在 CLOUDN_LIVE=1 时运行（.github/workflows/live.yml）。Google 链接取自 gdown 的测试用例。
+/// Online check (drives): verify with public shares that the Google Drive, OneDrive and Aliyun Drive APIs haven't changed.
+/// Only runs when CLOUDN_LIVE=1 (.github/workflows/live.yml). Google links are from gdown's test cases.
 final class LiveDriveTests: XCTestCase {
     private let resolvers = ShareResolvers(credentials: NoCredentials())
 
     override func setUpWithError() throws {
         guard ProcessInfo.processInfo.environment["CLOUDN_LIVE"] == "1" else {
-            throw XCTSkip("在线巡检只在 CLOUDN_LIVE=1 时运行")
+            throw XCTSkip("The online check only runs when CLOUDN_LIVE=1")
         }
     }
 
@@ -16,12 +16,12 @@ final class LiveDriveTests: XCTestCase {
         let (session, files) = try await open("https://drive.google.com/drive/folders/15uNXeRBIhVvZJIhL4yTw4IsStMhUaaxl")
         XCTAssertEqual(session.title, "gdown")
         XCTAssertTrue(files.contains { $0.isDirectory && $0.name == "files_100" })
-        // 子目录：100 个文件全部列出（页面一次给全）
+        // Subfolder: all 100 files listed (the page gives them all at once)
         let sub = try XCTUnwrap(files.first { $0.name == "files_100" })
         let children = try await resolver(.gdrive).list(session, dirId: sub.fid)
-        report("Google 子目录", "\(children.count) 项，" + children.prefix(3).map { "\($0.name)(\($0.size))" }.joined(separator: " "))
+        report("Google subfolder", "\(children.count) items, " + children.prefix(3).map { "\($0.name)(\($0.size))" }.joined(separator: " "))
         XCTAssertEqual(children.count, 100)
-        // 这个目录里都是空文件：取链不能因为探测不到大小而失败
+        // This folder holds only empty files: getting links mustn't fail because the size can't be probed
         let empty = try XCTUnwrap(children.first)
         let emptyLink = try await resolver(.gdrive).downloadLink(session, file: empty)
         XCTAssertEqual(emptyLink.size, 0)
@@ -44,7 +44,7 @@ final class LiveDriveTests: XCTestCase {
         XCTAssertEqual(files.first?.name.hasSuffix(".pptx"), true, files.first?.name ?? "")
     }
 
-    /// 个人版普通分享（项目作者提供的测试分享）
+    /// A regular personal share (test share provided by the project author)
     func testOneDrivePersonal() async throws {
         let (session, files) = try await open("https://1drv.ms/i/c/2cfe0cfed29e6708/IQCZyIbnV7DzSL60RKz3-HRoAS1sWyDMF2wmjyFX2B-MOok")
         let first = try await firstFile(session, in: files)
@@ -54,7 +54,7 @@ final class LiveDriveTests: XCTestCase {
         try await assertRange(link)
     }
 
-    /// 项目作者提供的测试文件夹
+    /// Test folder provided by the project author
     func testGoogleFolderOwner() async throws {
         let (session, files) = try await open("https://drive.google.com/drive/folders/1kMqRu5L3V13dzxD16dEPiHKRX49TzVN7")
         XCTAssertFalse(files.isEmpty, session.title)
@@ -85,22 +85,22 @@ final class LiveDriveTests: XCTestCase {
         try await assertRange(link)
     }
 
-    /// 个人版设了密码的分享：不给密码时要提示填写密码
+    /// A personal share with a password: without the password it must ask for it
     func testOneDrivePersonalPassword() async throws {
         let share = try XCTUnwrap(ShareLinkParser.parse("https://1drv.ms/f/c/05b6df5b859ecdde/IgBLUOUDkt5bQ4S80HI2Gb_7AZW-uXoxuXuFPXCrwOUrBPo?e=6fBF22"))
         do {
             _ = try await resolver(.onedrive).openSession(share, pwd: nil)
-            XCTFail("应要求密码")
+            XCTFail("should require a password")
         } catch {
-            report("OneDrive 个人版密码", error.localizedDescription)
-            XCTAssertTrue(error.localizedDescription.contains("密码"), error.localizedDescription)
+            report("OneDrive personal password", error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.localizedCaseInsensitiveContains("password"), error.localizedDescription)
         }
-        // 错误密码：要能走到密码页并报密码错误（而不是解析失败）
+        // Wrong password: must reach the password page and report a wrong password (not a parse failure)
         do {
             _ = try await resolver(.onedrive).openSession(share, pwd: "wrong-password")
-            XCTFail("错误密码不应成功")
+            XCTFail("a wrong password shouldn't succeed")
         } catch {
-            report("OneDrive 个人版错误密码", error.localizedDescription)
+            report("OneDrive personal wrong password", error.localizedDescription)
         }
     }
 
@@ -109,20 +109,20 @@ final class LiveDriveTests: XCTestCase {
         XCTAssertEqual(session.title, "MediaGo")
         let folder = try XCTUnwrap(files.first { $0.isDirectory })
         let children = try await resolver(.aliyun).list(session, dirId: folder.fid)
-        report("阿里云盘子目录", children.map(\.name).joined(separator: "、"))
+        report("Aliyun Drive subfolder", children.map(\.name).joined(separator: ", "))
         XCTAssertFalse(children.isEmpty)
-        // 未登录取链要提示登录
+        // Getting a link while not signed in must ask to sign in
         if let file = try await firstFile(session, in: children) {
             do {
                 _ = try await resolver(.aliyun).downloadLink(session, file: file)
-                XCTFail("未登录不应拿到直链")
+                XCTFail("shouldn't get a direct link when not signed in")
             } catch {
-                XCTAssertTrue(error.localizedDescription.contains("登录"), error.localizedDescription)
+                XCTAssertTrue(error.localizedDescription.localizedCaseInsensitiveContains("sign in"), error.localizedDescription)
             }
         }
     }
 
-    // MARK: 工具
+    // MARK: Helpers
 
     private func resolver(_ p: SharePlatform) -> ShareResolver { resolvers.resolver(for: p)! }
 
@@ -131,7 +131,7 @@ final class LiveDriveTests: XCTestCase {
         let r = resolver(share.platform)
         let session = try await r.openSession(share, pwd: nil)
         let files = try await r.list(session, dirId: session.rootId)
-        report(share.platform.displayName, "\(session.title)：\(files.count) 项 " + files.prefix(4).map { "\($0.name)(\($0.size))" }.joined(separator: " "))
+        report(share.platform.displayName, "\(session.title): \(files.count) items " + files.prefix(4).map { "\($0.name)(\($0.size))" }.joined(separator: " "))
         return (session, files)
     }
 
@@ -141,17 +141,17 @@ final class LiveDriveTests: XCTestCase {
         return try await firstFile(session, in: resolver(session.platform).list(session, dirId: dir.fid), depth: depth + 1)
     }
 
-    /// 直链支持断点：取第 1 个字节返回 206
+    /// The direct link supports resuming: requesting the first byte returns 206
     private func assertRange(_ link: DownloadLink, file: StaticString = #filePath, line: UInt = #line) async throws {
         var headers = link.headers.map { ($0.key, $0.value) }
         headers.append(("Range", "bytes=0-0"))
         let r = try await HTTPClient.shared.send(HTTPRequest(url: link.url, headers: headers))
-        report(link.fileName, "直链 HTTP \(r.status) \(r.header("Content-Range") ?? "")")
-        XCTAssertEqual(r.status, 206, "\(link.fileName) 直链不支持断点：HTTP \(r.status)", file: file, line: line)
+        report(link.fileName, "Direct link HTTP \(r.status) \(r.header("Content-Range") ?? "")")
+        XCTAssertEqual(r.status, 206, "\(link.fileName) direct link doesn't support resuming: HTTP \(r.status)", file: file, line: line)
     }
 
     private func report(_ name: String, _ detail: String) {
-        print("[live] \(name)：\(detail)")
+        print("[live] \(name): \(detail)")
         guard let path = ProcessInfo.processInfo.environment["CLOUDN_LIVE_REPORT"] else { return }
         let line = "| \(name) | ℹ️ | \(detail.replacingOccurrences(of: "|", with: "/")) |\n"
         if let h = FileHandle(forWritingAtPath: path) {

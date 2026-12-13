@@ -2,34 +2,34 @@
 import XCTest
 @testable import CloudnKit
 
-/// 批量解析的实时进度：接收方本身、任务局部值的传递、各平台翻页循环（离线，假数据源）
+/// Live progress of batch parsing: the receiver itself, passing of task-local values, each platform's paging loop (offline, fake data sources)
 final class CollectionProgressTests: XCTestCase {
     private func json(_ text: String) -> JSON {
         guard let j = JSON(text: text) else {
-            XCTFail("fixture 不是合法 JSON")
+            XCTFail("fixture isn't valid JSON")
             return JSON(nil)
         }
         return j
     }
 
-    // MARK: 接收方
+    // MARK: Receiver
 
     func testReportIsMonotonicAndKeepsTotal() {
         let progress = CollectionProgress()
         XCTAssertNil(progress.latest)
         progress.report(fetched: 10)
         XCTAssertEqual(progress.latest, .init(fetched: 10))
-        // 换一种取法重来时不倒退
+        // Doesn't go backwards when retrying with another method
         progress.report(fetched: 4)
         XCTAssertEqual(progress.latest, .init(fetched: 10))
         progress.report(fetched: 20, total: 356)
         XCTAssertEqual(progress.latest, .init(fetched: 20, total: 356))
-        // 没带总数沿用上次的；0 不算总数
+        // Without a total, the previous one is kept; 0 doesn't count as a total
         progress.report(fetched: 30)
         XCTAssertEqual(progress.latest, .init(fetched: 30, total: 356))
         progress.report(fetched: 31, total: 0)
         XCTAssertEqual(progress.latest, .init(fetched: 31, total: 356))
-        // 实际拿到的比报告的总数多（总数不含隐藏项等）：总数跟上
+        // Actually fetched more than the reported total (the total excludes hidden items etc.): the total catches up
         progress.report(fetched: 400)
         XCTAssertEqual(progress.latest, .init(fetched: 400, total: 400))
     }
@@ -37,13 +37,13 @@ final class CollectionProgressTests: XCTestCase {
     func testUpdatesKeepNewestAndFinish() async {
         let progress = CollectionProgress()
         for n in 1...50 { progress.report(fetched: n, total: 50) }
-        progress.report(fetched: 50, total: 50) // 没有变化不发
+        progress.report(fetched: 50, total: 50) // no change, not sent
         progress.finish()
         var received: [CollectionProgress.Snapshot] = []
         for await s in progress.updates { received.append(s) }
-        // 消费者没跟上：只留下最新一条，流在 finish 后结束
+        // The consumer fell behind: only the latest is kept, and the stream ends after finish
         XCTAssertEqual(received, [.init(fetched: 50, total: 50)])
-        // 结束后的报告仍记录，但不再发出
+        // Reports after finishing are still recorded but no longer sent
         progress.report(fetched: 60)
         XCTAssertEqual(progress.latest?.fetched, 60)
     }
@@ -76,14 +76,14 @@ final class CollectionProgressTests: XCTestCase {
         }
         progress.report(fetched: 1)
         consumer.cancel()
-        // 没有 finish：取消消费者本身就能让 for await 结束
+        // Without finish: cancelling the consumer itself ends the for await
         _ = await consumer.value
         progress.report(fetched: 2)
         XCTAssertEqual(progress.latest?.fetched, 2)
     }
 
     func testTaskLocalReachesChildTasksAndIsOptional() async {
-        // 没有接收方时报告是空操作
+        // Reporting without a receiver is a no-op
         CollectionProgress.report(fetched: 5)
         XCTAssertFalse(CollectionProgress.isStopRequested)
 
@@ -115,9 +115,9 @@ final class CollectionProgressTests: XCTestCase {
         XCTAssertNil(CollectionProgress.snapshot(fromScriptValue: #"{"total":9}"#))
     }
 
-    // MARK: 快手主页翻页
+    // MARK: Kuaishou profile paging
 
-    /// 第 i 页（从 0 起）：每页 size 个作品，最后一页 pcursor 为 no_more；第二页带一个与第一页重复的作品
+    /// Page i (from 0): size posts per page, the last page's pcursor is no_more; the second page has one post duplicated from the first
     private func kuaishouPage(_ i: Int, pages: Int, size: Int = 18) -> JSON {
         var ids = (0..<size).map { "3x\(i)_\($0)" }
         if i == 1 { ids[0] = "3x0_0" }
@@ -140,7 +140,7 @@ final class CollectionProgressTests: XCTestCase {
         }
         XCTAssertEqual(pages.count, 4)
         XCTAssertEqual(cursors, ["", "cursor1", "cursor2", "cursor3"])
-        // 每页报一次去重后的数（第二页有一个重复）
+        // One report per page with the deduplicated count (the second page has one duplicate)
         XCTAssertEqual(seenBeforeFetch, [0, 18, 35, 53])
         XCTAssertEqual(progress.latest, .init(fetched: 71))
         XCTAssertEqual(KuaishouParser.profilePosts(pages).entries.count, 71)
@@ -161,7 +161,7 @@ final class CollectionProgressTests: XCTestCase {
         XCTAssertEqual(progress.latest?.fetched, 35)
         XCTAssertTrue(KuaishouParser.profilePosts(pages).hasMore)
 
-        // 请求失败 / 要求验证即停，没有接收方也照常工作
+        // Stops on request failure / verification required, and works as usual without a receiver
         var failing = 0
         let partial = await KuaishouParser.collectProfilePages { _ in
             failing += 1
@@ -185,9 +185,9 @@ final class CollectionProgressTests: XCTestCase {
         XCTAssertEqual(progress.latest?.fetched, ProfileCollectionJS.maxItems)
     }
 
-    // MARK: 抖音主页（隐藏浏览器）
+    // MARK: Douyin profile (hidden browser)
 
-    /// 假的隐藏浏览器：带进度的版本按顺序报几次脚本返回值，再返回汇总好的作品列表
+    /// Fake hidden browser: the progress version reports the script's return values a few times in order, then returns the combined post list
     private struct FakeExtractor: WebPageExtractor {
         let scriptValues: [Int]
         let payload: String
@@ -200,7 +200,7 @@ final class CollectionProgressTests: XCTestCase {
 
         func extract(url: String, userAgent: String, cookie: String, documentStartScripts: [String],
                      readyScript: String, extractScript: String, timeout: TimeInterval) async -> String? {
-            XCTFail("批量应走带进度的 extract")
+            XCTFail("batch should use the extract with progress")
             return nil
         }
 
@@ -252,10 +252,10 @@ final class CollectionProgressTests: XCTestCase {
         XCTAssertTrue(recorder.stopSeen)
         XCTAssertEqual(result.entries.count, 36)
         XCTAssertEqual(result.notice, ProfileCollectionJS.stoppedNotice(36))
-        XCTAssertEqual(result.title, "测试用户 的作品")
+        XCTAssertEqual(result.title, "测试用户's posts")
     }
 
-    // MARK: YouTube 播放列表总数
+    // MARK: YouTube playlist total
 
     func testYouTubePlaylistVideoCount() {
         let oldHeader = json(#"{"header":{"playlistHeaderRenderer":{"numVideosText":{"runs":[{"text":"1,234"},{"text":" videos"}]}}}}"#)
@@ -273,7 +273,7 @@ final class CollectionProgressTests: XCTestCase {
         XCTAssertNil(YouTubeParser.playlistVideoCount(json(#"{"header":{"playlistHeaderRenderer":{"numVideosText":{"simpleText":"No videos"}}}}"#)))
     }
 
-    // MARK: SoundCloud 歌单提前停止
+    // MARK: SoundCloud playlist early stop
 
     func testSoundCloudSetEntriesResolvedOnly() {
         let set = json(#"""

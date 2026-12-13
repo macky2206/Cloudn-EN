@@ -210,7 +210,10 @@ CloudnKit/Sources/CloudnKit/Video/VideoLinkParser.swift
 CloudnKit/Sources/CloudnKit/Video/VideoModels.swift
 CloudnKit/Sources/CloudnKit/Video/VideoParseService.swift
 CloudnKit/Tests/CloudnKitTests/AliyunDriveTests.swift
+CloudnKit/Tests/CloudnKitTests/BackgroundHandoffTests.swift
 CloudnKit/Tests/CloudnKitTests/ChunkSchedulerTests.swift
+CloudnKit/Tests/CloudnKitTests/CollectionProgressTests.swift
+CloudnKit/Tests/CloudnKitTests/CollectionsSubtitlesTests.swift
 CloudnKit/Tests/CloudnKitTests/CredentialRenewalTests.swift
 CloudnKit/Tests/CloudnKitTests/CryptoTests.swift
 CloudnKit/Tests/CloudnKitTests/DouyinRaceTests.swift
@@ -222,13 +225,17 @@ CloudnKit/Tests/CloudnKitTests/DriveManagerLanzouGuangYaTests.swift
 CloudnKit/Tests/CloudnKitTests/DriveManagerQuarkBaiduTests.swift
 CloudnKit/Tests/CloudnKitTests/DriveManagerXunlei115Tests.swift
 CloudnKit/Tests/CloudnKitTests/DrivePlatformTests.swift
+CloudnKit/Tests/CloudnKitTests/DropboxTests.swift
+CloudnKit/Tests/CloudnKitTests/FacebookXiaoheiheTests.swift
 CloudnKit/Tests/CloudnKitTests/GitHubTests.swift
 CloudnKit/Tests/CloudnKitTests/GlobalDriveTests.swift
 CloudnKit/Tests/CloudnKitTests/HLSVariantsTests.swift
 CloudnKit/Tests/CloudnKitTests/LanzouTests.swift
+CloudnKit/Tests/CloudnKitTests/LiveDriveTests.swift
 CloudnKit/Tests/CloudnKitTests/LiveParseTests.swift
 CloudnKit/Tests/CloudnKitTests/LivePhotoParsingTests.swift
 CloudnKit/Tests/CloudnKitTests/MSESegmentsTests.swift
+CloudnKit/Tests/CloudnKitTests/OfflineDownloadTests.swift
 CloudnKit/Tests/CloudnKitTests/OneDriveGraphTests.swift
 CloudnKit/Tests/CloudnKitTests/OverseasBatch2aTests.swift
 CloudnKit/Tests/CloudnKitTests/OverseasBatch2bTests.swift
@@ -241,6 +248,7 @@ CloudnKit/Tests/CloudnKitTests/PikPakTests.swift
 CloudnKit/Tests/CloudnKitTests/PixivTests.swift
 CloudnKit/Tests/CloudnKitTests/QuarkFamilyTests.swift
 CloudnKit/Tests/CloudnKitTests/RangePlanTests.swift
+CloudnKit/Tests/CloudnKitTests/ResolveFlowTests.swift
 CloudnKit/Tests/CloudnKitTests/ShareExpiryTests.swift
 CloudnKit/Tests/CloudnKitTests/ShareOnlyDrivesTests.swift
 CloudnKit/Tests/CloudnKitTests/StabilityTests.swift
@@ -250,6 +258,7 @@ CloudnKit/Tests/CloudnKitTests/UploadDriveTests.swift
 CloudnKit/Tests/CloudnKitTests/UploadSupportTests.swift
 CloudnKit/Tests/CloudnKitTests/VideoTests.swift
 CloudnKit/Tests/CloudnKitTests/WebDAVTests.swift
+CloudnKit/Tests/CloudnKitTests/WxChannelsTests.swift
 CloudnKit/Tests/CloudnKitTests/XiaohongshuTests.swift
 CloudnKit/Tests/CloudnKitTests/XunleiKoulingTests.swift
 CloudnKit/Tests/CloudnKitTests/YouTubeTests.swift

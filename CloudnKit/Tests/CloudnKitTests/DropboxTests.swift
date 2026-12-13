@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// Dropbox：分享链接识别、凭据格式、请求参数与响应解析（不联网）
+/// Dropbox: share link detection, credential format, request params and response parsing (offline)
 final class DropboxTests: XCTestCase {
     private struct Creds: CredentialStore {
         let value: String?
@@ -54,7 +54,7 @@ final class DropboxTests: XCTestCase {
         XCTAssertEqual(cred.refreshToken, "")
         XCTAssertEqual(AccountValidator.normalize(.dropbox, bare), normalized)
 
-        // 令牌接口的原始响应（expires_in）
+        // Raw response of the token endpoint (expires_in)
         let raw = try XCTUnwrap(DropboxResolver.parseCredential(#"{"access_token":"sl.tok","expires_in":14400,"token_type":"bearer"}"#))
         XCTAssertEqual(raw.accessToken, "sl.tok")
         XCTAssertGreaterThan(raw.expiresAt, Int64(Date().timeIntervalSince1970))
@@ -69,7 +69,7 @@ final class DropboxTests: XCTestCase {
         XCTAssertEqual(token, "sl.abcdefghijklmnopqrstuvwxyz")
         do {
             _ = try await resolver.accessToken(rejecting: "sl.abcdefghijklmnopqrstuvwxyz")
-            XCTFail("被拒的令牌没法续期，应提示重新登录")
+            XCTFail("a rejected token can't be renewed; should ask to sign in again")
         } catch let error as CloudnError {
             XCTAssertEqual(error.code, 401)
         }
@@ -83,7 +83,7 @@ final class DropboxTests: XCTestCase {
         XCTAssertTrue(arg.contains("\\u6587\\u6863"))
         let decoded = try XCTUnwrap(JSON(text: arg))
         XCTAssertEqual(decoded["path"].string, "/文档/a b.txt")
-        // 补充平面字符用代理对
+        // Supplementary-plane characters use surrogate pairs
         let emoji = DropboxResolver.apiArg(["path": "/😀"])
         XCTAssertEqual(JSON(text: emoji)?["path"].string, "/😀")
     }
@@ -93,13 +93,13 @@ final class DropboxTests: XCTestCase {
             DropboxResolver.apiError(status, JSON(["error_summary": summary, "error": [".tag": "x"]])).message
         }
         XCTAssertEqual(DropboxResolver.apiError(401, nil).code, 401)
-        XCTAssertEqual(err(409, "shared_link_not_found/.."), "Dropbox 分享不存在或已失效")
-        XCTAssertEqual(err(409, "shared_link_access_denied/..."), "无法访问这个 Dropbox 分享：可能需要密码，或仅限指定的人访问")
-        XCTAssertEqual(err(409, "path/not_found/.."), "文件不存在或已被删除")
-        XCTAssertEqual(err(409, "path/conflict/folder/..."), "目标位置已有同名文件或文件夹")
-        XCTAssertEqual(err(409, "path/insufficient_space/.."), "Dropbox 空间不足")
-        XCTAssertEqual(err(409, "settings_error/not_authorized/.."), "设置分享密码或有效期需要 Dropbox 付费账号")
-        XCTAssertEqual(err(429, ""), "Dropbox 请求太频繁，请稍后再试")
+        XCTAssertEqual(err(409, "shared_link_not_found/.."), "The Dropbox share doesn't exist or has expired")
+        XCTAssertEqual(err(409, "shared_link_access_denied/..."), "Can't access this Dropbox share: it may need a password or be limited to specific people")
+        XCTAssertEqual(err(409, "path/not_found/.."), "The file doesn't exist or was deleted")
+        XCTAssertEqual(err(409, "path/conflict/folder/..."), "A file or folder with the same name already exists at the destination")
+        XCTAssertEqual(err(409, "path/insufficient_space/.."), "Not enough Dropbox space")
+        XCTAssertEqual(err(409, "settings_error/not_authorized/.."), "Setting a share password or expiry requires a paid Dropbox account")
+        XCTAssertEqual(err(429, ""), "Too many requests to Dropbox; try again later")
         XCTAssertTrue(DropboxResolver.apiError(400, nil, text: "Error in call to API function").message.contains("Error in call"))
     }
 
@@ -112,7 +112,7 @@ final class DropboxTests: XCTestCase {
         XCTAssertFalse(file.isDirectory)
         XCTAssertFalse(file.modified.isEmpty)
 
-        // 分享链接里的条目没有 path_display：用相对分享根目录的路径
+        // Entries in a share link have no path_display: use the path relative to the share root
         let folder = try XCTUnwrap(DropboxResolver.parseEntry(JSON([".tag": "folder", "name": "子目录", "id": "id:B"]), parent: ""))
         XCTAssertEqual(folder.fid, "/子目录")
         XCTAssertTrue(folder.isDirectory)
@@ -160,7 +160,7 @@ final class DropboxTests: XCTestCase {
         let done = DropboxResolver.jobState(JSON([".tag": "complete", "size": 42, "name": "a"]))
         XCTAssertEqual(done.0, .done)
         XCTAssertEqual(done.1, 42)
-        XCTAssertEqual(DropboxResolver.jobState(JSON([".tag": "failed", "failed": [".tag": "download_failed"]])).0, .failed("下载失败（源站无法访问）"))
+        XCTAssertEqual(DropboxResolver.jobState(JSON([".tag": "failed", "failed": [".tag": "download_failed"]])).0, .failed("Download failed (source unreachable)"))
         XCTAssertEqual(DropboxResolver.correctOffset(JSON(["error": [".tag": "incorrect_offset", "correct_offset": 8388608]])), 8388608)
         XCTAssertEqual(DropboxResolver.correctOffset(JSON(["error": [".tag": "lookup_failed", "lookup_failed": [".tag": "incorrect_offset", "correct_offset": 5]]])), 5)
         XCTAssertNil(DropboxResolver.correctOffset(JSON(["error": [".tag": "not_found"]])))
@@ -184,7 +184,7 @@ final class DropboxTests: XCTestCase {
         XCTAssertEqual(arg["path"].string, "/子/c.txt")
         XCTAssertEqual(arg["link_password"].string, "pw")
 
-        // 免登录条目：token 即 dl=1 直链
+        // Guest entries: the token is the dl=1 direct link
         let direct = ShareFile(fid: DropboxResolver.rootFileId, name: "m.mp4", size: 5, isDirectory: false, token: "https://www.dropbox.com/s/q/m.mp4?dl=1")
         let anon = try await DropboxResolver().downloadLink(session, file: direct)
         XCTAssertEqual(anon.url, "https://www.dropbox.com/s/q/m.mp4?dl=1")
@@ -198,9 +198,9 @@ final class DropboxTests: XCTestCase {
             HTTPResponse(status: status, headers: ["content-type": type], cookies: [], body: Data(body.utf8), url: url)
         }
         XCTAssertNil(DropboxResolver.anonymousError(response(206, type: "video/mp4")))
-        XCTAssertEqual(DropboxResolver.anonymousError(response(404, type: "text/html"))?.message, "Dropbox 分享不存在或已失效")
+        XCTAssertEqual(DropboxResolver.anonymousError(response(404, type: "text/html"))?.message, "The Dropbox share doesn't exist or has expired")
         XCTAssertNotNil(DropboxResolver.anonymousError(response(200, type: "text/html; charset=utf-8")))
-        XCTAssertTrue(DropboxResolver.anonymousError(response(200, type: "text/html", url: "https://www.dropbox.com/sm/password?cont=x"))?.message.contains("密码") ?? false)
+        XCTAssertTrue(DropboxResolver.anonymousError(response(200, type: "text/html", url: "https://www.dropbox.com/sm/password?cont=x"))?.message.contains("password") ?? false)
     }
 
     func testOAuthProviderConfigured() throws {

@@ -1,15 +1,15 @@
 import XCTest
 @testable import CloudnKit
 
-/// 前台下了一部分 → 交给「后台会话」（这里用 HTTPClient 模拟）→ 分片写回 → 文件逐字节一致。
-/// 需要本地测试服务器（同 DownloadEngineTests）。
+/// Part downloaded in the foreground → handed to the "background session" (simulated here with HTTPClient) → segments written back → file identical byte for byte.
+/// Needs the local test server (same as DownloadEngineTests).
 final class BackgroundHandoffTests: XCTestCase {
     var server: String!
     var base: URL!
 
     override func setUpWithError() throws {
         guard let s = ProcessInfo.processInfo.environment["CLOUDN_TEST_SERVER"] else {
-            throw XCTSkip("未设置 CLOUDN_TEST_SERVER")
+            throw XCTSkip("CLOUDN_TEST_SERVER not set")
         }
         server = s
         base = FileManager.default.temporaryDirectory.appendingPathComponent("cloudn-bg-\(UUID().uuidString)")
@@ -35,24 +35,24 @@ final class BackgroundHandoffTests: XCTestCase {
         while Date() < deadline {
             if let item = await engine.snapshot().first(where: { $0.id == id }) {
                 if item.status == status { return item }
-                if item.status == .failed && status != .failed { XCTFail("下载失败：\(item.errorMessage ?? "")"); return item }
+                if item.status == .failed && status != .failed { XCTFail("download failed: \(item.errorMessage ?? "")"); return item }
             }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        XCTFail("等待 \(status) 超时")
+        XCTFail("timed out waiting for \(status)")
         throw CancellationError()
     }
 
-    /// 等到分片计划已生成、且前台已经写下了一些数据
+    /// Wait until the segment plan exists and the foreground has written some data
     func waitStarted(_ engine: DownloadEngine, _ id: UUID) async throws {
         for _ in 0..<100 {
             if let item = await engine.snapshot().first(where: { $0.id == id }), !item.chunks.isEmpty, item.receivedBytes > 0 { return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
-        XCTFail("前台下载没有开始")
+        XCTFail("the foreground download didn't start")
     }
 
-    /// 模拟系统后台会话下载一个分片，返回 (状态码, 临时文件)
+    /// Simulate the system background session downloading one segment, returning (status code, temp file)
     func simulate(_ job: BackgroundChunkJob) async throws -> (Int, URL) {
         var headers = job.headers.map { ($0.key, $0.value) }
         if let range = job.rangeHeader { headers.append(("Range", range)) }
@@ -74,7 +74,7 @@ final class BackgroundHandoffTests: XCTestCase {
         let handed = await engine.snapshot().first { $0.id == id }!
         XCTAssertTrue(handed.backgrounded)
         XCTAssertEqual(handed.status, .running)
-        // 交出后再调用不会重复交出
+        // Calling again after handing off doesn't hand off twice
         let again = await engine.handOffToBackground()
         XCTAssertTrue(again.isEmpty)
 
@@ -98,7 +98,7 @@ final class BackgroundHandoffTests: XCTestCase {
         let jobs = await engine.handOffToBackground()
         XCTAssertGreaterThan(jobs.count, 1)
 
-        // 第一个分片在后台完成，第二个返回了错误的状态码（被判为不可用）
+        // The first segment completes in the background, the second returns a wrong status code (judged unusable)
         let (status, file) = try await simulate(jobs[0])
         let applied = await engine.applyBackgroundChunk(itemId: id, chunkIndex: jobs[0].chunkIndex, offset: jobs[0].offset, status: status, file: file)
         XCTAssertTrue(applied)
@@ -108,7 +108,7 @@ final class BackgroundHandoffTests: XCTestCase {
         XCTAssertFalse(rejected)
         await engine.backgroundChunkFailed(itemId: id)
 
-        // 退回前台后从已落盘的位置续传，结果仍逐字节一致
+        // Back in the foreground, resume from the position already on disk; the result is still identical byte for byte
         let item = try await wait(engine, id, for: .completed, timeout: 60)
         XCTAssertEqual(try Data(contentsOf: engine.fileURL(for: item)!), expected(size))
     }
@@ -121,7 +121,7 @@ final class BackgroundHandoffTests: XCTestCase {
         _ = await engine!.handOffToBackground()
         engine = nil
 
-        // 进程被系统回收后重新启动：后台任务保持运行，不被改成暂停
+        // Relaunched after the system reclaimed the process: background tasks keep running and aren't changed to paused
         let engine2 = makeEngine(connections: 4)
         let restored = await engine2.snapshot().first { $0.id == id }!
         XCTAssertEqual(restored.status, .running)
@@ -129,13 +129,13 @@ final class BackgroundHandoffTests: XCTestCase {
         let ids = await engine2.backgroundedItemIds()
         XCTAssertEqual(ids, [id])
 
-        // 会话里已没有对应任务（例如用户强制退出）：退回前台继续
+        // The session no longer has the matching task (e.g. the user force-quit): fall back to the foreground and continue
         await engine2.reconcileBackground(activeItemIds: [])
         let item = try await wait(engine2, id, for: .completed, timeout: 60)
         XCTAssertEqual(try Data(contentsOf: engine2.fileURL(for: item)!), expected(size))
     }
 
-    /// 每个分片切成小段交给后台：下完的段逐段写回，某段失败退回前台时已写回的段保留
+    /// Each segment is cut into small pieces for the background: finished pieces are written back one by one, and pieces already written are kept when one fails and falls back to the foreground
     func testSplitHandOffKeepsFinishedPieces() async throws {
         let engine = makeEngine(connections: 1)
         await engine.setHandOffPieceSize(1024 * 1024)
@@ -145,7 +145,7 @@ final class BackgroundHandoffTests: XCTestCase {
         let jobs = await engine.handOffToBackground()
         XCTAssertGreaterThanOrEqual(jobs.count, 5)
         XCTAssertTrue(jobs.allSatisfy { $0.end - $0.offset + 1 <= 1024 * 1024 })
-        // 各段无缝覆盖剩下的部分
+        // The pieces cover the rest seamlessly
         let handed = await engine.snapshot().first { $0.id == id }!
         XCTAssertEqual(jobs.map { $0.end - $0.offset + 1 }.reduce(0, +), Int64(size) - handed.receivedBytes)
 
@@ -155,7 +155,7 @@ final class BackgroundHandoffTests: XCTestCase {
                                                        status: status, file: file)
             XCTAssertTrue(ok)
         }
-        // 第三段失败：退回前台，前两段保留
+        // The third piece fails: fall back to the foreground, the first two are kept
         await engine.backgroundChunkFailed(itemId: id)
         let fallen = await engine.snapshot().first { $0.id == id }!
         XCTAssertFalse(fallen.backgrounded)
@@ -164,7 +164,7 @@ final class BackgroundHandoffTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: engine.fileURL(for: item)!), expected(size))
     }
 
-    /// 旧一轮交出的、对不上当前计划的结果作废（不算失败，也不会把没下的部分标成完成）
+    /// Results handed off in an old round that don't match the current plan are discarded (not a failure, and undownloaded parts aren't marked complete)
     func testStaleBackgroundResultIgnored() async throws {
         let engine = makeEngine(connections: 1)
         await engine.setHandOffPieceSize(1024 * 1024)
@@ -173,7 +173,7 @@ final class BackgroundHandoffTests: XCTestCase {
         let jobs = await engine.handOffToBackground()
         let job = try XCTUnwrap(jobs.last)
         let before = await engine.snapshot().first { $0.id == id }!
-        // 起点越过了已落盘的位置（中间有一段没下）
+        // The start is past the position on disk (a gap wasn't downloaded)
         let bad = base.appendingPathComponent("stale")
         try Data(count: 10).write(to: bad)
         let ok = await engine.applyBackgroundChunk(itemId: id, chunkIndex: job.chunkIndex, offset: job.offset + 5, end: job.end, status: 206, file: bad)
@@ -183,7 +183,7 @@ final class BackgroundHandoffTests: XCTestCase {
         await engine.pause(id)
     }
 
-    /// 回到前台：后台下载收回前台继续（已写回的段保留），结果逐字节一致
+    /// Back in the foreground: background downloads are taken back to continue in the foreground (pieces already written are kept), result identical byte for byte
     func testEnterForegroundReclaims() async throws {
         let engine = makeEngine(connections: 2)
         await engine.setHandOffPieceSize(1024 * 1024)
@@ -204,7 +204,7 @@ final class BackgroundHandoffTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: engine.fileURL(for: item)!), expected(size))
     }
 
-    /// 在后台时排队的单文件任务不开前台下载：探测大小后按段交给后台会话；m3u8 等留在队列里等回到前台
+    /// Single-file tasks queued while in the background don't start foreground downloads: after probing the size they're handed in pieces to the background session; m3u8 etc. stay queued until back in the foreground
     func testQueuedItemsHandedOffWhileInBackground() async throws {
         let engine = makeEngine(connections: 2)
         await engine.setHandOffPieceSize(1024 * 1024)
@@ -237,12 +237,12 @@ final class BackgroundHandoffTests: XCTestCase {
         }
         let item = try await wait(engine, id, for: .completed)
         XCTAssertEqual(try Data(contentsOf: engine.fileURL(for: item)!), expected(size))
-        // 回到前台后 m3u8 才开始
+        // m3u8 only starts after returning to the foreground
         await engine.enterForeground()
         _ = try await wait(engine, hls, for: .completed)
     }
 
-    /// 被系统在后台拉起时不开前台下载
+    /// No foreground download when launched by the system in the background
     func testLaunchedInBackgroundDoesNotStartForeground() async throws {
         let engine = DownloadEngine(baseDirectory: base.appendingPathComponent("state"), downloadsDirectory: base.appendingPathComponent("dl"),
                                     launchedInBackground: true) {
@@ -256,7 +256,7 @@ final class BackgroundHandoffTests: XCTestCase {
         _ = try await wait(engine, id, for: .completed)
     }
 
-    /// 换链后新直链的大小和已下的对不上：丢掉已下部分，按新文件重新下载
+    /// After a link refresh the new direct link's size doesn't match what was downloaded: discard it and download the new file again
     func testReplaceLinkWithDifferentSizeRestarts() async throws {
         let engine = makeEngine(connections: 2)
         let id = await engine.enqueue(DownloadRequest(url: "\(server!)/file/\(6 * 1024 * 1024)?slow=1", fileName: "swap.bin"))
@@ -269,7 +269,7 @@ final class BackgroundHandoffTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: engine.fileURL(for: item)!), expected(size))
     }
 
-    /// 换链后大小一致：已下的分片保留，接着下
+    /// After a link refresh the size matches: downloaded segments are kept and continued
     func testReplaceLinkWithSameSizeContinues() async throws {
         let engine = makeEngine(connections: 2)
         let size = 6 * 1024 * 1024
@@ -292,7 +292,7 @@ final class BackgroundHandoffTests: XCTestCase {
         let paused = await engine.snapshot().first { $0.id == id }!
         XCTAssertEqual(paused.status, .paused)
         XCTAssertFalse(paused.backgrounded)
-        // 暂停前已下完、暂停后才送达的段照样写回（暂停的任务没有连接在写），继续时不用重下
+        // Pieces finished before pausing but delivered after pausing are still written back (a paused task has no connection writing), so resuming doesn't redownload
         let (status, file) = try await simulate(jobs[0])
         let ok = await engine.applyBackgroundChunk(itemId: id, chunkIndex: jobs[0].chunkIndex, offset: jobs[0].offset, end: jobs[0].end,
                                                    status: status, file: file)
@@ -301,12 +301,12 @@ final class BackgroundHandoffTests: XCTestCase {
         XCTAssertEqual(after.status, .paused)
         XCTAssertFalse(paused.chunks[jobs[0].chunkIndex].isDone)
         XCTAssertTrue(after.chunks[jobs[0].chunkIndex].isDone)
-        // 继续后结果逐字节一致
+        // After resuming, the result is identical byte for byte
         await engine.resume(id)
         let item = try await wait(engine, id, for: .completed, timeout: 60)
         XCTAssertEqual(try Data(contentsOf: engine.fileURL(for: item)!), expected(6 * 1024 * 1024))
 
-        // 继续（前台连接在写）之后才送达的结果作废
+        // Results delivered after resuming (with foreground connections writing) are discarded
         let late = base.appendingPathComponent("late")
         try Data(count: 10).write(to: late)
         let ignored = await engine.applyBackgroundChunk(itemId: id, chunkIndex: 0, offset: 0, status: 206, file: late)
@@ -314,7 +314,7 @@ final class BackgroundHandoffTests: XCTestCase {
     }
 }
 
-/// 收集提交给「后台会话」的任务
+/// Collects tasks submitted to the "background session"
 final class JobBox: @unchecked Sendable {
     private let lock = NSLock()
     private var _jobs: [BackgroundChunkJob] = []

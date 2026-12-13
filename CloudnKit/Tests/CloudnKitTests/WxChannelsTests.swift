@@ -2,7 +2,7 @@ import XCTest
 @testable import CloudnKit
 
 final class WxChannelsTests: XCTestCase {
-    // MARK: 链接
+    // MARK: Links
 
     func testShareID() {
         XCTAssertEqual(WxChannelsParser.shareID(in: "https://weixin.qq.com/sph/AbCd12_x"), "AbCd12_x")
@@ -39,7 +39,7 @@ final class WxChannelsTests: XCTestCase {
         XCTAssertTrue(headers.contains(where: { $0.0 == "Origin" && $0.1 == "https://yuanbao.tencent.com" }))
     }
 
-    // MARK: 元宝响应
+    // MARK: Yuanbao responses
 
     func testYuanbaoData() throws {
         let ok = JSON(text: #"{"code":0,"data":{"wx_export_id":"e1","playable_url":"https://x/?token=t&eid=e","desc":"d"}}"#)
@@ -54,13 +54,13 @@ final class WxChannelsTests: XCTestCase {
         }
         let other = JSON(text: #"{"error":{"code":"500","message":"busy"}}"#)
         XCTAssertThrowsError(try WxChannelsParser.yuanbaoData(status: 200, json: other)) { e in
-            XCTAssertEqual((e as? VideoParseError)?.detail, "腾讯元宝解析失败：busy")
+            XCTAssertEqual((e as? VideoParseError)?.detail, "Tencent Yuanbao parse failed: busy")
         }
         let bad = JSON(text: #"{"code":1,"message":"链接无效"}"#)
         XCTAssertThrowsError(try WxChannelsParser.yuanbaoData(status: 200, json: bad)) { e in
-            XCTAssertEqual((e as? VideoParseError)?.detail, "微信视频号解析失败：链接无效")
+            XCTAssertEqual((e as? VideoParseError)?.detail, "WeChat Channels parse failed: 链接无效")
         }
-        // 空 error 不算错误
+        // An empty error isn't an error
         let emptyError = JSON(text: #"{"error":null,"code":0,"data":{"wx_export_id":"e2"}}"#)
         XCTAssertEqual(try WxChannelsParser.yuanbaoData(status: 200, json: emptyError)["wx_export_id"].string, "e2")
     }
@@ -71,15 +71,15 @@ final class WxChannelsTests: XCTestCase {
 
         let hidden = JSON(text: #"{"errCode":0,"data":{"errMsg":{"type":3,"title":"<b>视频已删除</b>","content":"作者已删除&amp;隐藏"}}}"#)!
         XCTAssertThrowsError(try WxChannelsParser.feedData(hidden)) { e in
-            XCTAssertEqual((e as? VideoParseError)?.detail, "微信视频号：视频已删除 作者已删除&隐藏")
+            XCTAssertEqual((e as? VideoParseError)?.detail, "WeChat Channels: 视频已删除 作者已删除&隐藏")
         }
         let failed = JSON(text: #"{"errCode":-1,"errMsg":"token expired"}"#)!
         XCTAssertThrowsError(try WxChannelsParser.feedData(failed)) { e in
-            XCTAssertEqual((e as? VideoParseError)?.detail, "微信视频号解析失败：token expired")
+            XCTAssertEqual((e as? VideoParseError)?.detail, "WeChat Channels parse failed: token expired")
         }
     }
 
-    // MARK: 媒体
+    // MARK: Media
 
     func testBuildVideoResult() throws {
         let feed = JSON(text: #"""
@@ -91,7 +91,7 @@ final class WxChannelsTests: XCTestCase {
         """#)!
         let yb = JSON(text: #"{"desc":"元宝描述","author":"元宝作者","cover_url":"https://c"}"#)!
         let r = try WxChannelsParser.buildResult(feed: feed, yuanbao: yb, shareID: "AbC")
-        // H.264 仍是默认档，H.265 作为同组的另一档
+        // H.264 is still the default tier, H.265 another tier in the same group
         XCTAssertEqual(r.medias.count, 2)
         XCTAssertEqual(r.medias[0].url, "https://finder.video.qq.com/h264.mp4")
         XCTAssertEqual(r.medias[1].url, "https://finder.video.qq.com/h265.mp4")
@@ -146,24 +146,24 @@ final class WxChannelsTests: XCTestCase {
         XCTAssertFalse(r.notice.isEmpty)
     }
 
-    // MARK: 登录态
+    // MARK: Sign-in state
 
     func testLoginCookies() {
         XCTAssertTrue(WxChannelsParser.looksLoggedIn(cookie: "hy_source=web; hy_user=abcdef123456; hy_token=xyz"))
         XCTAssertFalse(WxChannelsParser.looksLoggedIn(cookie: "hy_source=web; hy_user=abcdef123456"))
         XCTAssertFalse(WxChannelsParser.looksLoggedIn(cookie: "hy_user=; hy_token=xyz"))
         XCTAssertFalse(WxChannelsParser.looksLoggedIn(cookie: ""))
-        XCTAssertEqual(WxChannelsParser.displayName(cookie: "hy_user=abcdef123456; hy_token=x"), "腾讯元宝用户 · 3456")
-        XCTAssertEqual(WxChannelsParser.displayName(cookie: "hy_token=x"), "腾讯元宝用户")
+        XCTAssertEqual(WxChannelsParser.displayName(cookie: "hy_user=abcdef123456; hy_token=x"), "Tencent Yuanbao user · 3456")
+        XCTAssertEqual(WxChannelsParser.displayName(cookie: "hy_token=x"), "Tencent Yuanbao user")
         XCTAssertTrue(WxChannelsParser.isLoginExpired(status: 401, json: nil))
         XCTAssertTrue(WxChannelsParser.isLoginExpired(status: 200, json: JSON(text: #"{"error":{"code":"20000"}}"#)))
         XCTAssertFalse(WxChannelsParser.isLoginExpired(status: 200, json: JSON(text: #"{"code":1,"message":"url invalid"}"#)))
     }
 
-    // MARK: ISAAC64 解密（期望值由 Python 实现算出，并与 wx_channels_download 的 Go DecryptData 交叉核对一致）
+    // MARK: ISAAC64 decryption (expected values computed by a Python implementation and cross-checked against wx_channels_download's Go DecryptData)
 
     func testKeystreamZeroSeedMatchesStandardISAAC64() {
-        // 种子 0 的首个输出 0x9D39247E33776D41 即标准 ISAAC64（PolyGlot Random64 表首项）
+        // Seed 0's first output 0x9D39247E33776D41 is standard ISAAC64 (first entry of the PolyGlot Random64 table)
         XCTAssertEqual(Crypto.hex(WxChannelsCrypto.keystream(key: 0, count: 32)),
                        "9d39247e33776d412af7398005aaa5c744db0150246235479c15f73e62a76ae2")
     }
@@ -182,7 +182,7 @@ final class WxChannelsTests: XCTestCase {
             XCTAssertEqual(Crypto.hex(ks.prefix(32)), head)
             XCTAssertEqual(Crypto.hex(Crypto.sha256(Data(ks))), digest)
         }
-        // 跨过第一轮 256 个输出（2048 字节）的重新生成边界
+        // Across the regeneration boundary after the first round of 256 outputs (2048 bytes)
         let ks = WxChannelsCrypto.keystream(key: 1, count: 2056)
         XCTAssertEqual(Crypto.hex(ks[2040..<2056]), "c3bee27657f8eb684f248babbf324897")
     }
@@ -191,10 +191,10 @@ final class WxChannelsTests: XCTestCase {
         var data = Data((0..<20).map { UInt8($0) })
         WxChannelsCrypto.decrypt(&data, key: 42, limit: 16)
         XCTAssertEqual(Crypto.hex(data), "bbd71da6145f5f6d9335c29746c659b510111213")
-        // 对称：再来一次还原
+        // Symmetric: running again restores it
         WxChannelsCrypto.decrypt(&data, key: 42, limit: 16)
         XCTAssertEqual(data, Data((0..<20).map { UInt8($0) }))
-        // 字符串密钥
+        // String key
         var s = Data((0..<20).map { UInt8($0) })
         XCTAssertTrue(WxChannelsCrypto.decrypt(&s, key: "42", limit: 16))
         XCTAssertEqual(Crypto.hex(s), "bbd71da6145f5f6d9335c29746c659b510111213")
@@ -206,7 +206,7 @@ final class WxChannelsTests: XCTestCase {
         let original = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
         var whole = original
         WxChannelsCrypto.decrypt(&whole, key: 987_654_321)
-        // 只动前 128KB
+        // Only the first 128KB is touched
         XCTAssertEqual(whole.suffix(from: WxChannelsCrypto.defaultLimit), original.suffix(from: WxChannelsCrypto.defaultLimit))
         XCTAssertNotEqual(whole.prefix(WxChannelsCrypto.defaultLimit), original.prefix(WxChannelsCrypto.defaultLimit))
 

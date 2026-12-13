@@ -2,11 +2,11 @@
 import XCTest
 @testable import CloudnKit
 
-/// 字幕转换 / 字幕轨解析 / 合集（播放列表、多 P、B 站合集、SoundCloud 歌单）的纯逻辑（离线，内联小样本）
+/// Pure logic of subtitle conversion / subtitle track parsing / collections (playlists, multi-part, Bilibili collections, SoundCloud playlists) (offline, small inline samples)
 final class CollectionsSubtitlesTests: XCTestCase {
     private func json(_ text: String) -> JSON {
         guard let j = JSON(text: text) else {
-            XCTFail("fixture 不是合法 JSON")
+            XCTFail("fixture isn't valid JSON")
             return JSON(nil)
         }
         return j
@@ -50,7 +50,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
         XCTAssertEqual(srt(vtt, .vtt), "1\n00:00:00,500 --> 00:00:01,500\nA\n\n2\n00:00:02,000 --> 00:00:03,000\nB\n\n")
     }
 
-    /// YouTube 自动字幕：带逐词时间标签的滚动 cue + 10ms 重复条
+    /// YouTube auto subtitles: rolling cues with per-word timing tags + 10ms duplicate entries
     func testYouTubeAutoVTTDeduplicated() {
         let vtt = "WEBVTT\nKind: captions\nLanguage: en\n\n"
             + "00:00:00.000 --> 00:00:02.500 align:start position:0%\n \nhello<00:00:00.320><c> world</c>\n\n"
@@ -94,7 +94,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
         XCTAssertNil(srt("WEBVTT\n\n", .vtt))
     }
 
-    // MARK: YouTube 字幕轨
+    // MARK: YouTube subtitle tracks
 
     func testYouTubeCaptionTracks() {
         let pr = json(#"""
@@ -117,7 +117,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
         XCTAssertEqual(subs[1].name, "Japanese")
         XCTAssertEqual(subs[2].url, "https://www.youtube.com/api/timedtext?v=abc&ei=x&lang=en&fmt=vtt")
         XCTAssertEqual(subs[2].name, "English (auto-generated)")
-        XCTAssertEqual(subs[3].name, "Korean（自动生成）")
+        XCTAssertEqual(subs[3].name, "Korean (auto-generated)")
         XCTAssertTrue(subs.allSatisfy { $0.format == .vtt })
         XCTAssertTrue(YouTubeParser.subtitles(json("{}")).isEmpty)
     }
@@ -133,7 +133,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
         XCTAssertFalse(YouTubeParser.captionRequiresPOToken("https://x/api/timedtext?v=a"))
     }
 
-    // MARK: YouTube 播放列表
+    // MARK: YouTube playlists
 
     private let browseFirst = #"""
     {"responseContext":{"visitorData":"VIS"},
@@ -240,7 +240,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
         XCTAssertNil(YouTubeParser.browseHeaders(visitorData: "")["X-Goog-Visitor-Id"])
     }
 
-    // MARK: B 站字幕 / WBI
+    // MARK: Bilibili subtitles / WBI
 
     func testBiliSubtitleTracks() {
         let j = json(#"""
@@ -258,12 +258,12 @@ final class CollectionsSubtitlesTests: XCTestCase {
         XCTAssertEqual(subs[1].url, "https://aisubtitle.hdslb.com/bfs/ai_subtitle/prod/x.json?auth_key=1")
         XCTAssertEqual(subs[1].name, "中文（自动生成）")
         XCTAssertEqual(subs[2].url, "https://aisubtitle.hdslb.com/z.json")
-        XCTAssertEqual(subs[2].name, "English（AI 生成）")
+        XCTAssertEqual(subs[2].name, "English (AI-generated)")
         XCTAssertTrue(subs.allSatisfy { $0.format == .biliJSON && $0.headers["Referer"] == "https://www.bilibili.com/" })
         XCTAssertTrue(BilibiliParser.subtitleTracks(json(#"{"code":0,"data":{"subtitle":{"subtitles":[]}}}"#)).isEmpty)
     }
 
-    /// 期望值用 yt-dlp bilibili.py 的 _get_wbi_key / _sign_wbi 算法在 Python 里算出
+    /// Expected values computed in Python with the _get_wbi_key / _sign_wbi algorithm from yt-dlp's bilibili.py
     func testWbiSign() {
         let img = BilibiliWbi.key(fromURL: "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png")
         let sub = BilibiliWbi.key(fromURL: "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png")
@@ -276,7 +276,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
                        "bar=%E4%BA%94%E4%B8%80%E5%9B%9B&baz=x&foo=one+two&wts=1702204169&w_rid=01d7c1f0f34beb9e4a5db04f0bc92d98")
     }
 
-    // MARK: B 站多 P / 合集
+    // MARK: Bilibili multi-part / collections
 
     private let biliView = #"""
     {"bvid":"BV1xx411c7mD","title":"总标题","pic":"http://i0.hdslb.com/p.jpg",
@@ -290,7 +290,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
     func testBiliMultiPageEntries() {
         let c = BilibiliParser.collection(json(biliView), explicitPage: false)
         XCTAssertEqual(c.title, "总标题")
-        XCTAssertTrue(c.notice.contains("2 个分 P"))
+        XCTAssertTrue(c.notice.contains("2 parts"))
         XCTAssertEqual(c.entries.map { $0.url }, ["https://www.bilibili.com/video/BV1xx411c7mD?p=1", "https://www.bilibili.com/video/BV1xx411c7mD?p=2"])
         XCTAssertEqual(c.entries.map { $0.title }, ["P1 开头", "P2"])
         XCTAssertEqual(c.entries[0].duration, 61)
@@ -303,7 +303,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
     }
 
     func testBiliSeasonEntries() {
-        // 链接指定了 ?p= 时不展开分 P，退回合集
+        // When the link specifies ?p=, multi-part isn't expanded; falls back to the collection
         let c = BilibiliParser.collection(json(biliView), explicitPage: true)
         XCTAssertNil(c.title)
         XCTAssertTrue(c.notice.contains("合集X"))
@@ -321,7 +321,7 @@ final class CollectionsSubtitlesTests: XCTestCase {
         XCTAssertNil(BilibiliParser.collection(single, explicitPage: false).title)
     }
 
-    // MARK: SoundCloud 歌单
+    // MARK: SoundCloud playlists
 
     func testSoundCloudSetEntries() {
         let set = json(#"""

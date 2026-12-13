@@ -1,13 +1,13 @@
 import XCTest
 @testable import CloudnKit
 
-/// Facebook / 小黑盒 解析的纯逻辑（离线小样本）
+/// Pure logic of Facebook / Xiaoheihe parsing (small offline samples)
 final class FacebookXiaoheiheTests: XCTestCase {
     private func classify(_ url: String) -> [String] {
         FacebookParser.classify(url).map { [$0.kind, $0.id] } ?? []
     }
 
-    // MARK: Facebook 链接
+    // MARK: Facebook links
 
     func testFacebookClassify() {
         XCTAssertEqual(classify("https://fb.watch/abcD_12/"), ["share", "abcD_12"])
@@ -45,7 +45,7 @@ final class FacebookXiaoheiheTests: XCTestCase {
         XCTAssertEqual(FacebookParser.canonicalURL(canonical), "https://www.facebook.com/reel/77")
     }
 
-    // MARK: Facebook 页面数据
+    // MARK: Facebook page data
 
     private let videoPage = #"""
     <html><head><meta property="og:title" content="Cool clip | Facebook" />
@@ -73,7 +73,7 @@ final class FacebookXiaoheiheTests: XCTestCase {
 
         let items = FacebookParser.select(kind: "video", id: "111", collector: collector)
         XCTAssertEqual(items.count, 1)
-        guard case .video(let v) = items[0] else { return XCTFail("应为视频") }
+        guard case .video(let v) = items[0] else { return XCTFail("should be a video") }
         XCTAssertEqual(v.hd, ["https://video.xx.fbcdn.net/hd.mp4?a=1", "https://video.xx.fbcdn.net/p_hd.mp4"])
         XCTAssertEqual(v.sd, ["https://video.xx.fbcdn.net/sd.mp4", "https://video.xx.fbcdn.net/p_sd.mp4"])
         XCTAssertEqual(v.owner, "Alice")
@@ -81,15 +81,15 @@ final class FacebookXiaoheiheTests: XCTestCase {
         XCTAssertEqual(v.thumbnail, "https://scontent.xx.fbcdn.net/cover.jpg")
         XCTAssertEqual(v.manifests.count, 1)
 
-        // DASH 1080p + 最高码率音轨胜过 720p 渐进式
+        // DASH 1080p + the highest-bitrate audio track beats 720p progressive
         let s = try XCTUnwrap(FacebookParser.bestStream(v))
         XCTAssertEqual(s.url, "https://video.xx.fbcdn.net/v1080.mp4?x=1&y=2")
         XCTAssertEqual(s.audioURL, "https://video.xx.fbcdn.net/a128.mp4")
         XCTAssertEqual(s.quality, "1080P")
 
-        // 没有 id 匹配时取第一个视频
+        // With no id match, take the first video
         let fallback = FacebookParser.select(kind: "video", id: "999", collector: collector)
-        guard case .video(let first)? = fallback.first else { return XCTFail("应有兜底视频") }
+        guard case .video(let first)? = fallback.first else { return XCTFail("should have a fallback video") }
         XCTAssertEqual(first.id, "222")
 
         let meta = FacebookParser.pageMeta(videoPage)
@@ -102,14 +102,14 @@ final class FacebookXiaoheiheTests: XCTestCase {
         var v = FacebookParser.Video()
         v.hd = ["https://video.xx.fbcdn.net/hd.mp4"]
         v.sd = ["https://video.xx.fbcdn.net/sd.mp4"]
-        // DASH 只有 720p：不比渐进式 HD 好，直接用渐进式
+        // DASH only has 720p: no better than progressive HD, so use progressive
         v.manifests = [#"<MPD><AdaptationSet mimeType="video/mp4"><Representation height="720" bandwidth="1"><BaseURL>https://v/720.mp4</BaseURL></Representation></AdaptationSet><AdaptationSet mimeType="audio/mp4"><Representation bandwidth="2"><BaseURL>https://v/a.mp4</BaseURL></Representation></AdaptationSet></MPD>"#]
         var s = try XCTUnwrap(FacebookParser.bestStream(v))
         XCTAssertEqual(s.url, "https://video.xx.fbcdn.net/hd.mp4")
         XCTAssertEqual(s.audioURL, "")
         XCTAssertEqual(s.quality, "HD")
 
-        // 只有 HLS
+        // HLS only
         var hlsOnly = FacebookParser.Video()
         hlsOnly.hls = ["https://video.xx.fbcdn.net/x.m3u8"]
         s = try XCTUnwrap(FacebookParser.bestStream(hlsOnly))
@@ -145,9 +145,9 @@ final class FacebookXiaoheiheTests: XCTestCase {
         }
         XCTAssertEqual(urls, ["https://scontent.xx.fbcdn.net/p2_big.jpg", "https://scontent.xx.fbcdn.net/p1.jpg"])
 
-        // 单图页按 fbid 取
+        // A single-photo page is picked by fbid
         let single = FacebookParser.select(kind: "photo", id: "p1", collector: collector)
-        guard case .photo(let p)? = single.first else { return XCTFail("应为图片") }
+        guard case .photo(let p)? = single.first else { return XCTFail("should be a photo") }
         XCTAssertEqual(p.url, "https://scontent.xx.fbcdn.net/p1.jpg")
 
         XCTAssertTrue(FacebookParser.usableImage("https://scontent.xx.fbcdn.net/a.jpg"))
@@ -160,10 +160,10 @@ final class FacebookXiaoheiheTests: XCTestCase {
         XCTAssertFalse(FacebookParser.pageMeta(html).loginWall)
     }
 
-    // MARK: 小黑盒
+    // MARK: Xiaoheihe
 
     func testXiaoheiheSign() {
-        // 期望值由 ParseHub 的 XiaoHeiHeSign._ov(path, _time + 1, nonce) 计算
+        // Expected value computed by ParseHub's XiaoHeiHeSign._ov(path, _time + 1, nonce)
         XCTAssertEqual(XiaoheiheParser.hkey(path: "/bbs/app/link/tree", time: 1700000000, nonce: "0123456789ABCDEF0123456789ABCDEF"), "YT27P47")
         XCTAssertEqual(XiaoheiheParser.hkey(path: "/bbs/app/link/tree", time: 1760000000, nonce: "D41D8CD98F00B204E9800998ECF8427E"), "IVSV124")
         XCTAssertEqual(XiaoheiheParser.hkey(path: "bbs/app//link/tree", time: 1700000000, nonce: "0123456789ABCDEF0123456789ABCDEF"), "YT27P47")

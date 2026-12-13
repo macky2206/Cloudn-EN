@@ -1,8 +1,8 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 动态 JSON 访问（语义对齐 org.json 的 opt* 系列：取不到给默认值，不抛异常）。
-/// 各平台接口字段多、结构随版本漂移，用 Codable 逐个建模代价太高。
+/// Dynamic JSON access (semantics aligned with org.json's opt* family: missing values give defaults instead of throwing).
+/// Platform APIs have many fields and structures drift between versions, so modeling each with Codable costs too much.
 public struct JSON: @unchecked Sendable {
     public let raw: Any?
 
@@ -36,7 +36,7 @@ public struct JSON: @unchecked Sendable {
     public var isArray: Bool { raw is [Any] }
     public var keys: [String] { dictionary.map { Array($0.keys) } ?? [] }
 
-    /// 字符串值；数字/布尔会被转成字符串，缺失与 JSON null 返回空串（避免 "null" 被当成内容）
+    /// String value; numbers/booleans are converted to strings, missing and JSON null return an empty string (so "null" isn't treated as content)
     public var string: String {
         switch raw {
         case let s as String: return s
@@ -50,7 +50,7 @@ public struct JSON: @unchecked Sendable {
 
     public var int: Int { Int(int64) }
 
-    /// 超出 Int64 范围的数（如 1e30）、字符串 "nan" / "inf" 不能直接转 Int64（会崩溃）：按范围截断，非有限值给 0
+    /// Numbers beyond Int64 range (e.g. 1e30) and strings "nan" / "inf" can't convert to Int64 directly (it would crash): clamp to range, non-finite values give 0
     public var int64: Int64 {
         switch raw {
         case let n as NSNumber:
@@ -62,7 +62,7 @@ public struct JSON: @unchecked Sendable {
         }
     }
 
-    /// nan / inf（字符串 "inf"，或宽松 JS 解析出的 Infinity）当作 0：下游常把时长等转成整数，非有限值会让转换崩溃
+    /// nan / inf (the string "inf", or Infinity from lenient JS parsing) are treated as 0: downstream code often converts durations etc. to integers, and non-finite values would crash the conversion
     public var double: Double {
         let d: Double
         switch raw {
@@ -81,22 +81,22 @@ public struct JSON: @unchecked Sendable {
         }
     }
 
-    /// 是否存在该键（值为 null 也算存在）
+    /// Whether the key exists (a null value counts as existing)
     public func has(_ key: String) -> Bool { (raw as? [String: Any])?.keys.contains(key) ?? false }
 
-    /// 依次尝试多个候选键，返回第一个非空字符串
+    /// Try several candidate keys in order, returning the first non-empty string
     public func string(_ keys: String...) -> String {
         for k in keys { let v = self[k].string; if !v.isEmpty { return v } }
         return ""
     }
 
-    /// 依次尝试多个候选键，返回第一个对象
+    /// Try several candidate keys in order, returning the first object
     public func object(_ keys: String...) -> JSON {
         for k in keys where self[k].isObject { return self[k] }
         return JSON(nil)
     }
 
-    /// 依次尝试多个候选键，返回第一个数组
+    /// Try several candidate keys in order, returning the first array
     public func arrayValue(_ keys: String...) -> [JSON] {
         for k in keys where self[k].isArray { return self[k].array }
         return []
@@ -108,7 +108,7 @@ public struct JSON: @unchecked Sendable {
 }
 
 public extension Int64 {
-    /// Double → Int64 不崩溃：超范围截断到 min / max，NaN 给 0（Int64(Double) 遇到这些会直接崩溃）
+    /// Double → Int64 without crashing: clamp out-of-range values to min / max, NaN gives 0 (Int64(Double) crashes on these)
     init(saturating value: Double) {
         if value.isNaN {
             self = 0
@@ -123,11 +123,11 @@ public extension Int64 {
 }
 
 public extension Int {
-    /// Double → Int 不崩溃：超范围截断，NaN 给 0
+    /// Double → Int without crashing: clamp out of range, NaN gives 0
     init(saturating value: Double) { self = Int(truncatingIfNeeded: Int64(saturating: value)) }
 }
 
-/// NSNumber 是否为布尔值（Linux 上没有 CFBooleanGetTypeID，按 objCType 判断）
+/// Whether an NSNumber is a boolean (Linux has no CFBooleanGetTypeID, so check objCType)
 enum CFGetTypeIDCompat {
     static func isBool(_ n: NSNumber) -> Bool {
         #if canImport(Darwin)
@@ -138,8 +138,8 @@ enum CFGetTypeIDCompat {
     }
 }
 
-/// 保持键顺序的紧凑 JSON 编码（对齐 org.json 的 toString）：部分平台按「明文 body 字符串」签名，
-/// JSONSerialization 不保证键顺序，签名就会对不上。
+/// Key-order-preserving compact JSON encoding (aligned with org.json's toString): some platforms sign the "plain-text body string",
+/// and JSONSerialization doesn't guarantee key order, so signatures wouldn't match.
 public indirect enum OrderedJSON: Sendable {
     case object([(String, OrderedJSON)])
     case array([OrderedJSON])

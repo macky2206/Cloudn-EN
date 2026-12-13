@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 parse-video（MIT，wujunwei928/parse-video）的 pipigaoxiao 解析。
+// Based on parse-video's (MIT, wujunwei928/parse-video) pipigaoxiao parser.
 import Foundation
 
-/// 皮皮搞笑：分享页 h5.pipigx.com/pp/post/{pid}；作品数据来自 POST `share.ippzone.com/ppapi/share/fetch_content`
-/// （body `{"pid":…,"type":"post","mid":null}`）→ data.post。imgs 是作品里的每个图/视频位，
-/// videos 以图片 id 为键给出视频地址；没有视频的图片位用 `file.ippzone.com/img/view/id/{id}` 取原图。
+/// Pipi Gaoxiao: share page h5.pipigx.com/pp/post/{pid}; post data comes from POST `share.ippzone.com/ppapi/share/fetch_content`
+/// (body `{"pid":…,"type":"post","mid":null}`) → data.post. imgs holds each image/video slot in the post,
+/// videos gives video URLs keyed by image id; image slots without a video use `file.ippzone.com/img/view/id/{id}` for the original.
 struct PipigaoxiaoParser: VideoParser {
     let platform = VideoPlatform.pipigaoxiao
 
@@ -15,12 +15,12 @@ struct PipigaoxiaoParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let pid = link.id
-        guard !pid.isEmpty, Int64(pid) != nil else { throw VideoParseError(.unsupported, "无法识别皮皮搞笑链接") }
+        guard !pid.isEmpty, Int64(pid) != nil else { throw VideoParseError(.unsupported, "Unrecognized Pipi Gaoxiao link") }
         let post = try await fetchPost(pid)
         let content = post["content"].string
         let base = FileNames.base(String(content.prefix(40)), fallback: "pipigx_\(pid)")
         let items = Self.mediaItems(post)
-        guard !items.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !items.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         var medias: [VideoMedia] = []
         let videoCount = items.filter { $0.isVideo }.count
         let imageCount = items.count - videoCount
@@ -34,7 +34,7 @@ struct PipigaoxiaoParser: VideoParser {
             } else {
                 ii += 1
                 let name = imageCount == 1 ? "\(base).jpg" : "\(base)_\(ii).jpg"
-                medias.append(VideoMedia(url: item.url, kind: .image, fileName: name, headers: mediaHeaders, quality: "原图"))
+                medias.append(VideoMedia(url: item.url, kind: .image, fileName: name, headers: mediaHeaders, quality: "Original"))
             }
         }
         let firstImage = post["imgs"][0]["id"].string
@@ -47,13 +47,13 @@ struct PipigaoxiaoParser: VideoParser {
 
     private func fetchPost(_ pid: String) async throws -> JSON {
         let body = Data("{\"pid\":\(pid),\"type\":\"post\",\"mid\":null}".utf8)
-        var lastError: Error = VideoParseError(.notFound, "皮皮搞笑作品不存在或已删除")
+        var lastError: Error = VideoParseError(.notFound, "The Pipi Gaoxiao post doesn't exist or was deleted")
         for endpoint in Self.endpoints {
             let headers: [(String, String)] = [("User-Agent", Self.apiUA), ("Referer", endpoint), ("Content-Type", "application/json")]
             do {
                 let r = try await VideoHTTP.send(HTTPRequest(url: endpoint, method: "POST", headers: headers, body: body))
-                try VideoHTTP.requireSuccess(r, "皮皮搞笑作品")
-                guard let json = r.json else { throw VideoParseError(.unknown, "皮皮搞笑返回的不是合法 JSON") }
+                try VideoHTTP.requireSuccess(r, "Pipi Gaoxiao post")
+                guard let json = r.json else { throw VideoParseError(.unknown, "Pipi Gaoxiao didn't return valid JSON") }
                 return try Self.post(json)
             } catch let e as VideoParseError where e.kind == .notFound {
                 throw e
@@ -64,21 +64,21 @@ struct PipigaoxiaoParser: VideoParser {
         throw lastError
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func post(_ payload: JSON) throws -> JSON {
         let msg = payload["msg"].string
         if payload.has("msg") && !msg.isEmpty {
-            throw VideoParseError(.notFound, "皮皮搞笑：\(msg)")
+            throw VideoParseError(.notFound, "Pipi Gaoxiao: \(msg)")
         }
         let post = payload["data"]["post"]
-        guard post.isObject else { throw VideoParseError(.notFound, "皮皮搞笑作品不存在或已删除") }
+        guard post.isObject else { throw VideoParseError(.notFound, "The Pipi Gaoxiao post doesn't exist or was deleted") }
         return post
     }
 
     static func imageURL(_ id: String) -> String { "https://file.ippzone.com/img/view/id/\(id)" }
 
-    /// 按 imgs 顺序：有对应视频的出视频，否则出原图
+    /// In imgs order: slots with a matching video yield the video, otherwise the original image
     static func mediaItems(_ post: JSON) -> [(url: String, isVideo: Bool)] {
         var result: [(url: String, isVideo: Bool)] = []
         let videos = post["videos"]

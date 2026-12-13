@@ -10,7 +10,7 @@ struct TextPreviewItem: Identifiable {
     let title: String
 }
 
-/// 网盘里的文本文件在线查看：只取前 2MB，UTF-8 解不开时按 GB18030（中文 txt 常见）再试
+/// View text files in a drive online: only the first 2MB is fetched; if UTF-8 fails, retry as GB18030 (common for Chinese txt files)
 struct TextPreviewView: View {
     let item: TextPreviewItem
     @Environment(\.dismiss) private var dismiss
@@ -25,10 +25,10 @@ struct TextPreviewView: View {
         NavigationStack {
             Group {
                 if let text {
-                    // 大段文本交给 UITextView：只排版看得见的部分，几 MB 也不卡
+                    // Large text goes to UITextView: it only lays out the visible part, so even several MB doesn't stutter
                     VStack(alignment: .leading, spacing: 0) {
                         if truncated {
-                            Label("文件较大，只显示前 2MB", glyph: .warning)
+                            Label("Large file; showing only the first 2MB", glyph: .warning)
                                 .font(.footnote)
                                 .foregroundStyle(Color.ink3)
                                 .padding(.horizontal, 16)
@@ -38,7 +38,7 @@ struct TextPreviewView: View {
                     }
                 } else if let error {
                     ScrollView {
-                        EmptyStateCard(icon: .warning, title: "无法打开", detail: error, actionTitle: "重试") {
+                        EmptyStateCard(icon: .warning, title: "Can't Open", detail: error, actionTitle: "Retry") {
                             self.error = nil
                             Task { await load() }
                         }
@@ -47,7 +47,7 @@ struct TextPreviewView: View {
                 } else {
                     VStack(spacing: 12) {
                         Spinner(size: 26)
-                        Text("正在读取…").font(.footnote).foregroundStyle(Color.ink2)
+                        Text("Reading…").font(.footnote).foregroundStyle(Color.ink2)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -56,11 +56,11 @@ struct TextPreviewView: View {
             .navigationTitle(item.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 if let text {
                     ToolbarItem(placement: .primaryAction) {
                         Button { Clipboard.copy(text); copied += 1 } label: { Image(icon: .paste) }
-                            .accessibilityLabel("复制全文")
+                            .accessibilityLabel("Copy All")
                             .sensoryFeedback(.success, trigger: copied)
                     }
                 }
@@ -72,9 +72,9 @@ struct TextPreviewView: View {
     private func load() async {
         do {
             let r = try await HTTPClient.fetchPrefix(item.url, headers: item.headers.map { ($0.key, $0.value) }, limit: Self.limit)
-            guard (200..<300).contains(r.status) else { throw CloudnError("读取失败（HTTP \(r.status)）") }
+            guard (200..<300).contains(r.status) else { throw CloudnError("Failed to read (HTTP \(r.status))") }
             truncated = r.partial
-            // 编码识别要把整段数据试解几遍，放到后台
+            // Encoding detection tries decoding the whole data several times, so do it in the background
             let data = Data(r.data)
             text = await Task.detached(priority: .userInitiated) { Self.decode(data) }.value
         } catch {
@@ -84,7 +84,7 @@ struct TextPreviewView: View {
 
     nonisolated static func decode(_ data: Data) -> String {
         if let s = String(data: data, encoding: .utf8) { return s }
-        // 截断处可能切断一个多字节字符：去掉末尾几个字节再试
+        // The truncation point may split a multi-byte character: drop a few trailing bytes and retry
         for cut in 1...3 where data.count > cut {
             if let s = String(data: data.dropLast(cut), encoding: .utf8) { return s }
         }
@@ -94,7 +94,7 @@ struct TextPreviewView: View {
     }
 }
 
-/// 只读文本视图（UITextView）：可选中、复制，按需排版，大文本滚动也流畅
+/// Read-only text view (UITextView): selectable and copyable, lays out on demand, and scrolls smoothly even for large text
 struct ReadOnlyTextView: UIViewRepresentable {
     let text: String
     var monospaced = true
@@ -124,7 +124,7 @@ struct ReadOnlyTextView: UIViewRepresentable {
         var monospaced: Bool?
     }
 
-    /// 只在内容或字体变化时重新赋值（整段文本重设代价不小）
+    /// Reassign only when the content or font changes (resetting the whole text isn't cheap)
     private func apply(to view: UITextView, coordinator: Coordinator) {
         if coordinator.monospaced != monospaced {
             coordinator.monospaced = monospaced

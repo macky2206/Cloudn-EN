@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 tieba 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) tieba parser.
 import Foundation
 
-/// 百度贴吧：先取游客 tbs，再按 PC 客户端协议（表单 + MD5 签名）请求 `c/f/pb/page_pc` 拿主楼。
-/// 主楼有图取 origin_thread_info.media[].big_pic，否则取 thread.video_info 视频。
+/// Baidu Tieba: get a guest tbs first, then request `c/f/pb/page_pc` with the PC client protocol (form + MD5 signature) for the first post.
+/// If the first post has images take origin_thread_info.media[].big_pic, otherwise the thread.video_info video.
 struct TiebaParser: VideoParser {
     let platform = VideoPlatform.tieba
 
@@ -13,17 +13,17 @@ struct TiebaParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let kz = link.id
-        let tbsJSON = try await VideoHTTP.getJSON("https://tieba.baidu.com/dc/common/tbs", headers: headers, what: "贴吧 tbs")
+        let tbsJSON = try await VideoHTTP.getJSON("https://tieba.baidu.com/dc/common/tbs", headers: headers, what: "Tieba tbs")
         let tbs = tbsJSON["tbs"].string
-        guard !tbs.isEmpty else { throw VideoParseError(.blocked, "获取贴吧 tbs 失败，请稍后重试") }
+        guard !tbs.isEmpty else { throw VideoParseError(.blocked, "Failed to get Tieba tbs; try again later") }
 
         let form = Self.signedForm(kz: kz, tbs: tbs)
         let r = try await VideoHTTP.send(.postForm("https://tieba.baidu.com/c/f/pb/page_pc", form, headers: headers.sortedPairs))
-        try VideoHTTP.requireSuccess(r, "贴吧帖子")
-        guard let json = r.json else { throw VideoParseError(.unknown, "贴吧帖子返回的不是合法 JSON") }
+        try VideoHTTP.requireSuccess(r, "Tieba post")
+        guard let json = r.json else { throw VideoParseError(.unknown, "Tieba post didn't return valid JSON") }
         if json["error_code"].int != 0 {
             let msg = json["error_msg"].string
-            throw VideoParseError(.notFound, msg.isEmpty ? "获取帖子内容失败" : "贴吧：\(msg)")
+            throw VideoParseError(.notFound, msg.isEmpty ? "Failed to get post content" : "Tieba: \(msg)")
         }
         return try build(json, kz: kz)
     }
@@ -40,22 +40,22 @@ struct TiebaParser: VideoParser {
         if !photos.isEmpty {
             for (i, url) in photos.enumerated() {
                 medias.append(VideoMedia(url: url, kind: .image, fileName: "\(base)_\(i + 1).\(DomesticHTML.imageExtension(url))",
-                                         headers: headers, quality: "原图"))
+                                         headers: headers, quality: "Original"))
             }
             cover = photos[0]
         } else if let video = Self.video(thread) {
             medias.append(VideoMedia(url: video.url, kind: .video, fileName: "\(base).mp4", headers: headers))
             cover = video.cover
         }
-        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         let author = thread["author"].string("name_show", "name")
         return VideoParseResult(platform: platform, title: title, author: author, cover: cover, text: text,
                                 url: "https://tieba.baidu.com/p/\(kz)", medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 键按字节序排序后拼 `k=v`（无分隔符）+ 盐，取小写 MD5
+    /// Sort keys by byte order, join as `k=v` (no separator) + salt, take lowercase MD5
     static func sign(_ params: [(String, String)]) -> String {
         let sorted = params.sorted { Array($0.0.utf8).lexicographicallyPrecedes(Array($1.0.utf8)) }
         let base = sorted.map { "\($0.0)=\($0.1)" }.joined()
@@ -71,7 +71,7 @@ struct TiebaParser: VideoParser {
         return form
     }
 
-    /// content 里 type == 0 的文本段，换行拼接
+    /// Text segments in content with type == 0, joined with newlines
     static func contentText(_ content: JSON) -> String {
         content.array.filter { $0["type"].int == 0 }.map { $0["text"].string }.joined(separator: "\n")
     }

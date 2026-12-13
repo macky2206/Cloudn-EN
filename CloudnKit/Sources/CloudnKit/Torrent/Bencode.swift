@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// B 编码的值（BitTorrent 元数据、tracker 响应、DHT 消息都用它）
+/// A bencoded value (used by BitTorrent metadata, tracker responses and DHT messages)
 public indirect enum BValue: Equatable, Sendable {
     case int(Int64)
     case bytes(Data)
@@ -20,7 +20,7 @@ public indirect enum BValue: Equatable, Sendable {
     public var list: [BValue]? { if case .list(let v) = self { return v }; return nil }
     public var dict: [Data: BValue]? { if case .dict(let v) = self { return v }; return nil }
 
-    /// 按 UTF-8 解码；不是合法 UTF-8 时按 Latin-1 兜底（老种子常见 GBK 文件名，至少不丢字符）
+    /// Decode as UTF-8; if not valid UTF-8, fall back to Latin-1 (old torrents often have GBK file names; at least no characters are lost)
     public var string: String? {
         guard let d = data else { return nil }
         return String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1)
@@ -42,18 +42,18 @@ public enum Bencode {
     public static func decode(_ data: Data) throws -> BValue {
         var p = Parser(bytes: [UInt8](data))
         let v = try p.value(depth: 0)
-        guard p.i == p.bytes.count else { throw BencodeError(message: "B 编码末尾有多余数据") }
+        guard p.i == p.bytes.count else { throw BencodeError(message: "Extra data at the end of bencoded data") }
         return v
     }
 
-    /// 解码开头的一个值，返回它和占用的字节数（ut_metadata 的数据消息在字典后面直接跟原始数据）
+    /// Decode the leading value, returning it and the bytes it used (ut_metadata data messages put raw data right after the dictionary)
     public static func decodePrefix(_ data: Data) throws -> (BValue, Int) {
         var p = Parser(bytes: [UInt8](data))
         let v = try p.value(depth: 0)
         return (v, p.i)
     }
 
-    /// 顶层字典里某个键对应值的原始字节（种子文件的 info 字典要按原样算 SHA1）
+    /// Raw bytes of a key's value in the top-level dictionary (a torrent's info dictionary must be SHA1-hashed as-is)
     public static func rawValue(forKey key: String, in data: Data) throws -> Data? {
         var p = Parser(bytes: [UInt8](data))
         p.capture = Array(key.utf8)
@@ -78,7 +78,7 @@ public enum Bencode {
             out.append(UInt8(ascii: "l")); for v in l { write(v, into: &out) }; out.append(UInt8(ascii: "e"))
         case .dict(let d):
             out.append(UInt8(ascii: "d"))
-            // 键按原始字节升序
+            // Keys in ascending raw-byte order
             for k in d.keys.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
                 write(.bytes(k), into: &out)
                 write(d[k]!, into: &out)
@@ -96,14 +96,14 @@ public enum Bencode {
         init(bytes: [UInt8]) { self.bytes = bytes }
 
         mutating func value(depth: Int) throws -> BValue {
-            guard depth < 64 else { throw BencodeError(message: "B 编码嵌套过深") }
-            guard i < bytes.count else { throw BencodeError(message: "B 编码数据不完整") }
+            guard depth < 64 else { throw BencodeError(message: "Bencoded data nested too deeply") }
+            guard i < bytes.count else { throw BencodeError(message: "Incomplete bencoded data") }
             switch bytes[i] {
             case UInt8(ascii: "i"):
                 i += 1
                 let end = try find(UInt8(ascii: "e"))
                 guard let s = String(bytes: bytes[i..<end], encoding: .ascii), let v = Int64(s) else {
-                    throw BencodeError(message: "B 编码整数无效")
+                    throw BencodeError(message: "Invalid bencoded integer")
                 }
                 i = end + 1
                 return .int(v)
@@ -111,7 +111,7 @@ public enum Bencode {
                 i += 1
                 var list: [BValue] = []
                 while true {
-                    guard i < bytes.count else { throw BencodeError(message: "B 编码列表未结束") }
+                    guard i < bytes.count else { throw BencodeError(message: "Unterminated bencoded list") }
                     if bytes[i] == UInt8(ascii: "e") { i += 1; break }
                     list.append(try value(depth: depth + 1))
                 }
@@ -120,7 +120,7 @@ public enum Bencode {
                 i += 1
                 var dict: [Data: BValue] = [:]
                 while true {
-                    guard i < bytes.count else { throw BencodeError(message: "B 编码字典未结束") }
+                    guard i < bytes.count else { throw BencodeError(message: "Unterminated bencoded dictionary") }
                     if bytes[i] == UInt8(ascii: "e") { i += 1; break }
                     let key = try string()
                     let start = i
@@ -137,10 +137,10 @@ public enum Bencode {
         mutating func string() throws -> ArraySlice<UInt8> {
             let colon = try find(UInt8(ascii: ":"))
             guard colon > i, colon - i <= 12, let s = String(bytes: bytes[i..<colon], encoding: .ascii), let n = Int(s), n >= 0 else {
-                throw BencodeError(message: "B 编码字符串长度无效")
+                throw BencodeError(message: "Invalid bencoded string length")
             }
             let start = colon + 1
-            guard start + n <= bytes.count else { throw BencodeError(message: "B 编码字符串不完整") }
+            guard start + n <= bytes.count else { throw BencodeError(message: "Incomplete bencoded string") }
             i = start + n
             return bytes[start..<start + n]
         }
@@ -151,7 +151,7 @@ public enum Bencode {
                 if bytes[j] == byte { return j }
                 j += 1
             }
-            throw BencodeError(message: "B 编码数据不完整")
+            throw BencodeError(message: "Incomplete bencoded data")
         }
     }
 }

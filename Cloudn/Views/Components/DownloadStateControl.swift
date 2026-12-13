@@ -2,14 +2,14 @@
 import CloudnKit
 import SwiftUI
 
-/// 行尾的下载键：没下载时是下载键，取链中转圈，下载中变成进度环（点按暂停 / 继续），完成打勾，失败给重试
+/// Download button at the row end: a download button when not downloaded, a spinner while fetching the link, a progress ring while downloading (tap to pause / resume), a checkmark when done, retry on failure
 struct DownloadStateControl: View {
     @Environment(AppModel.self) private var app
     let item: DownloadItem?
     var busy = false
     var size: CGFloat = 32
     let start: () -> Void
-    /// 正在为直链失效的任务重新取链
+    /// Re-fetching the link for a task whose direct link expired
     @State private var refreshing = false
 
     var body: some View {
@@ -21,11 +21,11 @@ struct DownloadStateControl: View {
                 case .completed:
                     IconView(.checkCircle, size: size * 0.7)
                         .foregroundStyle(Color.success)
-                        .accessibilityLabel("已下载")
+                        .accessibilityLabel("Downloaded")
                 case .failed:
                     Button { retry(item) } label: { IconView(.refresh, size: size * 0.55) }
                         .buttonStyle(CircleIconButtonStyle(size: size, foreground: Color.clayInk))
-                        .accessibilityLabel("下载失败，重试")
+                        .accessibilityLabel("Download failed, retry")
                 default:
                     Button {
                         if item.status == .paused { app.downloads.resume(item) } else { app.downloads.pause(item) }
@@ -35,28 +35,28 @@ struct DownloadStateControl: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(item.status == .paused ? "继续下载" : "暂停下载")
+                    .accessibilityLabel(item.status == .paused ? "Resume Download" : "Pause Download")
                 }
             } else {
                 Button(action: start) { IconView(.download, size: size * 0.53) }
                     .buttonStyle(CircleIconButtonStyle(size: size))
-                    .accessibilityLabel("下载")
+                    .accessibilityLabel("Download")
             }
         }
         .frame(width: max(size, 44), height: max(size, 44))
         .animation(.snappy(duration: 0.25), value: item?.status)
         .animation(.snappy(duration: 0.25), value: busy)
-        // 看着它下完：完成那一刻轻轻一下
+        // Watched it finish: a gentle tap the moment it completes
         .sensoryFeedback(.success, trigger: item?.status) { old, new in Self.justCompleted(old, new) }
     }
 
-    /// 刚从别的状态变成「已完成」（单独写成函数：放在修饰链的闭包里，编译器推断类型太慢）
+    /// Just changed from another state to "completed" (a separate function: inside a closure in the modifier chain, the compiler's type inference is too slow)
     static func justCompleted(_ old: DownloadStatus?, _ new: DownloadStatus?) -> Bool {
         guard let old, let new else { return false }
         return old != .completed && new == .completed
     }
 
-    /// 直链失效的先重新取链再继续；其他失败（网络等）照旧用原地址重试
+    /// Expired direct links are re-fetched before continuing; other failures (network, etc.) retry with the original URL as before
     private func retry(_ item: DownloadItem) {
         guard item.needsFreshLink else {
             app.downloads.resume(item)
@@ -67,7 +67,7 @@ struct DownloadStateControl: View {
             defer { refreshing = false }
             do {
                 try await app.downloads.refreshLink(item)
-                app.show("已重新获取直链")
+                app.show("Direct link re-fetched")
             } catch {
                 app.show(error.localizedDescription, error: true)
             }
@@ -76,21 +76,21 @@ struct DownloadStateControl: View {
 }
 
 extension DownloadItem {
-    /// 直链失效（HTTP 403 / 404 / 410 / 412，与 AppModel.didFail 自动换链的判断一致）且能重新取链的失败任务：
-    /// 重试要换一条直链，用旧地址再试还会失败
+    /// Failed tasks whose direct link expired (HTTP 403 / 404 / 410 / 412, same check as AppModel.didFail's automatic link refresh) and whose link can be re-fetched:
+    /// retrying needs a new direct link, since the old URL would fail again
     var needsFreshLink: Bool {
         guard status == .failed, request.canRefresh, let message = errorMessage else { return false }
         return ["HTTP 403", "HTTP 404", "HTTP 410", "HTTP 412"].contains { message.hasPrefix($0) }
     }
 }
 
-/// 多选圆点
+/// Multi-select dot
 struct SelectMark: View {
     let on: Bool
     var size: CGFloat = 22
     var body: some View {
         ZStack {
-            // 未选中的圆圈用三级墨色（对卡片约 5:1），细线色在卡片上几乎看不见
+            // Unselected circles use the tertiary ink color (about 5:1 on cards); the hairline color is nearly invisible on cards
             Circle().strokeBorder(on ? Color.clear : Color.ink3, lineWidth: 1.5)
             if on {
                 Circle().fill(.tint)

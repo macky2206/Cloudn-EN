@@ -2,13 +2,13 @@
 import CloudnKit
 import SwiftUI
 
-/// 设置页：应用内网络代理（HTTP / SOCKS5）
+/// Settings: in-app network proxy (HTTP / SOCKS5)
 struct NetworkProxyView: View {
     @Environment(AppModel.self) private var app
     @State private var host = ""
     @State private var port = ""
     @State private var testing = false
-    /// 测试结果：成功为毫秒数，失败为错误说明
+    /// Test result: milliseconds on success, error description on failure
     @State private var result: Result<Int, TestFailure>?
 
     struct TestFailure: Error { let message: String }
@@ -18,13 +18,13 @@ struct NetworkProxyView: View {
         Form {
             Group {
                 Section {
-                    Toggle("使用代理", isOn: $settings.proxyEnabled)
+                    Toggle("Use Proxy", isOn: $settings.proxyEnabled)
                     if settings.proxyEnabled {
-                        Picker("类型", selection: $settings.proxyKind) {
+                        Picker("Type", selection: $settings.proxyKind) {
                             ForEach(NetworkProxy.Kind.allCases) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.segmented)
-                        LabeledContent("地址") {
+                        LabeledContent("Host") {
                             TextField("127.0.0.1", text: $host)
                                 .multilineTextAlignment(.trailing)
                                 .font(.mono)
@@ -33,8 +33,8 @@ struct NetworkProxyView: View {
                                 .keyboardType(.URL)
                                 .onSubmit(commit)
                         }
-                        LabeledContent("端口") {
-                            // 数字键盘没有回车键：停止输入片刻后自动保存（见下方 task(id: port)）
+                        LabeledContent("Port") {
+                            // The number pad has no return key: save automatically after typing pauses briefly (see task(id: port) below)
                             TextField("7890", text: $port)
                                 .multilineTextAlignment(.trailing)
                                 .font(.mono)
@@ -42,7 +42,7 @@ struct NetworkProxyView: View {
                         }
                     }
                 } footer: {
-                    Text("关闭时跟随系统网络（含 VPN 与系统代理）。开启后解析、下载、上传和网页登录都走此代理；已打开的网页需重开，后台下载需重新打开应用后生效。磁力（BT）不走此代理。")
+                    Text("When off, follows the system network (including VPN and system proxy). When on, resolving, downloads, uploads and web logins all use this proxy; open web pages need reopening, and background downloads take effect after reopening the app. Magnet (BT) doesn't use this proxy.")
                 }
 
                 if settings.proxyEnabled {
@@ -51,7 +51,7 @@ struct NetworkProxyView: View {
                             Task { await test() }
                         } label: {
                             HStack {
-                                Text(testing ? "正在测试…" : "测试连接")
+                                Text(testing ? "Testing…" : "Test Connection")
                                 Spacer()
                                 if testing {
                                     Spinner(size: 18)
@@ -65,7 +65,7 @@ struct NetworkProxyView: View {
                         }
                         .disabled(testing || draft == nil)
                     } footer: {
-                        if draft == nil { Text("填写地址和端口（1–65535）后可测试。") }
+                        if draft == nil { Text("Enter a host and port (1–65535) to test.") }
                     }
                 }
             }
@@ -74,7 +74,7 @@ struct NetworkProxyView: View {
         .scrollContentBackground(.hidden)
         .readableWidth()
         .background(Color.paper)
-        .navigationTitle("网络代理")
+        .navigationTitle("Network Proxy")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             host = app.settings.proxyHost
@@ -85,7 +85,7 @@ struct NetworkProxyView: View {
         .onChange(of: host) { result = nil }
         .onChange(of: port) { result = nil }
         .task(id: port) {
-            // 端口停止输入 0.8 秒后写入设置（逐字写入会让网络会话跟着反复重建）
+            // Write the port to settings 0.8 seconds after typing stops (writing every keystroke would rebuild network sessions repeatedly)
             try? await Task.sleep(for: .milliseconds(800))
             guard !Task.isCancelled else { return }
             commitPort()
@@ -97,7 +97,7 @@ struct NetworkProxyView: View {
         return p.isValid ? p : nil
     }
 
-    /// 地址、端口改完再写入设置（逐字写入会让网络会话跟着反复重建）
+    /// Write host and port to settings once editing finishes (writing every keystroke would rebuild network sessions repeatedly)
     private func commit() {
         let trimmed = host.trimmingCharacters(in: .whitespaces)
         if trimmed != app.settings.proxyHost { app.settings.proxyHost = trimmed }
@@ -121,7 +121,7 @@ struct NetworkProxyView: View {
                 result = .failure(TestFailure(message: "HTTP \(r.status)"))
             }
         } catch {
-            result = .failure(TestFailure(message: "连接失败：\(error.localizedDescription)"))
+            result = .failure(TestFailure(message: "Connection failed: \(error.localizedDescription)"))
         }
     }
 }

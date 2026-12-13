@@ -1,15 +1,15 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 下载前探测媒体地址：文件取大小；m3u8 取时长、清晰度并按码率估算大小（网页嗅探列表用）
+/// Probe media URLs before downloading: size for files; duration, quality and a bitrate-based size estimate for m3u8 (used by the web sniffing list)
 public struct MediaProbeResult: Equatable, Sendable {
-    /// 字节数；未知为 nil
+    /// Byte count; nil when unknown
     public var size: Int64?
-    /// 大小是按码率 × 时长估出来的
+    /// Size was estimated from bitrate × duration
     public var estimated = false
-    /// 秒；未知为 nil
+    /// Seconds; nil when unknown
     public var duration: Double?
-    /// 清晰度短边（720 表示 720p）；未知为 0
+    /// Short side of the resolution (720 means 720p); 0 when unknown
     public var height = 0
 
     public init(size: Int64? = nil, estimated: Bool = false, duration: Double? = nil, height: Int = 0) {
@@ -19,7 +19,7 @@ public struct MediaProbeResult: Equatable, Sendable {
         self.height = height
     }
 
-    /// 很短或很小的多半是页面的预览片段 / 广告
+    /// Very short or very small ones are most likely page preview clips / ads
     public var looksLikePreview: Bool {
         if let duration { return duration < 30 }
         if let size, !estimated { return size < 2 * 1024 * 1024 }
@@ -32,8 +32,8 @@ public enum MediaProbe {
         isHLS ? await probeHLS(url, headers: headers, client: client) : await probeFile(url, headers: headers, client: client)
     }
 
-    /// 先 HEAD；拿不到长度（或服务器不支持 HEAD）再带 Range 只取开头 1 字节读 Content-Range。
-    /// 取开头用流式请求：服务端忽略 Range 回整个文件时，收到第一块数据就断开，不会把文件读进内存
+    /// HEAD first; if there's no length (or the server doesn't support HEAD), request just the first byte with Range and read Content-Range.
+    /// The first-byte request is streamed: if the server ignores Range and returns the whole file, disconnect on the first chunk so the file isn't read into memory
     static func probeFile(_ url: String, headers: [String: String], client: HTTPClient) async -> MediaProbeResult? {
         let pairs = headers.sortedPairs
         if let r = try? await client.send(HTTPRequest(url: url, method: "HEAD", headers: pairs, timeout: 12)), r.isSuccess,
@@ -44,8 +44,8 @@ public enum MediaProbe {
         return sizeFromRangeProbe(status: r.status, headers: r.headers).map { MediaProbeResult(size: $0) }
     }
 
-    /// Range 探测的响应 → 文件总大小：优先 Content-Range 的总长；服务端忽略 Range 回 200 时取 Content-Length。
-    /// headers 的键为小写
+    /// Range probe response → total file size: prefer the total from Content-Range; when the server ignores Range and returns 200, use Content-Length.
+    /// headers keys are lowercase
     static func sizeFromRangeProbe(status: Int, headers: [String: String]) -> Int64? {
         guard (200..<300).contains(status) else { return nil }
         if let total = headers["content-range"].flatMap({ totalFromContentRange($0) }) { return total }
@@ -71,8 +71,8 @@ public enum MediaProbe {
             result.estimated = true
         } else if let first = playlist.segments.first,
                   let probed = await probeFile(first.url, headers: headers, client: client), let size = probed.size {
-            // 没写码率：按第一个分片的大小 × 分片数估算
-            // 服务端给的大小不可信：相乘溢出时不估
+            // No bitrate given: estimate from the first segment's size × segment count
+            // Server-provided sizes aren't trustworthy: skip the estimate if the multiplication overflows
             let (estimate, overflow) = size.multipliedReportingOverflow(by: Int64(playlist.segments.count))
             result.size = overflow ? nil : estimate
             result.estimated = true

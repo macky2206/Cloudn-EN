@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 parse-video（MIT，wujunwei928/parse-video）的 meipai 与 yt-dlp（Unlicense）的 meipai 解析。
+// Based on parse-video's (MIT, wujunwei928/parse-video) meipai and yt-dlp's (Unlicense) meipai parsers.
 import Foundation
 
-/// 美拍：作品页（www.meipai.com/media/{id}，新版为 /video/{id}）上 `#shareMediaBtn` 的 data-video 是混淆过的 base64：
-/// 前 4 位倒序为十六进制数，其十进制各位拆成两组 (pre, tail) 指出两段插入的干扰串，去掉后再 base64 解码得到协议相对地址。
-/// 直播回放页则是 `file: encodeURIComponent('…m3u8')`，按 HLS 下载。
+/// Meipai: on the post page (www.meipai.com/media/{id}, /video/{id} in the new version), `#shareMediaBtn`'s data-video is obfuscated base64:
+/// the first 4 characters reversed are a hex number whose decimal digits split into two groups (pre, tail) pointing at two inserted junk strings; remove them and base64-decode to get a protocol-relative URL.
+/// Live replay pages instead have `file: encodeURIComponent('…m3u8')`, downloaded as HLS.
 struct MeipaiParser: VideoParser {
     let platform = VideoPlatform.meipai
 
@@ -12,15 +12,15 @@ struct MeipaiParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法识别美拍链接") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Unrecognized Meipai link") }
         let first = link.url.range(of: "/video/") != nil ? "video" : "media"
         let paths = first == "video" ? ["video", "media"] : ["media", "video"]
 
-        var lastError: Error = VideoParseError(.notFound, "美拍作品不存在或已删除")
+        var lastError: Error = VideoParseError(.notFound, "The Meipai post doesn't exist or was deleted")
         for path in paths {
             let pageURL = "https://www.meipai.com/\(path)/\(id)"
             do {
-                let html = try await VideoHTTP.getText(pageURL, headers: headers, what: "美拍作品页")
+                let html = try await VideoHTTP.getText(pageURL, headers: headers, what: "Meipai post page")
                 if let result = build(html, id: id, pageURL: pageURL) { return result }
             } catch {
                 lastError = error
@@ -34,7 +34,7 @@ struct MeipaiParser: VideoParser {
         let base = FileNames.base(title, fallback: "meipai_\(id)")
         let media: VideoMedia
         if let m3u8 = Self.replayM3U8(html) {
-            media = VideoMedia(url: m3u8, kind: .video, fileName: "\(base).mp4", isHLS: true, headers: headers, quality: "直播回放")
+            media = VideoMedia(url: m3u8, kind: .video, fileName: "\(base).mp4", isHLS: true, headers: headers, quality: "Live replay")
         } else if let encoded = Self.dataVideo(html), let url = Self.decodeVideo(encoded) {
             media = VideoMedia(url: url, kind: .video, fileName: "\(base).mp4", headers: headers)
         } else {
@@ -51,7 +51,7 @@ struct MeipaiParser: VideoParser {
                                 url: pageURL, medias: [media])
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func dataVideo(_ html: String) -> String? {
         let rx = Rx(#"data-video\s*=\s*(["'])((?:(?!\1).)+)\1"#, ignoreCase: true)
@@ -84,7 +84,7 @@ struct MeipaiParser: VideoParser {
         return ""
     }
 
-    /// data-video 解混淆；本身已是地址时原样返回
+    /// De-obfuscate data-video; returned as-is if it's already a URL
     static func decodeVideo(_ encoded: String) -> String? {
         let s = encoded.trimmed
         if s.hasPrefix("http://") || s.hasPrefix("https://") { return s }
@@ -107,7 +107,7 @@ struct MeipaiParser: VideoParser {
         return path.hasPrefix("http") ? path : "https:" + path
     }
 
-    /// s[0:b0] + s[b0:] 去掉所有 s[b0:b0+b1]（与 parse-video 的 subStr 一致）
+    /// s[0:b0] + s[b0:] with every s[b0:b0+b1] removed (same as parse-video's subStr)
     private static func cut(_ s: [UInt8], _ b: [Int]) -> [UInt8]? {
         let start = b[0]
         let length = b[1]

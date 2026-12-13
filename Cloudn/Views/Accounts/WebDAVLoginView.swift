@@ -2,7 +2,7 @@
 import CloudnKit
 import SwiftUI
 
-/// 连接 WebDAV 服务器（坚果云、NAS、OpenList 等）：地址 + 用户名 + 密码，校验能列出根目录后保存
+/// Connect to a WebDAV server (Jianguoyun, NAS, OpenList, etc.): address + username + password, saved after verifying the root folder can be listed
 struct WebDAVLoginView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -15,9 +15,9 @@ struct WebDAVLoginView: View {
 
     enum Field: Hashable { case url, username, password }
 
-    /// 常见服务的地址，点一下填入
+    /// Addresses of common services; tap to fill in
     private let presets: [(String, String)] = [
-        ("坚果云", "https://dav.jianguoyun.com/dav/"),
+        ("Jianguoyun (Nutstore)", "https://dav.jianguoyun.com/dav/"),
         ("OpenList / Alist", "http://192.168.1.2:5244/dav/"),
     ]
 
@@ -30,7 +30,7 @@ struct WebDAVLoginView: View {
             Form {
                 Group {
                     Section {
-                        TextField("服务器地址，如 https://dav.example.com/dav/", text: $url)
+                        TextField("Server address, e.g. https://dav.example.com/dav/", text: $url)
                             .keyboardType(.URL)
                             .textContentType(.URL)
                             .textInputAutocapitalization(.never)
@@ -38,22 +38,22 @@ struct WebDAVLoginView: View {
                             .focused($field, equals: .url)
                             .submitLabel(.next)
                             .onSubmit { field = .username }
-                        TextField("用户名", text: $username)
+                        TextField("Username", text: $username)
                             .textContentType(.username)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .focused($field, equals: .username)
                             .submitLabel(.next)
                             .onSubmit { field = .password }
-                        SecureField("密码 / 应用密码", text: $password)
+                        SecureField("Password / app password", text: $password)
                             .textContentType(.password)
                             .focused($field, equals: .password)
                             .submitLabel(.go)
                             .onSubmit { if canSubmit { submit() } }
                     } footer: {
-                        Text("坚果云需在网页版「账户信息 › 安全选项」里生成应用密码。地址、用户名和密码只保存在本机钥匙串。")
+                        Text("Jianguoyun requires generating an app password under Account Info › Security Options on its website. The address, username and password are stored only in this device's Keychain.")
                     }
-                    Section("常用地址") {
+                    Section("Common Addresses") {
                         ForEach(presets, id: \.1) { name, address in
                             Button {
                                 url = address
@@ -73,13 +73,13 @@ struct WebDAVLoginView: View {
                 .listRowBackground(Color.surface)
             }
             .paperList()
-            .navigationTitle("连接 WebDAV")
+            .navigationTitle("Connect WebDAV")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if working { Spinner() } else {
-                        Button("连接") { submit() }.disabled(!canSubmit)
+                        Button("Connect") { submit() }.disabled(!canSubmit)
                     }
                 }
             }
@@ -97,10 +97,10 @@ struct WebDAVLoginView: View {
         Task {
             defer { working = false }
             if let name = await app.accounts.login(.webdav, cookie: credential) {
-                app.show("已连接：\(name)")
+                app.show("Connected: \(name)")
                 dismiss()
             } else {
-                error = "连接失败：请检查地址、用户名和密码"
+                error = "Connection failed: check the address, username and password"
             }
         }
     }

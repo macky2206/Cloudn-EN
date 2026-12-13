@@ -1,6 +1,6 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// secp256k1 ECDSA：阿里云盘个人盘接口要求的设备会话签名（X-Signature）用它。CryptoKit 只有 NIST 曲线，这里用 BigUInt 自己实现：
-// 雅可比坐标做点运算（只在最后求一次逆），域元素按 p = 2^256 − 2^32 − 977 的特殊形式快速约简。只用于签名一条固定消息，不追求常数时间。
+// secp256k1 ECDSA: used for the device session signature (X-Signature) required by Aliyun Drive's personal-drive API. CryptoKit only has NIST curves, so this is implemented with BigUInt:
+// point arithmetic in Jacobian coordinates (one inversion at the end), with fast reduction using the special form p = 2^256 − 2^32 − 977. Only used to sign one fixed message; not constant-time.
 import Foundation
 
 enum Secp256k1 {
@@ -12,9 +12,9 @@ enum Secp256k1 {
     private static let fold = BigUInt(0x1_0000_03D1)
     private static let halfN = n.shiftedRight1()
 
-    // MARK: 域运算（mod p）
+    // MARK: Field arithmetic (mod p)
 
-    /// 2^256 以上的部分乘以 (2^32 + 977) 折回低位，最多折两三次
+    /// Fold the part above 2^256 back into the low bits by multiplying by (2^32 + 977), at most two or three times
     static func reduce(_ t: BigUInt) -> BigUInt {
         var t = t
         while t.limbs.count > 8 {
@@ -30,7 +30,7 @@ enum Secp256k1 {
     static func add(_ a: BigUInt, _ b: BigUInt) -> BigUInt { reduce(a + b) }
     static func sub(_ a: BigUInt, _ b: BigUInt) -> BigUInt { b < a || b == a ? a - b : a + p - b }
 
-    // MARK: 点运算（雅可比坐标，z == 0 为无穷远点）
+    // MARK: Point arithmetic (Jacobian coordinates, z == 0 is the point at infinity)
 
     struct Point: Equatable {
         var x: BigUInt
@@ -85,16 +85,16 @@ enum Secp256k1 {
         return (mul(a.x, zi2), mul(a.y, mul(zi2, zi)))
     }
 
-    // MARK: 密钥与签名
+    // MARK: Keys and signatures
 
-    /// 未压缩公钥去掉 04 前缀：X(32) ‖ Y(32)
+    /// Uncompressed public key without the 04 prefix: X(32) ‖ Y(32)
     static func publicKey(_ priv: [UInt8]) -> [UInt8]? {
         let d = BigUInt(bytes: priv) % n
         guard !d.isZero, let q = affine(multiply(d)) else { return nil }
         return q.x.bytes(length: 32) + q.y.bytes(length: 32)
     }
 
-    /// 对 32 字节摘要签名，返回 r(32) ‖ s(32) ‖ v(1)：s 取低位（s ≤ n/2），v 为恢复 id（0 / 1）
+    /// Sign a 32-byte digest, returning r(32) ‖ s(32) ‖ v(1): s is the low form (s ≤ n/2), v is the recovery id (0 / 1)
     static func sign(hash: [UInt8], priv: [UInt8], nonce: (() -> [UInt8])? = nil) -> [UInt8]? {
         let d = BigUInt(bytes: priv) % n
         guard !d.isZero else { return nil }
@@ -117,7 +117,7 @@ enum Secp256k1 {
         return nil
     }
 
-    /// 校验签名（测试用）：公钥为 X ‖ Y
+    /// Verify a signature (for tests): public key is X ‖ Y
     static func verify(hash: [UInt8], signature: [UInt8], publicKey: [UInt8]) -> Bool {
         guard signature.count >= 64, publicKey.count == 64 else { return false }
         let r = BigUInt(bytes: Array(signature[0..<32])), s = BigUInt(bytes: Array(signature[32..<64]))
@@ -150,9 +150,9 @@ extension BigUInt {
         return BigUInt(limbs: r)
     }
 
-    /// a − b（要求 a ≥ b）
+    /// a − b (requires a ≥ b)
     static func - (a: BigUInt, b: BigUInt) -> BigUInt {
-        precondition(!(a < b), "BigUInt 减法结果为负")
+        precondition(!(a < b), "BigUInt subtraction result is negative")
         var r = a.limbs
         var borrow: Int64 = 0
         for i in 0..<r.count {

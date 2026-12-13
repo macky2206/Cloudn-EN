@@ -1,23 +1,23 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 海外平台共用：把同一视频的多档清晰度整理成一个 VideoMedia 清晰度组。
-/// 第一档是默认选择（各解析器原本返回的那条，须是最高画质），其余档排在后面供挑选。
+/// Shared by international platforms: organize several qualities of one video into a single VideoMedia quality group.
+/// The first is the default choice (the one each parser originally returned, which must be the highest quality); the rest follow for picking.
 enum OverseasVariants {
-    /// 一档清晰度（纯数据，便于离线测试）
+    /// One quality (plain data, for offline testing)
     struct Option: Equatable, Sendable {
         var url: String
         var quality: String
         var size: Int64 = -1
-        /// 分轨音频（DASH 视频轨），下载完需合轨
+        /// Separate audio track (DASH video track); needs muxing after download
         var audioURL = ""
         var isHLS = false
     }
 
-    /// 每个视频最多列出的档数
+    /// Maximum qualities listed per video
     static let maxOptions = 6
 
-    /// 去掉空链接、重复直链与重复标签（保留先出现的），最多 limit 档；第一档原样保留
+    /// Remove empty links, duplicate direct links and duplicate labels (keeping the first), up to limit; the first is kept as-is
     static func dedupe(_ options: [Option], limit: Int = maxOptions) -> [Option] {
         var urls = Set<String>()
         var labels = Set<String>()
@@ -34,8 +34,8 @@ enum OverseasVariants {
         return out
     }
 
-    /// 各档 → 媒体。去重后只剩一档时不分组（与只有一种清晰度时的老行为一致）；
-    /// 多档时共用 group，第一档文件名为 `stem.ext`，其余带清晰度后缀以免重名
+    /// Qualities → media. If only one remains after dedupe, don't group (matches the old behavior with a single quality);
+    /// with several, they share a group; the first's file name is `stem.ext`, the rest get a quality suffix to avoid name clashes
     static func medias(_ options: [Option], stem: String, ext: String = "mp4", group: String,
                        kind: MediaKind = .video, headers: [String: String] = [:]) -> [VideoMedia] {
         let list = dedupe(options)
@@ -65,26 +65,26 @@ enum OverseasVariants {
         return out
     }
 
-    /// 清晰度标签 → 文件名后缀：`720P · H.265` → `720P_H.265`，`2.1 Mbps` → `2.1Mbps`
+    /// Quality label → file name suffix: `720P · H.265` → `720P_H.265`, `2.1 Mbps` → `2.1Mbps`
     static func fileTag(_ quality: String) -> String {
         let s = quality.replacingOccurrences(of: " · ", with: "_").replacingOccurrences(of: " ", with: "")
         return FileNames.sanitize(s)
     }
 
-    /// 宽高 → `1080P`（取短边；只知道一边时用那一边）
+    /// Width/height → `1080P` (short side; if only one side is known, use it)
     static func label(width: Int, height: Int) -> String {
         let side = width > 0 && height > 0 ? min(width, height) : max(width, height)
         return side > 0 ? "\(side)P" : ""
     }
 
-    /// 码率（bit/s）→ `2.1 Mbps` / `832 kbps`
+    /// Bitrate (bit/s) → `2.1 Mbps` / `832 kbps`
     static func label(bitrate: Int) -> String {
         guard bitrate > 0 else { return "" }
         if bitrate >= 1_000_000 { return String(format: "%.1f Mbps", Double(bitrate) / 1_000_000) }
         return "\(max(1, bitrate / 1000)) kbps"
     }
 
-    /// Meta（Instagram / Threads）的 video_versions：第一条是默认（原先就取它），其余按分辨率从高到低（同分辨率保持原顺序）
+    /// Meta (Instagram / Threads) video_versions: the first is the default (what was taken before), the rest sorted by resolution high to low (same resolution keeps original order)
     static func metaVideoVersions(_ versions: [JSON]) -> [Option] {
         var all: [(index: Int, area: Int, option: Option)] = []
         for (i, v) in versions.enumerated() {
@@ -98,7 +98,7 @@ enum OverseasVariants {
         return [first.option] + rest.map { $0.option }
     }
 
-    /// 直链路径里的 `1280x720` → `720P`
+    /// `1280x720` in a direct link path → `720P`
     static func label(fromPath url: String) -> String {
         guard let m = Rx(#"/(\d{2,5})x(\d{2,5})/"#).firstMatch(in: url), m.count >= 3 else { return "" }
         return label(width: Int(m[1]) ?? 0, height: Int(m[2]) ?? 0)

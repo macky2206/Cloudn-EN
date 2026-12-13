@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 snapchat 解析。
+// Based on yt-dlp's (Unlicense) snapchat parser.
 import Foundation
 
-/// Snapchat Spotlight：页面 __NEXT_DATA__ → pageProps.spotlightFeed.spotlightStories 里与链接 ID 相同的一条，
-/// 取 videoMetadata.contentUrl（无水印 mp4）。分享短链（t.snapchat.com）在解析器里展开；
-/// 落到公开故事页时取 story.snapList 里的每一段；都没有再看页面 JSON-LD 的 contentUrl。
+/// Snapchat Spotlight: the page's __NEXT_DATA__ → the entry in pageProps.spotlightFeed.spotlightStories matching the link ID,
+/// taking videoMetadata.contentUrl (watermark-free mp4). Short share links (t.snapchat.com) are expanded in the parser;
+/// if it lands on a public story page, take each segment in story.snapList; failing both, check the page's JSON-LD contentUrl.
 struct SnapchatParser: VideoParser {
     let platform = VideoPlatform.snapchat
 
@@ -15,7 +15,7 @@ struct SnapchatParser: VideoParser {
         let url: String
     }
 
-    /// 解析出的作品（纯数据，便于离线测试）
+    /// The parsed post (plain data, for offline testing)
     struct Snap: Equatable {
         var title = ""
         var text = ""
@@ -34,10 +34,10 @@ struct SnapchatParser: VideoParser {
         }
         let headers: [(String, String)] = [("Accept-Language", "en-US,en;q=0.9"), ("User-Agent", VideoHTTP.uaChrome)]
         let r = try await OverseasHTTP.send(.get(pageURL, headers: headers), site: "Snapchat")
-        if r.status == 404 { throw VideoParseError(.notFound, "内容不存在或已删除（HTTP 404）") }
-        guard r.isSuccess else { throw VideoParseError(.unknown, "Snapchat 页面请求失败（HTTP \(r.status)）") }
+        if r.status == 404 { throw VideoParseError(.notFound, "Content doesn't exist or was deleted (HTTP 404)") }
+        guard r.isSuccess else { throw VideoParseError(.unknown, "Snapchat page request failed (HTTP \(r.status))") }
         let snap = Self.parsePage(r.text, id: id)
-        if snap.items.isEmpty { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        if snap.items.isEmpty { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
 
         let mediaHeaders = ["User-Agent": VideoHTTP.uaChrome, "Referer": "https://www.snapchat.com/"]
         let fallbackID = id.isEmpty ? "snap" : String(id.prefix(16))
@@ -55,7 +55,7 @@ struct SnapchatParser: VideoParser {
                                 timestamp: snap.timestamp, url: url, medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func nextData(_ html: String) -> JSON? {
         guard let raw = Rx(#"<script[^>]*\bid="__NEXT_DATA__"[^>]*>(.*?)</script>"#, dotAll: true).first(in: html) else { return nil }
@@ -69,7 +69,7 @@ struct SnapchatParser: VideoParser {
             if snap.items.isEmpty { snap = story(props) }
             if !snap.items.isEmpty { return snap }
         }
-        // JSON-LD 兜底
+        // JSON-LD fallback
         var snap = Snap()
         if let url = Rx(#""contentUrl"\s*:\s*"(https:[^"]+)""#).first(in: html) {
             let clean = url.replacingOccurrences(of: "\\/", with: "/").replacingOccurrences(of: "\\u0026", with: "&")
@@ -80,7 +80,7 @@ struct SnapchatParser: VideoParser {
         return snap
     }
 
-    /// spotlightFeed.spotlightStories：优先 storyId 与链接 ID 相同的一条，否则第一条
+    /// spotlightFeed.spotlightStories: prefer the entry whose storyId matches the link ID, otherwise the first
     static func spotlight(_ props: JSON, id: String) -> Snap {
         let stories = props["spotlightFeed"]["spotlightStories"].array
         var chosen = stories.first(where: { !id.isEmpty && $0["story"]["storyId"]["value"].string == id })
@@ -100,7 +100,7 @@ struct SnapchatParser: VideoParser {
         return snap
     }
 
-    /// 公开故事页：story.snapList[].snapUrls.mediaUrl（snapMediaType 1 为视频）
+    /// Public story page: story.snapList[].snapUrls.mediaUrl (snapMediaType 1 is video)
     static func story(_ props: JSON) -> Snap {
         var snap = Snap()
         let story = props["story"]

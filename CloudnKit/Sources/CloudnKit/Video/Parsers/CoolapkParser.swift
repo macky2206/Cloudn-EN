@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 coolapk 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) coolapk parser.
 import Foundation
 
-/// 酷安动态 / 图文：直接抓网页版 HTML。
-/// - 图文（有 .message-title）：正文 .feed-article-message 里的 img.message-image；
-/// - 普通动态：.feed-message 文本 + .message-image-group 里的全部 img。
-/// 分享链接里的 shareKey / s 参数必须保留，否则网页版常拿不到内容；网页版不加载实况照片。
+/// Coolapk posts / articles: scrape the website's HTML directly.
+/// - Articles (with .message-title): img.message-image inside the body .feed-article-message;
+/// - Regular posts: .feed-message text + every img in .message-image-group.
+/// The shareKey / s parameter in share links must be kept, or the website often returns no content; the website doesn't load Live Photos.
 struct CoolapkParser: VideoParser {
     let platform = VideoPlatform.coolapk
 
@@ -15,26 +15,26 @@ struct CoolapkParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let pageURL = Self.pageURL(link)
-        let html = try await VideoHTTP.getText(pageURL, headers: ["User-Agent": VideoHTTP.uaChrome], what: "酷安动态")
+        let html = try await VideoHTTP.getText(pageURL, headers: ["User-Agent": VideoHTTP.uaChrome], what: "Coolapk post")
         guard let page = Self.extract(html) else {
             let hasKey = Self.keptQuery(link.url) != nil
-            throw VideoParseError(.unsupported, hasKey ? "获取酷安内容失败（动态可能已删除或仅登录可见）" : "获取酷安内容失败，分享时请保留 shareKey 或 s 参数")
+            throw VideoParseError(.unsupported, hasKey ? "Failed to get Coolapk content (the post may have been deleted or be visible only when signed in)" : "Failed to get Coolapk content; keep the shareKey or s parameter when sharing")
         }
         let titleSeed = page.title.isEmpty ? String(page.text.prefix(40)) : page.title
         let base = FileNames.base(titleSeed, fallback: "coolapk_\(link.id)")
         var medias: [VideoMedia] = []
         for (i, url) in page.images.enumerated() {
             medias.append(VideoMedia(url: url, kind: .image, fileName: "\(base)_\(i + 1).\(DomesticHTML.imageExtension(url))",
-                                     headers: mediaHeaders, quality: "原图"))
+                                     headers: mediaHeaders, quality: "Original"))
         }
-        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         return VideoParseResult(platform: platform, title: titleSeed, cover: page.images.first ?? "", text: page.text,
                                 url: pageURL, medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 统一到 www.coolapk.com，只保留 shareKey / s 参数
+    /// Normalize to www.coolapk.com, keeping only the shareKey / s parameter
     static func pageURL(_ link: DetectedVideoLink) -> String {
         let path = link.kind == "picture" ? "picture" : "feed"
         let base = "https://www.coolapk.com/\(path)/\(link.id)"
@@ -43,7 +43,7 @@ struct CoolapkParser: VideoParser {
     }
 
     static func keptQuery(_ url: String) -> String? {
-        // 正则取值：分享文案里链接后常紧跟中文，URLComponents 会整体解析失败
+        // Extract with regex: links in share messages are often followed directly by Chinese text, which makes URLComponents fail to parse the whole thing
         let pairs = Rx(#"[?&](shareKey|s)=([A-Za-z0-9_\-]+)"#).allMatches(in: url).map { "\($0[1])=\($0[2])" }
         return pairs.isEmpty ? nil : pairs.joined(separator: "&")
     }
@@ -83,7 +83,7 @@ struct CoolapkParser: VideoParser {
         return value.split(separator: " ").contains { $0 == cls }
     }
 
-    /// 补 https，去掉缩略图后缀（`xxx.jpg.s.jpg` / `.m.jpg` / `.xs.jpg`）取原图，去重
+    /// Add https, strip thumbnail suffixes (`xxx.jpg.s.jpg` / `.m.jpg` / `.xs.jpg`) to get the original, dedupe
     static func normalize(_ srcs: [String]) -> [String] {
         var seen = Set<String>()
         var result: [String] = []

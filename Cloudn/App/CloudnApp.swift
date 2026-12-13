@@ -9,7 +9,7 @@ struct CloudnApp: App {
 
     init() {
         Typeface.applyNavigationBarFonts()
-        // 清理 MKV 转换缓存：超过 7 天没看的、总量超过 2GB 的旧文件
+        // Clean up the MKV conversion cache: old files not viewed for over 7 days, or beyond 2GB total
         Task.detached(priority: .background) { ConvertedCache.trim() }
     }
 
@@ -17,7 +17,7 @@ struct CloudnApp: App {
         WindowGroup {
             Group {
                 #if DEBUG
-                // 截图模式（-CloudnScreenshot，仅 Debug 构建）：直接停在指定页面，不弹须知 / 更新提示。见 ScreenshotMode.swift
+                // Screenshot mode (-CloudnScreenshot, Debug builds only): go straight to the given page with no notice / update prompts. See ScreenshotMode.swift
                 if let screen = ScreenshotMode.screen {
                     ScreenshotRootView(screen: screen)
                 } else {
@@ -52,7 +52,7 @@ struct RootView: View {
             NoticeSheet { model.settings.acceptedNotice = true }
                 .interactiveDismissDisabled()
         }
-        // 首次启动先看完须知，再提示更新（两个 sheet 不能同时弹）
+        // On first launch, read the notice first, then prompt for updates (two sheets can't show at once)
         .sheet(item: Binding(get: { model.settings.acceptedNotice ? model.availableUpdate : nil },
                              set: { model.availableUpdate = $0 })) {
             UpdateSheet(release: $0).presentationDetents([.medium, .large])
@@ -60,7 +60,7 @@ struct RootView: View {
     }
 }
 
-/// 三个标签页。iOS 18 起用可切换成侧栏的标签栏：iPad 上能展开成侧栏，iPhone 上和原来一样；iOS 17 保持原样
+/// The three tabs. From iOS 18, a tab bar that can switch to a sidebar: expandable into a sidebar on iPad, same as before on iPhone; iOS 17 stays as is
 struct AppTabView<Resolve: View, Me: View>: View {
     @ViewBuilder var resolve: Resolve
     @ViewBuilder var me: Me
@@ -92,17 +92,17 @@ struct AppTabView<Resolve: View, Me: View>: View {
         }
     }
 
-    private var resolveLabel: some View { Label { Text("解析") } icon: { Image(icon: .link) } }
-    private var downloadsLabel: some View { Label { Text("下载") } icon: { Image(icon: .download) } }
-    private var meLabel: some View { Label { Text("我的") } icon: { Image(icon: .user) } }
+    private var resolveLabel: some View { Label { Text("Resolve") } icon: { Image(icon: .link) } }
+    private var downloadsLabel: some View { Label { Text("Downloads") } icon: { Image(icon: .download) } }
+    private var meLabel: some View { Label { Text("Me") } icon: { Image(icon: .user) } }
 }
 
-/// 首次启动的使用须知
+/// First-launch usage notice
 struct NoticeSheet: View {
     let onAccept: () -> Void
 
     var body: some View {
-        // 内容放进滚动视图：大字号、横屏或小屏上也能滚到底；「我已了解」固定在底部，始终点得到
+        // Content goes in a scroll view so it can scroll to the end with large text, in landscape or on small screens; "I Understand" is pinned to the bottom and always tappable
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 Image("Logo")
@@ -111,15 +111,15 @@ struct NoticeSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                     .overlay { RoundedRectangle(cornerRadius: 15, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1) }
                     .padding(.top, 48)
-                Text("使用前请了解")
+                Text("Before You Start")
                     .font(.pageTitle)
                     .foregroundStyle(Color.ink)
                 VStack(alignment: .leading, spacing: 0) {
-                    NoticeRow(icon: .link, title: "能做什么", text: "粘贴网盘分享、短视频或 GitHub 链接，浏览内容并直接下载。")
+                    NoticeRow(icon: .link, title: "What it does", text: "Paste a cloud-drive share, short video or GitHub link to browse the content and download it directly.")
                     RowDivider(leading: 50)
-                    NoticeRow(icon: .lock, title: "凭据在哪", text: "登录凭据只保存在本机钥匙串，只发给对应平台，不经过任何第三方服务器。")
+                    NoticeRow(icon: .lock, title: "Where credentials live", text: "Login credentials are stored only in this device's Keychain and sent only to the matching platform, never through any third-party server.")
                     RowDivider(leading: 50)
-                    NoticeRow(icon: .warning, title: "使用边界", text: "仅供个人学习与技术交流。请只解析你有权访问的内容，遵守各平台服务条款与当地法律。")
+                    NoticeRow(icon: .warning, title: "Usage limits", text: "For personal learning and technical exchange only. Only parse content you have the right to access, and comply with each platform's terms of service and local laws.")
                 }
                 .card()
             }
@@ -130,7 +130,7 @@ struct NoticeSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             Button(action: onAccept) {
-                Text("我已了解").frame(maxWidth: .infinity)
+                Text("I Understand").frame(maxWidth: .infinity)
             }
             .buttonStyle(PillButtonStyle(kind: .primary))
             .padding(.horizontal, 24)

@@ -2,7 +2,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 下载可靠性的纯逻辑：后台分段、重试策略、空间检查、任务表容错、m3u8 BYTERANGE / DRM / 直播、BT 写盘错误分类
+/// Pure logic of download reliability: background segmenting, retry policy, space checks, task table fault tolerance, m3u8 BYTERANGE / DRM / live, BT write error classification
 final class DownloadResilienceTests: XCTestCase {
     var base: URL!
 
@@ -15,31 +15,31 @@ final class DownloadResilienceTests: XCTestCase {
         if let base { try? FileManager.default.removeItem(at: base) }
     }
 
-    // MARK: 交给后台会话时的分段
+    // MARK: Segmenting when handing to the background session
 
     func testSplitForHandOff() {
         let mb: Int64 = 1024 * 1024
         let chunks = [
-            DownloadChunk(start: 0, end: 100 * mb - 1, received: 10 * mb),       // 剩 90MB → 32 + 32 + 26
-            DownloadChunk(start: 100 * mb, end: 120 * mb - 1, received: 0),      // 20MB 不切
-            DownloadChunk(start: 120 * mb, end: 130 * mb - 1, received: 10 * mb), // 已完成
-            DownloadChunk(start: 130 * mb, end: -1, received: 0)                 // 长度未知不切
+            DownloadChunk(start: 0, end: 100 * mb - 1, received: 10 * mb),       // 90MB left → 32 + 32 + 26
+            DownloadChunk(start: 100 * mb, end: 120 * mb - 1, received: 0),      // 20MB not split
+            DownloadChunk(start: 120 * mb, end: 130 * mb - 1, received: 10 * mb), // completed
+            DownloadChunk(start: 130 * mb, end: -1, received: 0)                 // unknown length not split
         ]
         let split = DownloadEngine.splitForHandOff(chunks, maxPiece: 32 * mb)
         XCTAssertEqual(split.count, 6)
-        // 原分片序号不变：第一个缩短为第一段，已收字节保留
+        // Original segment indices unchanged: the first is shortened to the first piece, received bytes kept
         XCTAssertEqual(split[0], DownloadChunk(start: 0, end: 42 * mb - 1, received: 10 * mb))
         XCTAssertEqual(split[1], chunks[1])
         XCTAssertEqual(split[2], chunks[2])
         XCTAssertEqual(split[3], chunks[3])
         XCTAssertEqual(split[4], DownloadChunk(start: 42 * mb, end: 74 * mb - 1, received: 0))
         XCTAssertEqual(split[5], DownloadChunk(start: 74 * mb, end: 100 * mb - 1, received: 0))
-        // 各段无缝覆盖原来没下完的范围
+        // The pieces seamlessly cover the range not yet downloaded
         let pieces = [split[0], split[4], split[5]]
         XCTAssertEqual(pieces.map { $0.end - ($0.start + $0.received) + 1 }.reduce(0, +), 90 * mb)
         XCTAssertTrue(pieces.allSatisfy { $0.end - ($0.start + $0.received) + 1 <= 32 * mb })
 
-        // 不限大小：原样返回
+        // No size limit: returned unchanged
         XCTAssertEqual(DownloadEngine.splitForHandOff(chunks, maxPiece: .max), chunks)
 
         let id = UUID()
@@ -51,7 +51,7 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertNil(jobs[2].rangeHeader)
     }
 
-    // MARK: 重试策略
+    // MARK: Retry policy
 
     func testRetryPolicy() {
         for status in [408, 429, 500, 502, 503, 504, 599] { XCTAssertTrue(RetryPolicy.isRetryable(status: status), "\(status)") }
@@ -63,7 +63,7 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertEqual(RetryPolicy.delay(attempt: 6), 25.6, accuracy: 0.001)
         XCTAssertEqual(RetryPolicy.delay(attempt: 7), 30)
         XCTAssertEqual(RetryPolicy.delay(attempt: 1000), 30)
-        // Retry-After 优先，但不会无限等
+        // Retry-After takes priority, but never waits forever
         XCTAssertEqual(RetryPolicy.delay(attempt: 1, retryAfter: 7), 7)
         XCTAssertEqual(RetryPolicy.delay(attempt: 1, retryAfter: 9999), RetryPolicy.maxRetryAfter)
 
@@ -82,7 +82,7 @@ final class DownloadResilienceTests: XCTestCase {
         let e = TransferError(status: 429, retryAfter: 3)
         XCTAssertTrue(e.isRetryableStatus)
         XCTAssertTrue(e.message.hasPrefix("HTTP 429"))
-        // 直链过期类的说明不变（应用按前缀判断要不要重新取链）
+        // Expired-link messages are unchanged (the app checks the prefix to decide whether to fetch a new link)
         XCTAssertTrue(TransferError(status: 403).message.hasPrefix("HTTP 403"))
         XCTAssertFalse(TransferError(status: 403).isRetryableStatus)
         XCTAssertTrue(TransferError(status: 503).isRetryableStatus)
@@ -95,12 +95,12 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertTrue(RangeTransfer.planStillValid(knownTotal: 1000, probedTotal: -1))
     }
 
-    // MARK: 存储空间
+    // MARK: Storage space
 
     func testSpaceShortage() {
         let gb: Int64 = 1024 * 1024 * 1024
         let message = DiskSpace.shortage(needed: 3 * gb, available: gb)
-        XCTAssertEqual(message, "存储空间不足：需要约 3.0 GB，剩余 1.0 GB")
+        XCTAssertEqual(message, "Not enough storage space: about 3.0 GB needed, 1.0 GB available")
         XCTAssertNil(DiskSpace.shortage(needed: gb, available: 3 * gb))
         XCTAssertNil(DiskSpace.shortage(needed: gb, available: nil))
         XCTAssertNil(DiskSpace.shortage(needed: 0, available: 0))
@@ -110,7 +110,7 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertEqual(DownloadEngine.estimatedSpace(kind: .file, expected: 1000, total: -1, received: 100), 900)
         XCTAssertEqual(DownloadEngine.estimatedSpace(kind: .file, expected: -1, total: 2000, received: 500), 1500)
         XCTAssertEqual(DownloadEngine.estimatedSpace(kind: .file, expected: -1, total: -1, received: 0), 0)
-        // m3u8 拼接后还要转封装：按两倍估
+        // m3u8 still needs remuxing after joining: estimate double
         XCTAssertEqual(DownloadEngine.estimatedSpace(kind: .hls, expected: 1000, total: -1, received: 0), 2000)
         XCTAssertEqual(DownloadEngine.estimatedSpace(kind: .hls, expected: -1, total: -1, received: 0), 0)
         XCTAssertEqual(DownloadEngine.estimatedSpace(kind: .dash(audioURL: "a"), expected: 1000, total: 1000, received: 0), 2000)
@@ -124,7 +124,7 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertFalse(DiskSpace.isOutOfSpace(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))))
     }
 
-    /// 剩余空间明显不够时下载直接失败并说明原因（不用测试服务器：检查在发请求之前）
+    /// When free space is clearly insufficient the download fails right away with the reason (no test server needed: the check runs before any request)
     func testEngineFailsEarlyWhenSpaceIsShort() async throws {
         let engine = DownloadEngine(baseDirectory: base.appendingPathComponent("state"), downloadsDirectory: base.appendingPathComponent("dl")) {
             DownloadSettings(maxConcurrentTasks: 1, connectionsPerTask: 1, retryCount: 0)
@@ -138,10 +138,10 @@ final class DownloadResilienceTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertEqual(item?.status, .failed)
-        XCTAssertTrue(item?.errorMessage?.hasPrefix("存储空间不足：需要约") ?? false, item?.errorMessage ?? "")
+        XCTAssertTrue(item?.errorMessage?.hasPrefix("Not enough storage space: about") ?? false, item?.errorMessage ?? "")
     }
 
-    // MARK: 任务表容错
+    // MARK: Task table fault tolerance
 
     func testDecodeItemsSkipsBadRecords() throws {
         let good = DownloadItem(request: DownloadRequest(url: "https://a/1", fileName: "a.bin"))
@@ -149,7 +149,7 @@ final class DownloadResilienceTests: XCTestCase {
         other.status = .paused
         let encoded = try JSONEncoder().encode([good, other])
         var array = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [Any])
-        // 中间插一条缺字段的、一条类型不对的、一个 null
+        // One entry with a missing field, one with a wrong type and a null inserted in between
         array.insert(["id": UUID().uuidString, "status": "running"], at: 1)
         array.insert("garbage", at: 2)
         array.append(NSNull())
@@ -170,10 +170,10 @@ final class DownloadResilienceTests: XCTestCase {
         kept.status = .paused
         var done = DownloadItem(request: DownloadRequest(url: "https://a/2", fileName: "b.bin"))
         done.status = .completed
-        // 主文件写坏了，备份是好的
+        // The main file is corrupt, the backup is good
         try Data("[{\"broken\":".utf8).write(to: stateDir.appendingPathComponent("downloads.json"))
         try JSONEncoder().encode([kept, done]).write(to: stateDir.appendingPathComponent("downloads.json.bak"))
-        // 工作目录：一个属于暂停的任务，一个属于已完成的任务，一个谁都不认识，一个不是任务目录
+        // Work folders: one for a paused task, one for a completed task, one nobody recognizes, one that isn't a task folder
         for name in [kept.id.uuidString, done.id.uuidString, UUID().uuidString, "keep-me"] {
             try FileManager.default.createDirectory(at: work.appendingPathComponent(name), withIntermediateDirectories: true)
         }
@@ -184,7 +184,7 @@ final class DownloadResilienceTests: XCTestCase {
         let left = Set(try FileManager.default.contentsOfDirectory(atPath: work.path))
         XCTAssertEqual(left, [kept.id.uuidString, "keep-me"])
 
-        // 保存时上一版留作备份
+        // The previous version is kept as a backup on save
         await engine.pause(kept.id)
         await engine.remove(done.id, deleteFile: false)
         let backup = try XCTUnwrap(DownloadEngine.decodeItems(Data(contentsOf: stateDir.appendingPathComponent("downloads.json.bak"))))
@@ -200,7 +200,7 @@ final class DownloadResilienceTests: XCTestCase {
         try FileManager.default.createDirectory(at: orphan, withIntermediateDirectories: true)
         try Data("garbage".utf8).write(to: stateDir.appendingPathComponent("downloads.json"))
         _ = DownloadEngine(baseDirectory: stateDir, downloadsDirectory: base.appendingPathComponent("dl")) { DownloadSettings() }
-        // 任务表完全读不出来时不清理，数据也许还能找回
+        // No cleanup when the task table can't be read at all; the data may still be recoverable
         XCTAssertTrue(FileManager.default.fileExists(atPath: orphan.path))
     }
 
@@ -230,9 +230,9 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertEqual(list.mapRange, M3U8.ByteRange(offset: 0, length: 720))
         XCTAssertEqual(list.segments.count, 4)
         XCTAssertEqual(list.segments[0].range, M3U8.ByteRange(offset: 720, length: 1000))
-        // 没写起点：接着同一资源上一段之后
+        // No start given: continue after the previous segment of the same resource
         XCTAssertEqual(list.segments[1].range, M3U8.ByteRange(offset: 1720, length: 2000))
-        // 换了资源：从 0 开始
+        // Different resource: start from 0
         XCTAssertEqual(list.segments[2].range, M3U8.ByteRange(offset: 0, length: 500))
         XCTAssertEqual(list.segments[2].url, "https://cdn.example.com/v/other.mp4")
         XCTAssertNil(list.segments[3].range)
@@ -249,9 +249,9 @@ final class DownloadResilienceTests: XCTestCase {
     func testByteRangeSlice() throws {
         let body = Data((0..<100).map { UInt8($0) })
         let range = M3U8.ByteRange(offset: 10, length: 20)
-        // 206：服务器按 Range 回的就是这一段
+        // 206: the server returned exactly this range
         XCTAssertEqual(try HLSTransfer.slice(body.prefix(20), status: 206, range: range), body.prefix(20))
-        // 200：服务器忽略 Range 回了整个资源，从中截出
+        // 200: the server ignored Range and returned the whole resource; cut out the part
         XCTAssertEqual(try HLSTransfer.slice(body, status: 200, range: range), body.subdata(in: 10..<30))
         XCTAssertThrowsError(try HLSTransfer.slice(body.prefix(25), status: 200, range: range))
         XCTAssertThrowsError(try HLSTransfer.slice(body.prefix(5), status: 206, range: range))
@@ -293,7 +293,7 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertTrue(live.isLive)
         let vod = M3U8.parse("#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:6,\na.ts\n", baseURL: "https://x/")
         XCTAssertFalse(vod.isLive)
-        XCTAssertEqual(M3U8.drmMessage, "该视频使用 DRM 加密，无法下载")
+        XCTAssertEqual(M3U8.drmMessage, "This video uses DRM encryption and can't be downloaded")
     }
 
     func testHLSAppendState() throws {
@@ -304,18 +304,18 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertEqual(HLSTransfer.AppendState.load(in: base, name: "audio"), HLSTransfer.AppendState())
     }
 
-    // MARK: BT 写盘错误
+    // MARK: BT write errors
 
     func testTorrentWriteFailureMessage() {
         let full = TorrentStorage.writeFailureMessage(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)))
-        XCTAssertTrue(full.hasPrefix("存储空间不足"), full)
+        XCTAssertTrue(full.hasPrefix("Out of storage space"), full)
         let cocoa = TorrentStorage.writeFailureMessage(NSError(domain: NSCocoaErrorDomain, code: NSFileWriteOutOfSpaceError))
-        XCTAssertTrue(cocoa.hasPrefix("存储空间不足"), cocoa)
+        XCTAssertTrue(cocoa.hasPrefix("Out of storage space"), cocoa)
         let other = TorrentStorage.writeFailureMessage(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES)))
-        XCTAssertTrue(other.hasPrefix("写入文件失败"), other)
+        XCTAssertTrue(other.hasPrefix("Failed to write file"), other)
     }
 
-    /// 校验失败的块重新下载；写盘失败的块记下错误、整个下载停下（不会无限重下）
+    /// Pieces that fail verification are redownloaded; pieces that fail to write record the error and stop the whole download (no endless redownloading)
     func testSwarmDistinguishesWriteFailureFromHashFailure() async throws {
         let t = TorrentTests.fixture()
         let progress = TransferProgress(chunks: [], total: -1)
@@ -325,12 +325,12 @@ final class DownloadResilienceTests: XCTestCase {
         await swarm.pieceResult(0, ok: false)
         let afterHash = await swarm.failure
         XCTAssertNil(afterHash)
-        await swarm.pieceWriteFailed(1, message: "存储空间不足，BT 下载已停止")
+        await swarm.pieceWriteFailed(1, message: "Out of storage space; BT download stopped")
         let afterWrite = await swarm.failure
-        XCTAssertEqual(afterWrite, "存储空间不足，BT 下载已停止")
+        XCTAssertEqual(afterWrite, "Out of storage space; BT download stopped")
     }
 
-    /// 端到端：数据文件位置被目录占着、写不进去 → 任务失败并说明原因，而不是反复重下
+    /// End to end: the data file's location is taken by a folder and can't be written → the task fails with the reason instead of redownloading repeatedly
     func testTorrentWriteFailureStopsTransfer() async throws {
         let payload = Data((0..<40_000).map { (i: Int) -> UInt8 in UInt8(truncatingIfNeeded: i * 7) })
         let info = try TorrentTests.makeInfo(name: "one.iso", pieceLength: 16_384, files: nil, payload: payload)
@@ -345,10 +345,10 @@ final class DownloadResilienceTests: XCTestCase {
         let started = Date()
         do {
             _ = try await transfer.run()
-            XCTFail("写不进去时应当失败")
+            XCTFail("should fail when it can't write")
         } catch {
             let message = (error as? LocalizedError)?.errorDescription ?? ""
-            XCTAssertTrue(message.hasPrefix("写入文件失败") || message.hasPrefix("存储空间不足"), message)
+            XCTAssertTrue(message.hasPrefix("Failed to write file") || message.localizedCaseInsensitiveContains("storage space"), message)
         }
         XCTAssertLessThan(Date().timeIntervalSince(started), 30)
     }

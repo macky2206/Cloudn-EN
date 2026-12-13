@@ -2,7 +2,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// MKV → MP4 转封装：在测试里用 EBML 写出最小的 mkv（H.264 + AAC / AC-3 + 字幕），转封装后逐个盒子校验
+/// MKV → MP4 remux: write a minimal mkv with EBML in the test (H.264 + AAC / AC-3 + subtitles), remux, then check box by box
 final class MKVRemuxerTests: XCTestCase {
     var base: URL!
 
@@ -15,36 +15,36 @@ final class MKVRemuxerTests: XCTestCase {
         if let base { try? FileManager.default.removeItem(at: base) }
     }
 
-    // MARK: 单元测试
+    // MARK: Unit tests
 
     func testLacing() throws {
-        // EBML：10、+200（2 字节有符号 VINT）、最后一帧 5
+        // EBML: 10, +200 (2-byte signed VINT), last frame 5
         var ebml: [UInt8] = [2, 0x8A, 0x60, 0xC7]
         ebml += [UInt8](repeating: 1, count: 225)
         XCTAssertEqual(MKVReader.frames(ebml, lacing: 3), [4..<14, 14..<224, 224..<229])
-        // EBML 负差值：30、-10、+5、最后 7
+        // EBML negative differences: 30, -10, +5, last 7
         var negative: [UInt8] = [3, 0x9E, 0xB5, 0xC4]
         negative += [UInt8](repeating: 2, count: 30 + 20 + 25 + 7)
         XCTAssertEqual(MKVReader.frames(negative, lacing: 3)?.map(\.count), [30, 20, 25, 7])
-        // Xiph：300 = 255 + 45，最后 30
+        // Xiph: 300 = 255 + 45, last 30
         let xiph: [UInt8] = [1, 255, 45] + [UInt8](repeating: 3, count: 330)
         XCTAssertEqual(MKVReader.frames(xiph, lacing: 1), [3..<303, 303..<333])
-        // 固定大小
+        // Fixed size
         let fixed: [UInt8] = [2] + [UInt8](repeating: 4, count: 12)
         XCTAssertEqual(MKVReader.frames(fixed, lacing: 2), [1..<5, 5..<9, 9..<13])
         XCTAssertNil(MKVReader.frames([1] + [UInt8](repeating: 0, count: 3), lacing: 2))
-        // 无 lacing
+        // No lacing
         XCTAssertEqual(MKVReader.frames([9, 9], lacing: 0), [0..<2])
-        // 大小超出数据
+        // Size exceeds the data
         XCTAssertNil(MKVReader.frames([1, 200, 1, 2], lacing: 1))
     }
 
     func testDecodeTimesAndConfigs() {
-        // I P B P B I（解码顺序）的显示时间 → DTS 前移一帧
+        // Presentation times of I P B P B I (decode order) → DTS shifted forward one frame
         XCTAssertEqual(MKVVideoTrack.decodeTimes([0, 7200, 3600, 14400, 10800, 18000]),
                        [-3600, 0, 3600, 7200, 10800, 14400])
         XCTAssertEqual(MKVVideoTrack.decodeTimes([0, 3600, 7200]), [0, 3600, 7200])
-        // 重复的 PTS 也得到严格递增的 DTS
+        // Duplicate PTS still give strictly increasing DTS
         XCTAssertEqual(MKVVideoTrack.decodeTimes([0, 0, 3600]), [-1, 0, 3599])
 
         var track = MKVTrack()
@@ -57,12 +57,12 @@ final class MKVRemuxerTests: XCTestCase {
         XCTAssertEqual(AACConfig.parse([0x11, 0x90])?.sampleRate, 48000)
         XCTAssertEqual(AACConfig.parse([0x11, 0x90])?.channels, 2)
 
-        let mp3 = MPEGAudioFrame([0xFF, 0xFB, 0x90, 0xC4])  // MPEG-1 Layer III 44.1kHz 单声道
+        let mp3 = MPEGAudioFrame([0xFF, 0xFB, 0x90, 0xC4])  // MPEG-1 Layer III 44.1kHz mono
         XCTAssertEqual(mp3?.sampleRate, 44100)
         XCTAssertEqual(mp3?.samplesPerFrame, 1152)
         XCTAssertEqual(mp3?.channels, 1)
-        XCTAssertEqual(OpusConfig.samples([0xFC]), 960)        // CELT 20ms，1 帧
-        XCTAssertEqual(OpusConfig.samples([0x79, 0x00]), 1920)  // 混合模式 20ms（config 15），2 帧
+        XCTAssertEqual(OpusConfig.samples([0xFC]), 960)        // CELT 20ms, 1 frame
+        XCTAssertEqual(OpusConfig.samples([0x79, 0x00]), 1920)  // hybrid mode 20ms (config 15), 2 frames
         XCTAssertEqual(OpusConfig.samples([0x03 | (17 << 3), 0x03]), 720)  // CELT 5ms × 3
 
         var head = Array("OpusHead".utf8)
@@ -78,7 +78,7 @@ final class MKVRemuxerTests: XCTestCase {
         XCTAssertEqual(MP4Builder.packedLanguage("zh-Hans"), 0x55C4)
     }
 
-    // MARK: 整体转封装
+    // MARK: Full remux
 
     func testRemuxVideoAudioSubtitles() throws {
         let input = base.appendingPathComponent("in.mkv")
@@ -100,7 +100,7 @@ final class MKVRemuxerTests: XCTestCase {
         let video = traks[0]
         let audio = traks[1]
 
-        // —— 视频 ——
+        // —— Video ——
         XCTAssertEqual(mp4.children(video).map(\.type), ["tkhd", "edts", "mdia"])
         let tkhd = try XCTUnwrap(mp4.child(video, "tkhd"))
         XCTAssertEqual(mp4.u32(tkhd.payload.lowerBound + 20), 240)
@@ -109,11 +109,11 @@ final class MKVRemuxerTests: XCTestCase {
         let elst = try XCTUnwrap(mp4.find(video, ["edts", "elst"]))
         XCTAssertEqual(mp4.u32(elst.payload.lowerBound + 4), 1)
         XCTAssertEqual(mp4.u32(elst.payload.lowerBound + 8), 240)
-        XCTAssertEqual(mp4.u32(elst.payload.lowerBound + 12), 3600)  // 跳过首帧的 CTS 偏移
+        XCTAssertEqual(mp4.u32(elst.payload.lowerBound + 12), 3600)  // CTS offset skipping the first frame
         let mdhd = try XCTUnwrap(mp4.find(video, ["mdia", "mdhd"]))
         XCTAssertEqual(mp4.u32(mdhd.payload.lowerBound + 12), 90000)
         XCTAssertEqual(mp4.u32(mdhd.payload.lowerBound + 16), 21600)
-        XCTAssertEqual(mp4.u16(mdhd.payload.lowerBound + 20), 0x15C7)  // MKV 没写 Language → eng
+        XCTAssertEqual(mp4.u16(mdhd.payload.lowerBound + 20), 0x15C7)  // MKV has no Language → eng
 
         let stbl = try XCTUnwrap(mp4.find(video, ["mdia", "minf", "stbl"]))
         XCTAssertEqual(mp4.children(stbl).map(\.type), ["stsd", "stts", "ctts", "stss", "stsc", "stsz", "stco"])
@@ -132,10 +132,10 @@ final class MKVRemuxerTests: XCTestCase {
         XCTAssertEqual(mp4.sampleSizes(stbl), videoFrames.map { UInt32($0.count) })
         XCTAssertEqual(mp4.samples(stbl), videoFrames)
 
-        // —— 音频 ——
+        // —— Audio ——
         XCTAssertEqual(mp4.children(audio).map(\.type), ["tkhd", "mdia"])
         let atkhd = try XCTUnwrap(mp4.child(audio, "tkhd"))
-        XCTAssertEqual(mp4.u32(atkhd.payload.lowerBound + 20), 170)  // 8192 / 48000 秒
+        XCTAssertEqual(mp4.u32(atkhd.payload.lowerBound + 20), 170)  // 8192 / 48000 seconds
         let amdhd = try XCTUnwrap(mp4.find(audio, ["mdia", "mdhd"]))
         XCTAssertEqual(mp4.u32(amdhd.payload.lowerBound + 12), 48000)
         XCTAssertEqual(mp4.u32(amdhd.payload.lowerBound + 16), 8192)
@@ -157,11 +157,11 @@ final class MKVRemuxerTests: XCTestCase {
         let audioFrames = Self.audioFrames()
         XCTAssertEqual(mp4.samples(astbl), audioFrames)
 
-        // mdat 恰好是所有样本
+        // mdat is exactly all samples
         let total = (videoFrames + audioFrames).reduce(0) { $0 + $1.count }
         XCTAssertEqual(Int(mp4.u32(mdat.start)), 8 + total)
 
-        // —— 字幕 ——
+        // —— Subtitles ——
         XCTAssertEqual(result.subtitles.count, 2)
         XCTAssertEqual(result.subtitles[0].language, "chi")
         XCTAssertEqual(result.subtitles[0].name, "中文")
@@ -216,7 +216,7 @@ final class MKVRemuxerTests: XCTestCase {
         XCTAssertEqual(mp4.samples(stbl), [Self.nal(0x65, 40), Self.nal(0x41, 30)])
         XCTAssertNil(mp4.child(stbl, "ctts"))
 
-        // 只有 DTS 音频：报错说明编码
+        // DTS audio only: error explains the codec
         let audioOnly = EBMLW.el(0x1654AE6B, Self.trackEntry(number: 2, type: 2, codec: "A_DTS"))
         let dtsOnly = base.appendingPathComponent("dts-only.mkv")
         try Data(Self.mkv([audioOnly])).write(to: dtsOnly)
@@ -273,19 +273,19 @@ final class MKVRemuxerTests: XCTestCase {
         entries += Self.trackEntry(number: 2, type: 2, codec: "A_AC3", extra: [
             EBMLW.el(0xE1, EBMLW.float(0xB5, 48000) + EBMLW.uint(0x9F, 6)), stripping,
         ])
-        // zlib 压缩的字幕（没写 ContentCompAlgo，默认 0 = zlib）：跳过
+        // zlib-compressed subtitles (no ContentCompAlgo, default 0 = zlib): skipped
         let zlib = EBMLW.el(0x6D80, EBMLW.el(0x6240, EBMLW.el(0x5034, [])))
         entries += Self.trackEntry(number: 3, type: 17, codec: "S_TEXT/ASS", extra: [zlib])
         let tracks = EBMLW.el(0x1654AE6B, entries)
 
-        // 48kHz、frmsizecod 28、bsid 8、3/2 声道 + LFE
+        // 48kHz, frmsizecod 28, bsid 8, 3/2 channels + LFE
         let ac3 = (0..<3).map { [0x0B, 0x77, 0x12, UInt8($0), 0x1C, 0x40, 0xE1] + [UInt8](repeating: 0x55, count: 20) }
         var blocks = EBMLW.uint(0xE7, 0)
         blocks += Self.simpleBlock(track: 1, rel: 0, flags: 0x80, Self.nal(0x65, 40))
         blocks += Self.simpleBlock(track: 2, rel: 10, flags: 0x80, Array(ac3[0].dropFirst(2)))
         blocks += Self.simpleBlock(track: 3, rel: 10, flags: 0x80, [0x78, 0x9C])
         blocks += Self.simpleBlock(track: 1, rel: 40, flags: 0x80, Self.nal(0x65, 30))
-        // 后两帧固定大小 lacing：剥离的头部要补到每一帧
+        // Last two frames with fixed-size lacing: the stripped header must be restored to each frame
         blocks += Self.simpleBlock(track: 2, rel: 42, flags: 0x84, [1] + Array(ac3[1].dropFirst(2)) + Array(ac3[2].dropFirst(2)))
         let input = base.appendingPathComponent("ac3.mkv")
         try Data(Self.mkv([tracks, EBMLW.el(0x1F43B675, blocks)])).write(to: input)
@@ -307,7 +307,7 @@ final class MKVRemuxerTests: XCTestCase {
         XCTAssertNil(mp4.child(traks[0], "edts"))
 
         let audio = traks[1]
-        // 音频晚 10ms 开始：前面 10ms 空白编辑
+        // Audio starts 10ms late: 10ms empty edit in front
         let elst = try XCTUnwrap(mp4.find(audio, ["edts", "elst"]))
         XCTAssertEqual(mp4.u32(elst.payload.lowerBound + 4), 2)
         XCTAssertEqual(mp4.u32(elst.payload.lowerBound + 8), 10)
@@ -329,7 +329,7 @@ final class MKVRemuxerTests: XCTestCase {
         XCTAssertEqual(Array(file[dac3.payload]), [0x10, 0x3D, 0xC0])
     }
 
-    // MARK: MKV 拼装
+    // MARK: MKV assembly
 
     static let avcC: [UInt8] = {
         let sps = TSRemuxerTests.baselineSPS
@@ -337,17 +337,17 @@ final class MKVRemuxerTests: XCTestCase {
         return [1, 0x42, 0xC0, 0x0D, 0xFF, 0xE1, 0, UInt8(sps.count)] + sps + [1, 0, UInt8(pps.count)] + pps
     }()
 
-    /// 4 字节长度前缀的 NAL
+    /// NAL with a 4-byte length prefix
     static func nal(_ header: UInt8, _ length: Int) -> [UInt8] {
         [0, 0, 0, UInt8(length)] + [header] + [UInt8](repeating: header &+ 1, count: length - 1)
     }
 
-    /// 解码顺序 I P B P B I，显示时间 0 80 40 160 120 200（毫秒）
+    /// Decode order I P B P B I, presentation times 0 80 40 160 120 200 (ms)
     static func videoFrames() -> [[UInt8]] {
         (0..<6).map { nal($0 == 0 || $0 == 5 ? 0x65 : 0x41, 50 + $0 * 7) }
     }
 
-    /// 3 帧（EBML lacing）+ 2 帧（Xiph）+ 2 帧（固定）+ 1 帧
+    /// 3 frames (EBML lacing) + 2 frames (Xiph) + 2 frames (fixed) + 1 frame
     static func audioFrames() -> [[UInt8]] {
         [20, 25, 22, 300, 30, 10, 10, 15].enumerated().map { [UInt8](repeating: UInt8(0xA0 + $0.offset), count: $0.element) }
     }
@@ -372,15 +372,15 @@ final class MKVRemuxerTests: XCTestCase {
         let a = audioFrames()
         var c1 = EBMLW.uint(0xE7, 0)
         c1 += EBMLW.el(0xEC, [0, 0, 0])
-        c1 += simpleBlock(track: 1, rel: -40, flags: 0x00, nal(0x41, 9))  // 第一个关键帧之前：丢弃
+        c1 += simpleBlock(track: 1, rel: -40, flags: 0x00, nal(0x41, 9))  // before the first keyframe: dropped
         c1 += simpleBlock(track: 1, rel: 0, flags: 0x80, v[0])
-        // 3 帧 EBML lacing：20、+5、最后 22
+        // 3 frames EBML lacing: 20, +5, last 22
         c1 += simpleBlock(track: 2, rel: 0, flags: 0x86, [2, 0x94, 0xC4] + a[0] + a[1] + a[2])
         c1 += blockGroup(track: 3, rel: 0, Array("Hello\r\nWorld".utf8), duration: 1000)
         c1 += simpleBlock(track: 1, rel: 80, flags: 0x00, v[1])
         c1 += simpleBlock(track: 1, rel: 40, flags: 0x00, v[2])
         c1 += simpleBlock(track: 5, rel: 40, flags: 0x80, [0x16, 0, 0])
-        // 2 帧 Xiph lacing：300 = 255 + 45
+        // 2 frames Xiph lacing: 300 = 255 + 45
         c1 += simpleBlock(track: 2, rel: 64, flags: 0x82, [1, 255, 45] + a[3] + a[4])
 
         var c2 = EBMLW.el(0xBF, [0, 0, 0, 0])
@@ -439,7 +439,7 @@ final class MKVRemuxerTests: XCTestCase {
     }
 }
 
-/// 进度回调记录（回调是 @Sendable）
+/// Progress callback recorder (the callback is @Sendable)
 final class ProgressRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var _values: [Double] = []
@@ -457,7 +457,7 @@ final class ProgressRecorder: @unchecked Sendable {
     }
 }
 
-/// 测试用 EBML 写入
+/// EBML writer for tests
 enum EBMLW {
     static func id(_ v: UInt32) -> [UInt8] {
         var out: [UInt8] = []
@@ -468,7 +468,7 @@ enum EBMLW {
         return out
     }
 
-    /// 最短的大小编码（1 / 2 字节），更大的用 8 字节
+    /// Shortest size encoding (1 / 2 bytes), larger ones use 8 bytes
     static func size(_ n: Int) -> [UInt8] {
         if n < 127 { return [0x80 | UInt8(n)] }
         if n < 16383 { return [0x40 | UInt8(n >> 8), UInt8(n & 0xFF)] }
@@ -481,7 +481,7 @@ enum EBMLW {
         self.id(id) + size(payload.count) + payload
     }
 
-    /// 未知大小的元素头
+    /// Unknown-size element header
     static func unknown(_ id: UInt32) -> [UInt8] {
         self.id(id) + [0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
     }

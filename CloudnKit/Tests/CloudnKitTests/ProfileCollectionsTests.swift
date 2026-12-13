@@ -2,17 +2,17 @@
 import XCTest
 @testable import CloudnKit
 
-/// 抖音 / 快手主页批量的纯逻辑（离线，内联小样本）
+/// Pure logic of Douyin / Kuaishou profile batches (offline, small inline samples)
 final class ProfileCollectionsTests: XCTestCase {
     private func json(_ text: String) -> JSON {
         guard let j = JSON(text: text) else {
-            XCTFail("fixture 不是合法 JSON")
+            XCTFail("fixture isn't valid JSON")
             return JSON(nil)
         }
         return j
     }
 
-    // MARK: 链接识别（与报告里给出的 Rule 正则一致）
+    // MARK: Link detection (matches the Rule regexes given in the report)
 
     private let douyinVid = Rx(#"douyin\.com/user/[^\s?#]+\?(?:[^\s#]*?&)?vid=(\d{10,})"#, ignoreCase: true)
     private let douyinUser = Rx(#"(?:www\.)?douyin\.com/user/([A-Za-z0-9_\-]{20,})"#, ignoreCase: true)
@@ -31,7 +31,7 @@ final class ProfileCollectionsTests: XCTestCase {
         XCTAssertEqual(douyinVid.first(in: "https://www.douyin.com/user/\(secUID)?from_tab_name=main&vid=7301234567890123456"),
                        "7301234567890123456")
         XCTAssertNil(douyinVid.first(in: "https://www.douyin.com/user/\(secUID)?from_tab_name=main"))
-        // 已有作品规则不受影响
+        // Existing post rules are unaffected
         XCTAssertEqual(VideoLinkParser.parse("https://www.douyin.com/user/\(secUID)?modal_id=7301234567890123456")?.kind, "video")
     }
 
@@ -46,7 +46,7 @@ final class ProfileCollectionsTests: XCTestCase {
         XCTAssertNil(KuaishouParser.profileID(in: "https://www.kuaishou.com/short-video/3xabc"))
     }
 
-    // MARK: 抖音 aweme/post
+    // MARK: Douyin aweme/post
 
     private let douyinPage1 = """
     {"status_code":0,"has_more":1,"max_cursor":1700000000000,"aweme_list":[
@@ -85,7 +85,7 @@ final class ProfileCollectionsTests: XCTestCase {
         XCTAssertEqual(posts.entries[0].cover, "https://p3.douyinpic.com/cover1.jpeg")
         XCTAssertNil(posts.entries[1].duration)
         XCTAssertEqual(posts.entries[1].cover, "https://p3.douyinpic.com/img1.webp")
-        XCTAssertEqual(posts.entries[2].title, "视频 7301234567890123458")
+        XCTAssertEqual(posts.entries[2].title, "Video 7301234567890123458")
         XCTAssertEqual(posts.entries[2].duration ?? 0, 61, accuracy: 0.0001)
         XCTAssertEqual(posts.entries[2].cover, "https://p3.douyinpic.com/origin3.jpeg")
         XCTAssertEqual(posts.entries[3].title, "老图集")
@@ -97,9 +97,9 @@ final class ProfileCollectionsTests: XCTestCase {
     }
 
     func testDouyinUserPostsHasMoreAndHookShape() {
-        // 只拿到第一页：仍有更多
+        // Only the first page fetched: still more
         XCTAssertTrue(DouyinParser.userPosts([json(douyinPage1)]).hasMore)
-        // 钩子脚本汇总后的形状（作者名在顶层 nickname）
+        // Shape after the hook script combines results (author name in top-level nickname)
         let hooked = json("""
         {"aweme_list":[{"aweme_id":"7301234567890123460","desc":"x","aweme_type":0,"duration":1000,
           "video":{"cover":{"url_list":["c"]}},"images":[],"author":{"nickname":""}}],
@@ -123,7 +123,7 @@ final class ProfileCollectionsTests: XCTestCase {
         XCTAssertFalse(DouyinParser.isNote(json(#"{"aweme_type":0,"images":null}"#)))
     }
 
-    // MARK: 快手 visionProfilePhotoList
+    // MARK: Kuaishou visionProfilePhotoList
 
     private let kuaishouPage1 = """
     {"data":{"visionProfilePhotoList":{"result":1,"llsid":"1","pcursor":"1.69E12","hostName":"x","feeds":[
@@ -154,7 +154,7 @@ final class ProfileCollectionsTests: XCTestCase {
         XCTAssertEqual(posts.entries[0].title, "第一条")
         XCTAssertEqual(posts.entries[0].duration ?? 0, 12.5, accuracy: 0.0001)
         XCTAssertEqual(posts.entries[0].cover, "https://p2.a.yximgs.com/c1.jpg")
-        XCTAssertEqual(posts.entries[1].title, "作品 3x8hijklmn")
+        XCTAssertEqual(posts.entries[1].title, "Post 3x8hijklmn")
         XCTAssertNil(posts.entries[1].duration)
         XCTAssertEqual(posts.entries[2].duration ?? 0, 30, accuracy: 0.0001)
         for e in posts.entries {
@@ -191,7 +191,7 @@ final class ProfileCollectionsTests: XCTestCase {
         XCTAssertEqual(vars?["pcursor"] as? String, "")
         XCTAssertEqual(vars?["page"] as? String, "profile")
         XCTAssertTrue((body["query"] as? String ?? "").contains("visionProfilePhotoList(pcursor: $pcursor"))
-        // 钩子脚本汇总后的形状
+        // Shape after the hook script combines results
         let hooked = json("""
         {"data":{"visionProfilePhotoList":{"result":1,"pcursor":"more","feeds":[
           {"photo":{"id":"3xzz","caption":"c","duration":1000,"coverUrl":"u"},"author":{"name":"A"}}]}},"pages":1}
@@ -202,7 +202,7 @@ final class ProfileCollectionsTests: XCTestCase {
         XCTAssertEqual(posts.author, "A")
     }
 
-    // MARK: 共用脚本
+    // MARK: Shared scripts
 
     func testProfileScripts() {
         XCTAssertEqual(ProfileCollectionJS.jsString("a'b\\c\nd"), "'a\\'b\\\\c\\nd'")
@@ -219,11 +219,11 @@ final class ProfileCollectionsTests: XCTestCase {
         let link = DetectedVideoLink(platform: .douyin, kind: "user", id: secUID, url: "https://www.douyin.com/user/\(secUID)")
         do {
             _ = try await DouyinParser(extractor: nil).parse(link, cookie: "")
-            XCTFail("应当抛错")
+            XCTFail("should throw")
         } catch let error as VideoParseError {
-            XCTAssertEqual(error.detail, "当前环境无法加载抖音主页（需要 App 内置的网页内核）")
+            XCTAssertEqual(error.detail, "Can't load Douyin profiles here (requires the app's built-in web engine)")
         } catch {
-            XCTFail("错误类型不对：\(error)")
+            XCTFail("wrong error type: \(error)")
         }
     }
 }

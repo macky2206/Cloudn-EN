@@ -26,6 +26,7 @@ Cloudn/Services/TorrentFetchStore.swift
 Cloudn/Services/UploadStore.swift
 Cloudn/Services/WebProxy.swift
 Cloudn/Views/Accounts/AccountListView.swift
+Cloudn/Views/Accounts/AccountsView.swift
 Cloudn/Views/Accounts/AuthBackupView.swift
 Cloudn/Views/Accounts/LoginVerifyView.swift
 Cloudn/Views/Accounts/OAuthLoginView.swift
@@ -64,6 +65,7 @@ CloudnKit/Sources/CloudnKit/Download/DownloadModels.swift
 CloudnKit/Sources/CloudnKit/Download/HLSTransfer.swift
 CloudnKit/Sources/CloudnKit/Download/MSESegments.swift
 CloudnKit/Sources/CloudnKit/Download/MediaProbe.swift
+CloudnKit/Sources/CloudnKit/Download/RangeTransfer.swift
 CloudnKit/Sources/CloudnKit/Download/RateLimiter.swift
 CloudnKit/Sources/CloudnKit/Download/RetryPolicy.swift
 CloudnKit/Sources/CloudnKit/Download/StreamingSession.swift
@@ -71,6 +73,7 @@ CloudnKit/Sources/CloudnKit/GitHub/GitHub.swift
 CloudnKit/Sources/CloudnKit/Share/Aliyun.swift
 CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift
 CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift
+CloudnKit/Sources/CloudnKit/Share/C139.swift
 CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift
 CloudnKit/Sources/CloudnKit/Share/CtFile.swift
 CloudnKit/Sources/CloudnKit/Share/DriveManager.swift

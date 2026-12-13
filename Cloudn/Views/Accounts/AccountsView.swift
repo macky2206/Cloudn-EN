@@ -9,18 +9,18 @@ struct AccountsView: View {
     @State private var passwordKind: AccountKind?
     @State private var drivePlatform: SharePlatform?
     @State private var listKind: AccountKind?
-    /// 在账号列表里点了「添加账号」：等列表收起（onDismiss）后再弹登录页
+    /// "Add Account" was tapped in the account list: wait for the list to close (onDismiss) before showing the login page
     @State private var addAfterList: AccountKind?
     @State private var logoutKind: AccountKind?
     @State private var exporting = false
     @State private var importing = false
     @State private var importData: ImportData?
-    /// 容量：先显示上次缓存的，后台取到新的再替换（取失败保留旧值），避免进页面时整块消失再出现
+    /// Quota: show the last cached value first, replace when new values arrive in the background (keep the old value on failure), so the block doesn't vanish and reappear on entering the page
     @State private var quotas: [String: CachedQuota] = CachedQuota.load()
-    /// 上次取容量的时间与当时的账号：切回本页时 10 分钟内不重复请求
+    /// Time and accounts of the last quota fetch: no repeat requests within 10 minutes when switching back to this page
     @State private var quotaLoaded: (at: Date, key: String)?
 
-    /// 顺序与显示由「排序与显示」决定（PlatformLayout）；不再折叠，没显示的从末尾的「更多」进去开
+    /// Order and visibility are set by "Order & Visibility" (PlatformLayout); no more collapsing, hidden ones are reached via "More" at the end
     @AppStorage("accounts.driveOrder") private var driveOrder = ""
     @AppStorage("accounts.videoOrder") private var videoOrder = ""
     @AppStorage("accounts.drivePinned") private var drivePinned = ""
@@ -45,7 +45,7 @@ struct AccountsView: View {
             : PlatformLayout.defaultPinned(videoKinds, drives: false, hidden: [], hasAccount: hasAccount)
     }
 
-    /// 账号有变（登录、退出、续期）时重新取容量
+    /// Re-fetch quota when accounts change (sign-in, sign-out, renewal)
     private var accountsKey: String {
         app.accounts.accounts.sorted { $0.key.rawValue < $1.key.rawValue }
             .map { "\($0.key.rawValue)@\($0.value.updatedAt.timeIntervalSince1970)" }.joined(separator: ",")
@@ -53,7 +53,7 @@ struct AccountsView: View {
 
     private var loggedInSummary: String {
         let n = AccountKind.allCases.filter { $0.isDrive && app.accounts.accounts[$0] != nil }.count
-        return n == 0 ? "未登录" : "已登录 \(n) 个"
+        return n == 0 ? "Not signed in" : "\(n) signed in"
     }
 
     var body: some View {
@@ -62,8 +62,8 @@ struct AccountsView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     if app.accounts.accounts.isEmpty { loginIntro }
                     VStack(alignment: .leading, spacing: 10) {
-                        SectionLabel(title: "网盘", trailing: loggedInSummary)
-                        // 辅助字号下一行一张，网盘名与容量不被截断
+                        SectionLabel(title: "Drives", trailing: loggedInSummary)
+                        // One card per row at accessibility sizes, so drive names and quotas aren't truncated
                         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2),
                                   spacing: 10) {
                             ForEach(shownDrives) { driveTile($0) }
@@ -73,7 +73,7 @@ struct AccountsView: View {
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         let loggedVideos = videoKinds.filter(hasAccount).count
-                        SectionLabel(title: "视频平台", trailing: loggedVideos == 0 ? "未登录" : "已登录 \(loggedVideos) 个")
+                        SectionLabel(title: "Video Platforms", trailing: loggedVideos == 0 ? "Not signed in" : "\(loggedVideos) signed in")
                         VStack(spacing: 0) {
                             ForEach(shownVideos) { kind in
                                 videoRow(kind)
@@ -85,19 +85,19 @@ struct AccountsView: View {
                         .animation(.snappy, value: shownVideos)
                     }
                     VStack(spacing: 0) {
-                        NavigationLink { SettingsView() } label: { linkRow(.gear, "设置") }
+                        NavigationLink { SettingsView() } label: { linkRow(.gear, "Settings") }
                         RowDivider(leading: 52)
-                        Button { exporting = true } label: { linkRow(.share, "导出登录凭据（加密备份）") }
+                        Button { exporting = true } label: { linkRow(.share, "Export Login Credentials (Encrypted Backup)") }
                             .disabled(app.accounts.accounts.isEmpty)
                             .opacity(app.accounts.accounts.isEmpty ? 0.4 : 1)
                         RowDivider(leading: 52)
-                        Button { importing = true } label: { linkRow(.save, "从备份导入") }
+                        Button { importing = true } label: { linkRow(.save, "Import from Backup") }
                     }
                     .buttonStyle(.plain)
                     .card()
                     HStack(alignment: .top, spacing: 8) {
                         IconView(.lock, size: 14)
-                        Text("登录凭据只保存在本机钥匙串，只用于向对应平台发起请求。")
+                        Text("Login credentials are stored only in this device's keychain and only used for requests to the matching platforms.")
                     }
                     .font(.caption)
                     .foregroundStyle(Color.ink3)
@@ -109,19 +109,19 @@ struct AccountsView: View {
             }
             .background(Color.paper)
             .onChange(of: loggedKinds) { old, new in
-                // 自定义过显示哪些：新登录的平台自动显示，免得登录完找不到
+                // When visibility was customized: newly signed-in platforms are shown automatically, so they aren't lost after signing in
                 let added = new.subtracting(old)
                 guard !added.isEmpty else { return }
                 if drivePinnedSet { drivePinned = (PlatformLayout.split(drivePinned) + added.filter(\.isDrive).map(\.rawValue)).joined(separator: ",") }
                 if videoPinnedSet { videoPinned = (PlatformLayout.split(videoPinned) + added.filter { !$0.isDrive }.map(\.rawValue)).joined(separator: ",") }
             }
             .task(id: accountsKey) { await refreshStatus() }
-            .navigationTitle("我的")
+            .navigationTitle("Me")
             .toolbar {
-                // 平台多了列表很长：设置放到右上角，不用滑到底
+                // With many platforms the list is long: Settings goes to the top right instead of the bottom
                 ToolbarItem(placement: .primaryAction) {
                     NavigationLink { SettingsView() } label: { IconView(.gear, size: 18).foregroundStyle(Color.ink) }
-                        .accessibilityLabel("设置")
+                        .accessibilityLabel("Settings")
                 }
             }
             .sheet(item: $layoutGroup) { PlatformLayoutView(group: $0) }
@@ -134,10 +134,10 @@ struct AccountsView: View {
                 if let data = try? Data(contentsOf: url) {
                     importData = ImportData(data: data)
                 } else {
-                    app.show("无法读取所选文件", error: true)
+                    app.show("Couldn't read the selected file", error: true)
                 }
             }
-            // 登录页没登成就关掉：撤销「添加账号」标记，免得之后别处重新登录被当成附加账号、主账号不更新
+            // Login page closed without signing in: clear the "add account" flag, so a later re-login elsewhere isn't treated as an extra account and the main account still updates
             .sheet(item: $loginKind, onDismiss: clearPendingAdd) { kind in
                 if let provider = kind.oauth {
                     OAuthLoginView(kind: kind, provider: provider)
@@ -152,7 +152,7 @@ struct AccountsView: View {
                 PasswordLoginView(kind: kind)
             }
             .navigationDestination(item: $drivePlatform) { MyDriveView(platform: $0) }
-            // 同一时刻只能展示一个 sheet：列表完全收起后再弹登录页（固定延时在慢设备上会赶在收起之前，登录页弹不出来）
+            // Only one sheet can show at a time: show the login page after the list fully closes (a fixed delay can fire before it closes on slow devices, and the login page wouldn't appear)
             .sheet(item: $listKind, onDismiss: {
                 guard let add = addAfterList else { return }
                 addAfterList = nil
@@ -167,7 +167,7 @@ struct AccountsView: View {
         }
     }
 
-    /// 网盘卡片：点按进入我的网盘（未登录则去登录），长按管理账号
+    /// Drive card: tap to open My Drive (or sign in if not signed in), long press to manage accounts
     private func driveTile(_ kind: AccountKind) -> some View {
         let account = app.accounts.accounts[kind]
         let platform = kind.drivePlatform
@@ -187,13 +187,13 @@ struct AccountsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(kind.displayName).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink).lineLimit(1)
                     if account != nil, expired {
-                        Text("登录已失效，点按重新登录").font(.caption).foregroundStyle(Color.clayInk).lineLimit(1)
+                        Text("Login expired; tap to sign in again").font(.caption).foregroundStyle(Color.clayInk).lineLimit(1)
                     } else if let account {
                         let count = app.accounts.count(for: kind)
-                        Text(account.nickname + (count > 1 ? " 等 \(count) 个" : ""))
+                        Text(account.nickname + (count > 1 ? " + \(count - 1) more" : ""))
                             .font(.caption).foregroundStyle(Color.ink2).lineLimit(1)
                     } else {
-                        Text("未登录").font(.caption).foregroundStyle(Color.ink3)
+                        Text("Not signed in").font(.caption).foregroundStyle(Color.ink3)
                     }
                 }
                 if let quota, quota.total > 0 {
@@ -205,7 +205,7 @@ struct AccountsView: View {
                     }
                     .animation(.snappy, value: quota)
                 } else {
-                    Text(account == nil ? "点按登录" : " ").font(.caption).foregroundStyle(Color.ink3)
+                    Text(account == nil ? "Tap to sign in" : " ").font(.caption).foregroundStyle(Color.ink3)
                 }
             }
             .padding(14)
@@ -227,7 +227,7 @@ struct AccountsView: View {
         .modifier(LogoutDialog(kind: kind, logoutKind: $logoutKind))
     }
 
-    /// 视频平台：一行一个，右侧是登录状态 / 登录键
+    /// Video platforms: one per row, login status / sign-in button on the right
     private func videoRow(_ kind: AccountKind) -> some View {
         let account = app.accounts.accounts[kind]
         return HStack(spacing: 12) {
@@ -235,7 +235,7 @@ struct AccountsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(kind.displayName).font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
                 let expired = app.accounts.isExpired(kind)
-                Text(account.map { expired ? "登录已失效 · \($0.nickname)" : "已登录 · \($0.nickname)" } ?? kind.benefit)
+                Text(account.map { expired ? "Login expired · \($0.nickname)" : "Signed in · \($0.nickname)" } ?? kind.benefit)
                     .font(.caption)
                     .foregroundStyle(account == nil ? Color.ink3 : (expired ? Color.clayInk : Color.success))
                     .lineLimit(1)
@@ -243,7 +243,7 @@ struct AccountsView: View {
             Spacer(minLength: 0)
             if account == nil {
                 Menu { loginOptions(kind) } label: {
-                    Text("登录")
+                    Text("Sign In")
                 } primaryAction: {
                     app.accounts.pendingAdd = nil
                     startLogin(kind)
@@ -254,7 +254,7 @@ struct AccountsView: View {
                 Menu { accountMenu(kind) } label: {
                     IconView(.more, size: 20).foregroundStyle(Color.ink2).frame(width: 44, height: 44).contentShape(Rectangle())
                 }
-                .accessibilityLabel("\(kind.displayName)账号操作")
+                .accessibilityLabel("\(kind.displayName) account actions")
             }
         }
         .padding(.horizontal, 14)
@@ -264,11 +264,11 @@ struct AccountsView: View {
 
     private var loggedKinds: Set<AccountKind> { Set(app.accounts.accounts.keys) }
 
-    /// 一个账号都没登录时：说清不登录也能用，登录了能多做什么
+    /// When no account is signed in: explain it works without signing in, and what signing in adds
     private var loginIntro: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("不登录也能解析大部分公开链接").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
-            Text("登录网盘后可下载大文件、转存到自己的网盘；登录视频平台可获取更高清晰度和需要登录才能看的内容。凭据只保存在本机。")
+            Text("Most public links work without signing in").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+            Text("Sign in to drives to download large files and save to your own drive; sign in to video platforms for higher quality and content that requires login. Credentials are stored only on this device.")
                 .font(.footnote)
                 .foregroundStyle(Color.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -279,7 +279,7 @@ struct AccountsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// 网格末尾的「更多网盘」：虚线框，点开排序与显示
+    /// "More Drives" at the end of the grid: dashed box, opens Order & Visibility
     private func moreTile(hidden: Int) -> some View {
         Button { layoutGroup = .drives } label: {
             VStack(spacing: 8) {
@@ -288,13 +288,13 @@ struct AccountsView: View {
                     .foregroundStyle(Color.ink2)
                     .frame(width: 34, height: 34)
                     .background(Color.fillMuted, in: Circle())
-                Text(hidden > 0 ? "更多网盘" : "排序与显示").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2)
+                Text(hidden > 0 ? "More Drives" : "Order & Visibility").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2)
                 if hidden > 0 {
-                    Text("\(hidden) 个未显示").font(.caption).foregroundStyle(Color.ink3)
+                    Text("\(hidden) hidden").font(.caption).foregroundStyle(Color.ink3)
                 }
             }
             .padding(14)
-            // 和旁边的网盘卡片同高
+            // Same height as the drive cards next to it
             .frame(maxWidth: .infinity, minHeight: 140)
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -305,7 +305,7 @@ struct AccountsView: View {
         .buttonStyle(.plain)
     }
 
-    /// 视频平台卡片的最后一行：「更多视频平台」
+    /// Last row of the video platform cards: "More Video Platforms"
     private func moreVideosRow(hidden: Int) -> some View {
         Button { layoutGroup = .videos } label: {
             HStack(spacing: 12) {
@@ -314,9 +314,9 @@ struct AccountsView: View {
                     .foregroundStyle(Color.ink2)
                     .frame(width: 32, height: 32)
                     .background(Color.fillMuted, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                Text(hidden > 0 ? "更多视频平台" : "排序与显示").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2)
+                Text(hidden > 0 ? "More Video Platforms" : "Order & Visibility").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink2)
                 Spacer(minLength: 0)
-                if hidden > 0 { Text("\(hidden) 个未显示").font(.caption).foregroundStyle(Color.ink3) }
+                if hidden > 0 { Text("\(hidden) hidden").font(.caption).foregroundStyle(Color.ink3) }
                 IconView(.chevronRight, size: 12).foregroundStyle(Color.ink3)
             }
             .padding(.horizontal, 14)
@@ -343,35 +343,35 @@ struct AccountsView: View {
         if app.accounts.accounts[kind] == nil {
             loginOptions(kind)
             Divider()
-            Button { layoutGroup = kind.isDrive ? .drives : .videos } label: { Label("排序与显示…", systemImage: "arrow.up.arrow.down") }
+            Button { layoutGroup = kind.isDrive ? .drives : .videos } label: { Label("Order & Visibility…", systemImage: "arrow.up.arrow.down") }
         } else {
             if let platform = kind.drivePlatform, app.resolvers.manager(for: platform) != nil {
-                Button { drivePlatform = platform } label: { Label("我的网盘", glyph: .cloud) }
+                Button { drivePlatform = platform } label: { Label("My Drive", glyph: .cloud) }
             }
-            Button { listKind = kind } label: { Label("账号管理 / 添加账号", glyph: .user) }
-            Button { layoutGroup = kind.isDrive ? .drives : .videos } label: { Label("排序与显示…", systemImage: "arrow.up.arrow.down") }
-            Button { Task { await checkNow(kind) } } label: { Label("检查登录状态", glyph: .check) }
-            Menu { loginOptions(kind) } label: { Label("重新登录", glyph: .refresh) }
-            Button(role: .destructive) { logoutKind = kind } label: { Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right") }
+            Button { listKind = kind } label: { Label("Manage / Add Accounts", glyph: .user) }
+            Button { layoutGroup = kind.isDrive ? .drives : .videos } label: { Label("Order & Visibility…", systemImage: "arrow.up.arrow.down") }
+            Button { Task { await checkNow(kind) } } label: { Label("Check Login Status", glyph: .check) }
+            Menu { loginOptions(kind) } label: { Label("Sign In Again", glyph: .refresh) }
+            Button(role: .destructive) { logoutKind = kind } label: { Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right") }
         }
     }
 
-    /// 右上角的状态点：绿色已登录，红色登录已失效，检测中为灰色
+    /// Status dot at the top right: green signed in, red login expired, gray while checking
     @ViewBuilder
     private func statusDot(_ kind: AccountKind) -> some View {
         let expired = app.accounts.isExpired(kind)
         Circle()
             .fill(app.accounts.checking.contains(kind) ? Color.ink3 : (expired ? Color.clayInk : Color.success))
             .frame(width: 7, height: 7)
-            .accessibilityLabel(expired ? "登录已失效" : "已登录")
+            .accessibilityLabel(expired ? "Login expired" : "Signed in")
     }
 
-    /// 进入本页时：取容量（10 分钟内不重复），取到容量的网盘即视为登录有效；
-    /// 其余已登录的平台按 6 小时一次的频率检测登录态
+    /// On entering this page: fetch quotas (not repeated within 10 minutes); drives whose quota was fetched count as validly signed in;
+    /// other signed-in platforms have their login checked at most every 6 hours
     private func refreshStatus() async {
         let key = accountsKey
         if let loaded = quotaLoaded, loaded.key == key, Date().timeIntervalSince(loaded.at) < 600 {
-            // 容量不重取
+            // Quota isn't re-fetched
         } else {
             let fresh = await loadQuotas()
             quotaLoaded = (Date(), key)
@@ -385,14 +385,14 @@ struct AccountsView: View {
     private func checkNow(_ kind: AccountKind) async {
         let result = await app.accounts.checkHealth([kind], resolvers: app.resolvers, force: true)[kind]
         switch result {
-        case .valid: app.show("\(kind.displayName)登录有效")
-        case .expired: app.show("\(kind.displayName)登录已失效，请重新登录", error: true)
-        case .unreachable: app.show("连不上\(kind.displayName)，请检查网络后再试", error: true)
+        case .valid: app.show("\(kind.displayName) login is valid")
+        case .expired: app.show("\(kind.displayName) login expired; sign in again", error: true)
+        case .unreachable: app.show("Can't reach \(kind.displayName); check your network and try again", error: true)
         case nil: break
         }
     }
 
-    /// 已登录网盘的容量（并发取）；返回这次取到的平台。取不到的保留上次的值，退出登录的去掉
+    /// Quotas of signed-in drives (fetched concurrently); returns the platforms fetched this time. Failed ones keep their last value; signed-out ones are removed
     @discardableResult
     private func loadQuotas() async -> Set<SharePlatform> {
         let targets = AccountKind.allCases.compactMap { kind -> (SharePlatform, String, DriveManager)? in
@@ -422,17 +422,17 @@ struct AccountsView: View {
     @ViewBuilder
     private func loginOptions(_ kind: AccountKind) -> some View {
         if kind == .webdav {
-            Button { app.accounts.pendingAdd = nil; manualKind = kind } label: { Label("连接服务器", glyph: .link) }
+            Button { app.accounts.pendingAdd = nil; manualKind = kind } label: { Label("Connect to Server", glyph: .link) }
         } else {
             if let provider = kind.passwordLogin {
                 Button { app.accounts.pendingAdd = nil; passwordKind = kind } label: {
-                    Label(provider.supportsSMS ? "账号密码 / 短信登录" : "账号密码登录", glyph: .user)
+                    Label(provider.supportsSMS ? "Password / SMS Sign-In" : "Password Sign-In", glyph: .user)
                 }
             }
             if kind.supportsWebLogin {
-                Button { app.accounts.pendingAdd = nil; loginKind = kind } label: { Label("网页登录", glyph: .link) }
+                Button { app.accounts.pendingAdd = nil; loginKind = kind } label: { Label("Web Sign-In", glyph: .link) }
             }
-            Button { app.accounts.pendingAdd = nil; manualKind = kind } label: { Label("手动粘贴凭据", glyph: .paste) }
+            Button { app.accounts.pendingAdd = nil; manualKind = kind } label: { Label("Paste Credentials Manually", glyph: .paste) }
         }
     }
 
@@ -441,7 +441,7 @@ struct AccountsView: View {
     }
 
 
-    /// 首选方式：网页登录 → 应用内账号密码 → 手动粘贴
+    /// Preferred method: web sign-in → in-app password → manual paste
     private func startLogin(_ kind: AccountKind) {
         if kind == .webdav { manualKind = kind; return }
         if kind.oauth != nil { loginKind = kind; return }
@@ -450,7 +450,7 @@ struct AccountsView: View {
     }
 }
 
-/// 按平台选首选的登录方式：网页登录 → 应用内账号密码 → 手动粘贴。供其他页面就地弹出登录，不必跳到「我的」
+/// Pick the preferred sign-in method per platform: web sign-in → in-app password → manual paste. Lets other pages show sign-in in place without jumping to "Me"
 struct LoginSheet: View {
     let kind: AccountKind
 
@@ -471,23 +471,23 @@ struct LoginSheet: View {
     }
 }
 
-/// 退出登录确认，挂在对应平台的卡片 / 行上
+/// Sign-out confirmation, attached to the platform's card / row
 private struct LogoutDialog: ViewModifier {
     let kind: AccountKind
     @Binding var logoutKind: AccountKind?
     @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
-        // 退出会删掉该平台的全部账号（含附加账号），有多个时把数量说清楚
+        // Signing out deletes all accounts of the platform (including extra ones); say how many when there are several
         let count = app.accounts.count(for: kind)
-        return content.rowDialog("退出\(kind.displayName)？", isPresented: presenting($logoutKind) { $0 == kind },
-                                 message: count > 1 ? "将删除本机保存的 \(count) 个\(kind.displayName)账号的登录凭据" : "将删除本机保存的登录凭据") {
-            Button("退出登录", role: .destructive) { Task { await app.accounts.logout(kind) } }
+        return content.rowDialog("Sign out of \(kind.displayName)?", isPresented: presenting($logoutKind) { $0 == kind },
+                                 message: count > 1 ? "The login credentials of \(count) \(kind.displayName) accounts saved on this device will be deleted" : "The login credentials saved on this device will be deleted") {
+            Button("Sign Out", role: .destructive) { Task { await app.accounts.logout(kind) } }
         }
     }
 }
 
-/// 手动粘贴 Cookie（网页登录走不通时的兜底）
+/// Paste cookies manually (fallback when web sign-in doesn't work)
 struct ManualCookieView: View {
     let kind: AccountKind
     @Environment(AppModel.self) private var app
@@ -516,13 +516,13 @@ struct ManualCookieView: View {
                 .listRowBackground(Color.surface)
             }
             .paperList()
-            .navigationTitle("\(kind.displayName)凭据")
+            .navigationTitle("\(kind.displayName) Credentials")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { Spinner() } else {
-                        Button("保存") {
+                        Button("Save") {
                             guard !saving else { return }
                             saving = true
                             error = nil
@@ -530,10 +530,10 @@ struct ManualCookieView: View {
                             Task {
                                 defer { saving = false }
                                 if let name = await app.accounts.login(kind, cookie: value) {
-                                    app.show("已登录：\(name)")
+                                    app.show("Signed in: \(name)")
                                     dismiss()
                                 } else {
-                                    error = "凭据无效或已过期，请重新复制"
+                                    error = "Credentials are invalid or expired; copy them again"
                                 }
                             }
                         }
@@ -543,7 +543,7 @@ struct ManualCookieView: View {
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        // 校验途中不让下滑关掉（结果回来时页面已不在）
+        // Don't allow swiping down to close while validating (the page would be gone when the result returns)
         .interactiveDismissDisabled(saving)
     }
 }
@@ -554,11 +554,11 @@ struct ImportData: Identifiable {
 }
 
 extension AccountKind {
-    /// 对应的网盘平台（视频账号为 nil）
+    /// The matching drive platform (nil for video accounts)
     var drivePlatform: SharePlatform? { SharePlatform.allCases.first { $0.accountKind == self } }
 }
 
-/// 网盘容量缓存（按平台，记下属于哪个账号，换账号后不显示旧的）
+/// Drive quota cache (per platform, recording which account it belongs to, so old values aren't shown after switching accounts)
 struct CachedQuota: Codable, Equatable {
     var used: Int64
     var total: Int64

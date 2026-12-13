@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**211 / 302 files done · 4726 / 8744 source lines (54.0%)**
+**214 / 302 files done · 4968 / 8744 source lines (56.8%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -38,7 +38,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Services/UploadStore.swift` | 26 | 0 | ✅ done |
 | `Cloudn/Services/WebProxy.swift` | 1 | 0 | ✅ done |
 | `Cloudn/Views/Accounts/AccountListView.swift` | 16 | 0 | ✅ done |
-| `Cloudn/Views/Accounts/AccountsView.swift` | 75 | 75 | ⬜ todo |
+| `Cloudn/Views/Accounts/AccountsView.swift` | 75 | 0 | ✅ done |
 | `Cloudn/Views/Accounts/AuthBackupView.swift` | 24 | 0 | ✅ done |
 | `Cloudn/Views/Accounts/LoginVerifyView.swift` | 7 | 0 | ✅ done |
 | `Cloudn/Views/Accounts/OAuthLoginView.swift` | 14 | 0 | ✅ done |
@@ -86,7 +86,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Download/MKVRemuxer.swift` | 147 | 147 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Download/MSESegments.swift` | 10 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/MediaProbe.swift` | 12 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Download/RangeTransfer.swift` | 84 | 84 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Download/RangeTransfer.swift` | 84 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/RateLimiter.swift` | 5 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/RetryPolicy.swift` | 18 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Download/StreamingSession.swift` | 16 | 0 | ✅ done |
@@ -96,7 +96,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift` | 54 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Baidu.swift` | 108 | 108 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift` | 32 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/C139.swift` | 83 | 83 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/C139.swift` | 83 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Cloud189.swift` | 139 | 139 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift` | 46 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/CtFile.swift` | 27 | 2 | ✅ done |

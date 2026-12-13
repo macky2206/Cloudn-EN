@@ -5,6 +5,7 @@
 Cloudn.xcodeproj/project.pbxproj
 Cloudn/App/AppDelegate.swift
 Cloudn/App/CloudnApp.swift
+Cloudn/Services/AppSettings.swift
 Cloudn/Services/AuthBackup.swift
 Cloudn/Services/BackgroundTransfers.swift
 Cloudn/Services/BatchJob.swift
@@ -44,6 +45,7 @@ Cloudn/Views/Components/Toast.swift
 Cloudn/Views/Components/ToastWindow.swift
 Cloudn/Views/Drive/DriveShareSheet.swift
 Cloudn/Views/Drive/OfflineDownloadViews.swift
+Cloudn/Views/GitHub/GitHubViews.swift
 Cloudn/Views/Resolve/BatchView.swift
 Cloudn/Views/Resolve/BookmarksView.swift
 Cloudn/Views/Resolve/Clipboard.swift
@@ -61,6 +63,7 @@ CloudnKit/Sources/CloudnKit/Download/RateLimiter.swift
 CloudnKit/Sources/CloudnKit/Download/RetryPolicy.swift
 CloudnKit/Sources/CloudnKit/Download/StreamingSession.swift
 CloudnKit/Sources/CloudnKit/GitHub/GitHub.swift
+CloudnKit/Sources/CloudnKit/Share/Aliyun.swift
 CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift
 CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift
 CloudnKit/Sources/CloudnKit/Share/CtFile.swift
@@ -72,6 +75,7 @@ CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift
 CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift
 CloudnKit/Sources/CloudnKit/Share/QuarkKouling.swift
+CloudnKit/Sources/CloudnKit/Share/QuarkOffline.swift
 CloudnKit/Sources/CloudnKit/Share/ShareLinkParser.swift
 CloudnKit/Sources/CloudnKit/Share/ShareModels.swift
 CloudnKit/Sources/CloudnKit/Share/ShareResolver.swift
@@ -148,11 +152,13 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/TikTokParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/ToutiaoParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/TumblrParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/TwitchParser.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/TwitterParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/VimeoParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WeiboParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WeishiParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WeixinParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WxChannelsCrypto.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/WxChannelsParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/XiaoheiheParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/XiaohongshuParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/XinpianchangParser.swift

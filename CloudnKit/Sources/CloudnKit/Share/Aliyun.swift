@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 阿里云盘分享解析：get_share_by_anonymous 取标题 → get_share_token 换分享令牌（带提取码）→ adrive/v3/file/list 列目录（免登录）；
-// 下载必须登录：refresh_token 换 access_token 后调 get_share_link_download_url。
-// 协议细节参考 OpenList（AGPL-3.0）的 aliyundrive_share 驱动。
+// Aliyun Drive share parsing: get_share_by_anonymous for the title → get_share_token for a share token (with access code) → adrive/v3/file/list for listing (no login);
+// downloading requires login: exchange refresh_token for access_token, then call get_share_link_download_url.
+// Protocol details based on OpenList's (AGPL-3.0) aliyundrive_share driver.
 import Foundation
 
 public final class AliyunResolver: ShareResolver, @unchecked Sendable {
@@ -13,15 +13,15 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
     static let webSite = "https://www.alipan.com"
     public static let loginURL = "https://www.alipan.com/sign/in"
     static let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    /// 分享接口要求的客户端标识（不带会被限流）
+    /// Client identifier required by the share API (rate limited without it)
     static let canary = "client=web,app=share,version=v2.3.1"
-    /// 网页版把登录态 JSON 存在 localStorage 的 token 里
+    /// The web version stores the login state JSON in localStorage's token
     public static let readScript = "(function(){try{return localStorage.getItem('token')||''}catch(e){return ''}})()"
 
     let credentials: CredentialStore
     let client: HTTPClient
     let tokens = TokenCache()
-    /// 个人盘账号信息按访问令牌缓存（令牌换了就重新取，也就自然跟着切换账号）
+    /// Personal drive account info cached by access token (re-fetched when the token changes, naturally following account switches)
     let driveCache = DriveCache()
 
     public init(credentials: CredentialStore = NoCredentials(), client: HTTPClient = .shared) {
@@ -34,13 +34,13 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
     public func openSession(_ share: ParsedShare, pwd: String?) async throws -> ShareSession {
         let code = pwd?.nilIfBlank ?? share.pwd ?? ""
         let info = try? await call("/adrive/v3/share_link/get_share_by_anonymous?share_id=\(share.shareId)",
-                                   ["share_id": share.shareId], fallback: "分享信息获取失败")
+                                   ["share_id": share.shareId], fallback: "Failed to get share info")
         if let info, info["has_pwd"].bool, code.isEmpty {
-            throw CloudnError("此阿里云盘分享需要提取码，请填写后重新解析")
+            throw CloudnError("This Aliyun Drive share requires an access code; enter it and resolve again")
         }
         let token = try await shareToken(share.shareId, pwd: code)
         await tokens.setPwd(share.shareId, code)
-        let title = info?.string("share_name", "share_title", "display_name").nilIfBlank ?? "阿里云盘分享"
+        let title = info?.string("share_name", "share_title", "display_name").nilIfBlank ?? "Aliyun Drive share"
         let root = Self.folderId(in: share.url) ?? "root"
         return ShareSession(platform: .aliyun, shareId: share.shareId, stoken: token, title: title, rootId: root)
     }
@@ -51,7 +51,7 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
         for _ in 0..<200 {
             let body: [String: Any] = ["share_id": session.shareId, "parent_file_id": dirId.nilIfBlank ?? "root", "limit": 100,
                                        "order_by": "name", "order_direction": "ASC", "marker": marker]
-            let json = try await shareCall("/adrive/v3/file/list", body, session: session, fallback: "获取分享文件列表失败")
+            let json = try await shareCall("/adrive/v3/file/list", body, session: session, fallback: "Failed to get the share's file list")
             all += json["items"].array.map { Self.parseFile($0, parent: dirId) }
             marker = json["next_marker"].string
             if marker.isEmpty { break }
@@ -61,25 +61,25 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
 
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
         guard let access = try await accessToken() else {
-            throw CloudnError("阿里云盘分享需要登录后才能下载，请先到「我的」页登录阿里云盘")
+            throw CloudnError("Aliyun Drive shares require signing in to download; sign in to Aliyun Drive on the \"Me\" tab first")
         }
         let body: [String: Any] = ["drive_id": file.token, "file_id": file.fid, "expire_sec": 600, "share_id": session.shareId]
         let json: JSON
         do {
-            json = try await shareCall("/v2/file/get_share_link_download_url", body, session: session, fallback: "获取下载地址失败", access: access)
+            json = try await shareCall("/v2/file/get_share_link_download_url", body, session: session, fallback: "Failed to get the download URL", access: access)
         } catch let e as CloudnError where e.code == Self.accessExpired {
-            // 访问令牌提前失效（如在别处退出登录）：续期一次再试
+            // The access token expired early (e.g. signed out elsewhere): renew once and retry
             guard let fresh = try await accessToken(rejecting: access) else { throw e }
-            json = try await shareCall("/v2/file/get_share_link_download_url", body, session: session, fallback: "获取下载地址失败", access: fresh)
+            json = try await shareCall("/v2/file/get_share_link_download_url", body, session: session, fallback: "Failed to get the download URL", access: fresh)
         }
         let url = json.string("download_url", "url")
-        guard !url.isEmpty else { throw CloudnError("阿里云盘未返回下载地址") }
+        guard !url.isEmpty else { throw CloudnError("Aliyun Drive returned no download URL") }
         return DownloadLink(fileName: file.name, url: url, size: file.size, headers: ["User-Agent": Self.ua, "Referer": Self.webSite + "/"])
     }
 
-    // MARK: 链接
+    // MARK: Links
 
-    /// 链接里直接指向分享内某个文件夹：/s/<分享>/folder/<文件夹>
+    /// The link points directly to a folder in the share: /s/<share>/folder/<folder>
     static func folderId(in url: String) -> String? {
         Rx(#"/s/[A-Za-z0-9]+/folder/([A-Za-z0-9]+)"#).first(in: url)
     }
@@ -89,17 +89,17 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
                   parentId: parent, token: j["drive_id"].string, modified: ISO8601DateFormatter.listText(j["updated_at"].string))
     }
 
-    // MARK: 分享令牌
+    // MARK: Share token
 
     private func shareToken(_ shareId: String, pwd: String) async throws -> String {
-        let json = try await call("/v2/share_link/get_share_token", ["share_id": shareId, "share_pwd": pwd], fallback: "分享令牌获取失败")
+        let json = try await call("/v2/share_link/get_share_token", ["share_id": shareId, "share_pwd": pwd], fallback: "Failed to get the share token")
         let token = json["share_token"].string
-        guard !token.isEmpty else { throw CloudnError("阿里云盘分享令牌获取失败") }
+        guard !token.isEmpty else { throw CloudnError("Failed to get the Aliyun Drive share token") }
         await tokens.setShare(shareId, token)
         return token
     }
 
-    /// 带分享令牌的请求；令牌过期（约 2 小时）时换新的再试一次
+    /// Requests with the share token; when it expires (about 2 hours), get a new one and retry once
     private func shareCall(_ path: String, _ body: [String: Any], session: ShareSession, fallback: String, access: String? = nil) async throws -> JSON {
         let current = await tokens.share(session.shareId) ?? session.stoken
         do {
@@ -119,7 +119,7 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
         if let shareToken { headers.append(("x-share-token", shareToken)) }
         if let access { headers.append(("Authorization", "Bearer " + access)) }
         let r = try await client.send(.postJSON(Self.api + path, body, headers: headers))
-        guard let json = r.json else { throw CloudnError("阿里云盘响应解析失败（HTTP \(r.status)）") }
+        guard let json = r.json else { throw CloudnError("Failed to parse the Aliyun Drive response (HTTP \(r.status))") }
         if r.isSuccess, json["code"].string.isEmpty { return json }
         throw Self.error(json, status: r.status, fallback: fallback)
     }
@@ -128,26 +128,26 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
         let code = json["code"].string
         let message = json["message"].string
         switch code {
-        case "ShareLinkTokenInvalid": return CloudnError("阿里云盘分享令牌已过期", code: shareTokenExpired)
-        case "AccessTokenInvalid", "AccessTokenExpired": return CloudnError("阿里云盘登录已失效，请到「我的」页重新登录", code: accessExpired)
-        case "InvalidResource.SharePwd", "SharePwdIncorrect": return CloudnError("阿里云盘提取码错误")
-        case "ShareLink.Cancelled": return CloudnError("阿里云盘分享已被取消")
-        case "ShareLink.Expired": return CloudnError("阿里云盘分享已过期")
-        case "ShareLink.Forbidden": return CloudnError("阿里云盘分享因违规被禁止访问")
-        case "NotFound.ShareLink": return CloudnError("阿里云盘分享不存在")
-        case "TooManyRequests": return CloudnError("阿里云盘请求过于频繁，请稍后再试")
+        case "ShareLinkTokenInvalid": return CloudnError("The Aliyun Drive share token expired", code: shareTokenExpired)
+        case "AccessTokenInvalid", "AccessTokenExpired": return CloudnError("Aliyun Drive login expired; sign in again on the \"Me\" tab", code: accessExpired)
+        case "InvalidResource.SharePwd", "SharePwdIncorrect": return CloudnError("Incorrect Aliyun Drive access code")
+        case "ShareLink.Cancelled": return CloudnError("The Aliyun Drive share was cancelled")
+        case "ShareLink.Expired": return CloudnError("The Aliyun Drive share has expired")
+        case "ShareLink.Forbidden": return CloudnError("The Aliyun Drive share was banned for violations")
+        case "NotFound.ShareLink": return CloudnError("The Aliyun Drive share doesn't exist")
+        case "TooManyRequests": return CloudnError("Too many requests to Aliyun Drive; try again later")
         default:
-            return CloudnError("阿里云盘：\(message.nilIfBlank ?? "\(fallback)（HTTP \(status)）")")
+            return CloudnError("Aliyun Drive: \(message.nilIfBlank ?? "\(fallback) (HTTP \(status))")")
         }
     }
 
-    // MARK: 登录
+    // MARK: Login
 
-    /// 当前账号的 access_token；未登录返回 nil。快过期（或 rejected 刚被拒绝）时用 refresh_token 续期并回写。
-    /// refresh_token 每次续期都会换新、旧的作废：并发续期合并成一次（CredentialRenewal）
+    /// Current account's access_token; nil if not signed in. Renewed with refresh_token and written back when about to expire (or just rejected).
+    /// refresh_token changes on every renewal and the old one is invalidated: concurrent renewals are merged into one (CredentialRenewal)
     func accessToken(rejecting rejected: String? = nil) async throws -> String? {
         guard var raw = await credentials.cookie(for: .aliyun)?.nilIfBlank, var cred = AliyunCredential.parse(raw) else { return nil }
-        // 登录校验时已续期过（保存的 refresh_token 已作废）：换成那次拿到的新凭据
+        // Already renewed during login validation (the saved refresh_token is invalidated): swap in the new credentials from that renewal
         if let newer = await CredentialRenewal.shared.validatedRenewal(.aliyun, refreshToken: cred.refreshToken),
            let parsed = AliyunCredential.parse(newer) {
             await credentials.updateCookie(newer, replacing: raw, for: .aliyun)
@@ -166,7 +166,7 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
         return AliyunCredential.parse(renewed)?.accessToken
     }
 
-    /// 登录态检测：走续期流程（续期换来的新 refresh_token 会回写），不能用只校验不保存的 AccountValidator
+    /// Login state check: goes through the renewal flow (the new refresh_token from renewal is written back); can't use AccountValidator, which validates without saving
     public func checkLogin() async -> Bool {
         (try? await accessToken()) != nil
     }
@@ -176,7 +176,7 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
         private var account: DriveAccount?
         func get(_ token: String) -> DriveAccount? { token == access ? account : nil }
         func set(_ token: String, _ a: DriveAccount) { access = token; account = a }
-        /// 设备签名只跟用户 id 有关，算一次要做两次椭圆曲线标量乘：按用户缓存
+        /// The device signature only depends on the user id and costs two elliptic curve scalar multiplications: cached per user
         private var signatures: [String: (deviceId: String, signature: String, publicKey: String)] = [:]
         func signature(_ userId: String) -> (deviceId: String, signature: String, publicKey: String)? {
             if let s = signatures[userId] { return s }
@@ -196,11 +196,11 @@ public final class AliyunResolver: ShareResolver, @unchecked Sendable {
     }
 }
 
-/// 阿里云盘登录凭据：网页 localStorage 的 token JSON，或手动粘贴的 refresh_token
+/// Aliyun Drive login credentials: the web localStorage token JSON, or a manually pasted refresh_token
 public struct AliyunCredential: Equatable, Sendable {
     public var refreshToken: String
     public var accessToken: String
-    /// access_token 过期时间（Unix 秒）；0 为未知
+    /// access_token expiry (Unix seconds); 0 for unknown
     public var expiresAt: Int64
     public var nickname: String
 
@@ -216,7 +216,7 @@ public struct AliyunCredential: Equatable, Sendable {
             return AliyunCredential(refreshToken: refresh, accessToken: json.string("access_token", "accessToken"), expiresAt: expires,
                                     nickname: json.string("nick_name", "user_name", "nickname"))
         }
-        // 裸 refresh_token：32 位十六进制
+        // Bare refresh_token: 32 hex characters
         guard text.count >= 20, text.count <= 128, text.allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
         return AliyunCredential(refreshToken: text, accessToken: "", expiresAt: 0, nickname: "")
     }
@@ -226,16 +226,16 @@ public struct AliyunCredential: Equatable, Sendable {
                                          "nick_name": nickname]), as: UTF8.self)
     }
 
-    /// 用 refresh_token 换新的 access_token（同时返回新的 refresh_token）
+    /// Exchange refresh_token for a new access_token (also returns a new refresh_token)
     public static func refresh(_ cred: AliyunCredential, client: HTTPClient) async throws -> AliyunCredential {
         let r = try await client.send(.postJSON(AliyunResolver.authAPI, ["refresh_token": cred.refreshToken, "grant_type": "refresh_token"],
                                                 headers: [("User-Agent", AliyunResolver.ua)]))
-        // 限流 / 服务端故障不是登录失效
-        if r.status == 429 || r.status >= 500 { throw CloudnError("阿里云盘登录续期失败（HTTP \(r.status)），请稍后重试") }
-        guard let json = r.json else { throw CloudnError("阿里云盘登录续期失败（HTTP \(r.status)）") }
+        // Rate limiting / server failures aren't login expiry
+        if r.status == 429 || r.status >= 500 { throw CloudnError("Aliyun Drive login renewal failed (HTTP \(r.status)); try again later") }
+        guard let json = r.json else { throw CloudnError("Aliyun Drive login renewal failed (HTTP \(r.status))") }
         let access = json["access_token"].string
         guard r.isSuccess, !access.isEmpty else {
-            throw CloudnError("阿里云盘登录已失效，请到「我的」页重新登录", code: AliyunResolver.accessExpired)
+            throw CloudnError("Aliyun Drive login expired; sign in again on the \"Me\" tab", code: AliyunResolver.accessExpired)
         }
         let lifetime = json["expires_in"].int64 > 0 ? json["expires_in"].int64 : 7200
         return AliyunCredential(refreshToken: json["refresh_token"].string.nilIfBlank ?? cred.refreshToken, accessToken: access,
@@ -243,19 +243,19 @@ public struct AliyunCredential: Equatable, Sendable {
                                 nickname: json.string("nick_name", "user_name").nilIfBlank ?? cred.nickname)
     }
 
-    /// 校验：access_token 还有效就查用户信息（不消耗 refresh_token），否则续期一次
+    /// Validation: if access_token is still valid, query user info (doesn't consume refresh_token); otherwise renew once
     public static func nickname(_ cred: AliyunCredential, client: HTTPClient) async -> String? {
         if !cred.accessToken.isEmpty, cred.expiresAt == 0 || cred.expiresAt > Int64(Date().timeIntervalSince1970) {
             if let r = try? await client.send(.postJSON("https://api.alipan.com/v2/user/get", [String: Any](),
                                                         headers: [("Authorization", "Bearer " + cred.accessToken), ("User-Agent", AliyunResolver.ua)])),
                r.isSuccess, let json = r.json, !json["user_id"].string.isEmpty {
-                return json.string("nick_name", "user_name").nilIfBlank ?? cred.nickname.nilIfBlank ?? "阿里云盘用户"
+                return json.string("nick_name", "user_name").nilIfBlank ?? cred.nickname.nilIfBlank ?? "Aliyun Drive user"
             }
         }
         guard let renewed = try? await refresh(cred, client: client) else { return nil }
-        // 旧 refresh_token 已被这次续期用掉，应用随后保存的却是旧凭据：记下新凭据，解析器第一次读到旧凭据时换上
+        // The old refresh_token was used up by this renewal, but the app then saves the old credentials: record the new ones, and the resolver swaps them in the first time it reads the old ones
         await CredentialRenewal.shared.recordValidated(.aliyun, consumedRefreshToken: cred.refreshToken, renewed: renewed.serialized)
-        return renewed.nickname.nilIfBlank ?? "阿里云盘用户"
+        return renewed.nickname.nilIfBlank ?? "Aliyun Drive user"
     }
 }
 
@@ -293,12 +293,12 @@ private final class AliyunDateFormatters: @unchecked Sendable {
 }
 
 extension ISO8601DateFormatter {
-    /// 列表里显示的修改时间：ISO 8601 转成本地「yyyy-MM-dd HH:mm」，认不出原样返回
+    /// Modification time shown in the list: ISO 8601 converted to local "yyyy-MM-dd HH:mm"; returned as-is if unrecognized
     static func listText(_ iso: String) -> String {
         AliyunDateFormatters.shared.listText(iso)
     }
 
-    /// 带或不带毫秒的 ISO 8601 时间
+    /// ISO 8601 time with or without milliseconds
     static func flexible(_ s: String) -> Date? {
         AliyunDateFormatters.shared.flexible(s)
     }

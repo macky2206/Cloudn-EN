@@ -1,12 +1,12 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// GitHub 仓库浏览与下载，界面参考 YunX（AGPL-3.0）。
+// GitHub repo browsing and downloads; UI based on YunX (AGPL-3.0).
 import CloudnKit
 import SwiftUI
 
 extension AppModel {
     var github: GitHubClient { GitHubClient(token: settings.githubToken) }
 
-    /// 下载 GitHub 文件：配置了镜像时走镜像；直连且有 Token 时带上鉴权（私有仓库的 raw 文件需要）
+    /// Download a GitHub file: through the mirror when configured; direct with auth when a token is set (needed for raw files of private repos)
     func downloadGitHubFile(url: String, name: String, size: Int64 = -1, folder: String = "", group: DownloadGroup? = nil) {
         let mirrored = GitHubMirror.apply(url, prefix: settings.githubMirror)
         var headers = ["User-Agent": "Cloudn-iOS"]
@@ -15,10 +15,10 @@ extension AppModel {
         }
         downloads.enqueue(DownloadRequest(url: mirrored, headers: headers, fileName: name, folder: folder,
                                           expectedSize: size, source: "GitHub", group: group))
-        show("已加入下载")
+        show("Added to downloads")
     }
 
-    /// Release 附件：私有仓库带 Token 走 API 地址（浏览器下载地址对私有仓库是 404），公开仓库照常（可走镜像）
+    /// Release assets: private repos use the API URL with the token (the browser download URL is 404 for private repos); public repos as usual (mirror allowed)
     func downloadGitHubAsset(_ asset: GitHubAsset, folder: String, isPrivate: Bool) {
         let token = settings.githubToken
         guard isPrivate, !token.isEmpty, !asset.apiURL.isEmpty else {
@@ -26,16 +26,16 @@ extension AppModel {
         }
         downloads.enqueue(DownloadRequest(url: asset.apiURL, headers: asset.privateDownloadHeaders(token: token), fileName: asset.name,
                                           folder: folder, expectedSize: asset.size, source: "GitHub"))
-        show("已加入下载")
+        show("Added to downloads")
     }
 
-    /// GitHub 文件最近一次的下载任务（按文件名与目录对上）
+    /// The latest download task of a GitHub file (matched by file name and folder)
     func gitHubDownload(name: String, folder: String) -> DownloadItem? {
         downloads.items.last { $0.request.source == "GitHub" && $0.request.fileName == name && $0.request.folder == folder }
     }
 }
 
-/// 用户 / 组织的仓库列表
+/// A user's / organization's repo list
 struct GitHubAccountView: View {
     let owner: String
     @Environment(AppModel.self) private var app
@@ -48,14 +48,14 @@ struct GitHubAccountView: View {
         let shown = query.isEmpty ? repos : repos.filter { $0.name.localizedCaseInsensitiveContains(query) }
         List {
             if let error {
-                EmptyStateCard(icon: .warning, title: "加载失败", detail: error, actionTitle: "重试") {
+                EmptyStateCard(icon: .warning, title: "Failed to Load", detail: error, actionTitle: "Retry") {
                     Task { await load() }
                 }
                 .inList()
             } else if !loading && repos.isEmpty {
-                EmptyStateCard(icon: .folder, title: "还没有仓库").inList()
+                EmptyStateCard(icon: .folder, title: "No Repositories Yet").inList()
             } else if !query.isEmpty && shown.isEmpty {
-                EmptyStateCard(icon: .search, title: "没有匹配的仓库", detail: "没有名字包含「\(query)」的仓库").inList()
+                EmptyStateCard(icon: .search, title: "No Matching Repositories", detail: "No repositories with names containing \"\(query)\"").inList()
             }
             ForEach(shown) { repo in
                 NavigationLink {
@@ -78,15 +78,15 @@ struct GitHubAccountView: View {
             }
         }
         .paperList()
-        // iPad 上收窄居中，两侧仍是纸色
+        // Narrowed and centered on iPad, with paper color on both sides
         .readableWidth()
         .background(Color.paper)
         .overlay { if loading { Spinner(size: 28) } }
-        .searchable(text: $query, prompt: "搜索仓库")
+        .searchable(text: $query, prompt: "Search Repositories")
         .navigationTitle(owner)
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            // 从仓库页返回时不重新请求（未登录 Token 时 GitHub 接口每小时只有 60 次）
+            // Don't re-request when returning from a repo page (without a token the GitHub API allows only 60 requests per hour)
             guard repos.isEmpty else { return }
             await load()
         }
@@ -100,7 +100,7 @@ struct GitHubAccountView: View {
     }
 }
 
-/// 仓库：文件浏览 + Releases
+/// Repo: file browsing + Releases
 struct GitHubRepoView: View {
     let owner: String
     let repo: String
@@ -111,11 +111,11 @@ struct GitHubRepoView: View {
     @State private var error: String?
 
     enum Tab: String, CaseIterable, Identifiable {
-        case files = "文件", releases = "Releases"
+        case files = "Files", releases = "Releases"
         var id: String { rawValue }
     }
 
-    /// tree/<分支>/<路径>、blob/<分支>/<文件> → (分支, 目录)；releases → 直接打开 Releases
+    /// tree/<branch>/<path>, blob/<branch>/<file> → (branch, folder); releases → open Releases directly
     private var initial: (ref: String?, path: String) {
         guard let sub = subPath else { return (nil, "") }
         let parts = sub.split(separator: "/").map(String.init)
@@ -146,14 +146,14 @@ struct GitHubRepoView: View {
             } else if let error {
                 ScrollView {
                     VStack(spacing: 12) {
-                        EmptyStateCard(icon: .warning, title: "无法打开仓库", detail: error, actionTitle: "重试") {
+                        EmptyStateCard(icon: .warning, title: "Couldn't Open Repository", detail: error, actionTitle: "Retry") {
                             self.error = nil
                             Task { await loadInfo() }
                         }
-                        // 提示要填 Token 的（接口限额、私有仓库）：直接给入口
+                        // For errors that suggest adding a token (API limits, private repos): offer the entry directly
                         if error.contains("Token") {
                             NavigationLink { GitHubSettingsView() } label: {
-                                Label { Text("填写 GitHub Token") } icon: { Image(icon: .gear) }
+                                Label { Text("Add GitHub Token") } icon: { Image(icon: .gear) }
                             }
                             .buttonStyle(PillButtonStyle(kind: .secondary, height: 38))
                         }
@@ -169,7 +169,7 @@ struct GitHubRepoView: View {
         .navigationTitle("\(owner)/\(repo)")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            // 从子目录返回时 .task 会再跑一次：已经取到仓库信息就不重复请求、也不把标签页切回去
+            // .task runs again when returning from a subfolder: if repo info is already fetched, don't re-request or switch tabs back
             guard info == nil else { return }
             if subPath?.hasPrefix("releases") == true { tab = .releases }
             await loadInfo()
@@ -181,7 +181,7 @@ struct GitHubRepoView: View {
     }
 }
 
-/// 仓库某个目录
+/// A folder in the repo
 struct GitHubDirectoryView: View {
     let owner: String
     let repo: String
@@ -201,7 +201,7 @@ struct GitHubDirectoryView: View {
                     .listRowBackground(Color.clear)
             }
             if let error {
-                EmptyStateCard(icon: .warning, title: "加载失败", detail: error, actionTitle: "重试") {
+                EmptyStateCard(icon: .warning, title: "Failed to Load", detail: error, actionTitle: "Retry") {
                     Task { await load() }
                 }
                 .inList()
@@ -230,13 +230,13 @@ struct GitHubDirectoryView: View {
             }
         }
         .paperList()
-        // iPad 上收窄居中，两侧仍是纸色
+        // Narrowed and centered on iPad, with paper color on both sides
         .readableWidth()
         .background(Color.paper)
         .overlay { if loading { Spinner(size: 28) } }
         .refreshable { await load() }
         .task {
-            // 从下一级目录返回时不重新请求（下拉可刷新）
+            // Don't re-request when returning from a subfolder (pull to refresh)
             guard !loaded else { return }
             await load()
         }
@@ -270,12 +270,12 @@ struct GitHubDirectoryView: View {
     }
 
     private func download(_ entry: GitHubEntry) {
-        guard !entry.downloadURL.isEmpty else { return app.show("该文件没有下载地址（可能是子模块或符号链接）", error: true) }
+        guard !entry.downloadURL.isEmpty else { return app.show("This file has no download URL (it may be a submodule or symlink)", error: true) }
         app.downloadGitHubFile(url: entry.downloadURL, name: entry.name, size: entry.size, folder: repo)
     }
 }
 
-/// Releases 与附件
+/// Releases and assets
 struct GitHubReleasesView: View {
     let owner: String
     let repo: String
@@ -289,24 +289,24 @@ struct GitHubReleasesView: View {
     var body: some View {
         List {
             if let error {
-                EmptyStateCard(icon: .warning, title: "加载失败", detail: error, actionTitle: "重试") {
+                EmptyStateCard(icon: .warning, title: "Failed to Load", detail: error, actionTitle: "Retry") {
                     Task { await load() }
                 }
                 .inList()
             } else if releases.isEmpty && !loading {
-                EmptyStateCard(icon: .tag, title: "没有发布版本").inList()
+                EmptyStateCard(icon: .tag, title: "No Releases").inList()
             }
             ForEach(releases) { release in
                 Section {
                     if release.assets.isEmpty {
-                        Text("没有附件").foregroundStyle(Color.ink3).paperRow()
+                        Text("No assets").foregroundStyle(Color.ink3).paperRow()
                     }
                     ForEach(release.assets) { asset in
                         HStack(spacing: 12) {
                             FileIcon(name: asset.name)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(asset.name).lineLimit(2).truncationMode(.middle).foregroundStyle(Color.ink)
-                                Text("\(ByteFormat.string(asset.size)) · 下载 \(asset.downloads) 次").font(.caption).foregroundStyle(Color.ink3)
+                                Text("\(ByteFormat.string(asset.size)) · \(asset.downloads) downloads").font(.caption).foregroundStyle(Color.ink3)
                             }
                             Spacer(minLength: 0)
                             DownloadStateControl(item: app.gitHubDownload(name: asset.name, folder: repo)) {
@@ -316,7 +316,7 @@ struct GitHubReleasesView: View {
                         .paperRow()
                     }
                     if !release.notes.isEmpty {
-                        DisclosureGroup("更新说明") {
+                        DisclosureGroup("Release Notes") {
                             Text(release.notes).font(.callout).foregroundStyle(Color.ink2).textSelection(.enabled)
                         }
                         .paperRow()
@@ -325,7 +325,7 @@ struct GitHubReleasesView: View {
                     HStack(spacing: 8) {
                         Text(release.name).font(.serif(16, relativeTo: .headline)).foregroundStyle(Color.ink).textCase(nil)
                         if release.isPrerelease {
-                            Text("预发布").font(.caption2.weight(.medium)).foregroundStyle(Color.clayInk)
+                            Text("Pre-release").font(.caption2.weight(.medium)).foregroundStyle(Color.clayInk)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(Color.claySoft, in: Capsule())
                         }
@@ -336,12 +336,12 @@ struct GitHubReleasesView: View {
             }
         }
         .paperList()
-        // iPad 上收窄居中，两侧仍是纸色
+        // Narrowed and centered on iPad, with paper color on both sides
         .readableWidth()
         .background(Color.paper)
         .overlay { if loading { Spinner(size: 28) } }
         .task {
-            // 页面重新出现时 .task 会再跑一次：已取到就不重复请求（未填 Token 时接口每小时只有 60 次）
+            // .task runs again when the page reappears: don't re-request if already fetched (without a token the API allows only 60 requests per hour)
             guard !loaded else { return }
             await load()
         }
@@ -360,13 +360,13 @@ struct GitHubReleasesView: View {
     }
 }
 
-/// 设置页：GitHub Token 与下载镜像
+/// Settings page: GitHub Token and download mirror
 struct GitHubSettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var token = ""
     @State private var checking = false
     @State private var probing = false
-    /// 测速结果：键为镜像前缀（直连为空串），值为毫秒，nil 表示不可用
+    /// Speed test results: key is the mirror prefix (empty string for direct), value in milliseconds, nil means unavailable
     @State private var latency: [String: Int?] = [:]
 
     var body: some View {
@@ -377,46 +377,46 @@ struct GitHubSettingsView: View {
                     SecureField("ghp_… / github_pat_…", text: $token)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Button(checking ? "正在校验…" : "保存并校验") { save() }
+                    Button(checking ? "Verifying…" : "Save and Verify") { save() }
                         .disabled(checking || token == app.settings.githubToken)
                     if !app.settings.githubToken.isEmpty {
-                        Button("清除 Token") {
+                        Button("Clear Token") {
                             app.settings.githubToken = ""
                             token = ""
-                            app.show("已清除 Token")
+                            app.show("Token cleared")
                         }
                         .foregroundStyle(Color.clayInk)
                     }
                 } header: {
-                    Text("GitHub Token（可选）")
+                    Text("GitHub Token (Optional)")
                 } footer: {
-                    Text("不填每小时只能调用 60 次接口，填写后为 5000 次，并可浏览私有仓库。Token 只存在本机钥匙串，建议只给只读权限。")
+                    Text("Without a token you can make only 60 API calls per hour; with one, 5000, and you can browse private repos. The token is stored only in this device's keychain; read-only permissions are recommended.")
                 }
                 Section {
-                    mirrorRow(name: "直连 GitHub", prefix: "")
+                    mirrorRow(name: "Direct to GitHub", prefix: "")
                     ForEach(GitHubMirrorPresets.all, id: \.prefix) { mirrorRow(name: $0.name, prefix: $0.prefix) }
-                    TextField("自定义前缀，如 https://example.com/", text: $settings.githubMirror)
+                    TextField("Custom prefix, e.g. https://example.com/", text: $settings.githubMirror)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .font(.mono)
                 } header: {
                     HStack {
-                        Text("下载镜像")
+                        Text("Download Mirror")
                         Spacer()
-                        Button(probing ? "测速中…" : "测速") { Task { await probe() } }
+                        Button(probing ? "Testing…" : "Speed Test") { Task { await probe() } }
                             .font(.footnote)
                             .disabled(probing)
                             .textCase(nil)
                     }
                 } footer: {
-                    Text("选中后，GitHub 文件与 Release 附件经「前缀 + 原始地址」下载。镜像由第三方运营，可能失效或限速；私有仓库不要用镜像。")
+                    Text("When selected, GitHub files and Release assets download via \"prefix + original URL\". Mirrors are run by third parties and may break or be throttled; don't use mirrors for private repos.")
                 }
             }
             .listRowBackground(Color.surface)
         }
         .paperList()
-        // iPad 上收窄居中，两侧仍是纸色
+        // Narrowed and centered on iPad, with paper color on both sides
         .readableWidth()
         .background(Color.paper)
         .navigationTitle("GitHub")
@@ -439,7 +439,7 @@ struct GitHubSettingsView: View {
                 }
                 Spacer()
                 if let result = latency[prefix] {
-                    Text(result.map { "\($0) ms" } ?? "不可用")
+                    Text(result.map { "\($0) ms" } ?? "Unavailable")
                         .font(.monoSmall)
                         .foregroundStyle(result == nil ? Color.clayInk : (result! < 800 ? Color.success : Color.ink2))
                 }
@@ -449,7 +449,7 @@ struct GitHubSettingsView: View {
         .buttonStyle(.plain)
     }
 
-    /// 各镜像下载同一个小文件的耗时（毫秒），失败记为 nil
+    /// Time each mirror takes to download the same small file (milliseconds), nil on failure
     private func probe() async {
         probing = true
         defer { probing = false }
@@ -484,7 +484,7 @@ struct GitHubSettingsView: View {
             do {
                 let login = try await GitHubClient(token: value).validate()
                 app.settings.githubToken = value
-                app.show("已保存，GitHub 账号：\(login)")
+                app.show("Saved; GitHub account: \(login)")
             } catch {
                 app.show(error.localizedDescription, error: true)
             }
@@ -492,7 +492,7 @@ struct GitHubSettingsView: View {
     }
 }
 
-/// 可选的公共下载镜像（只在用户选中后使用，默认直连）
+/// Optional public download mirrors (only used when the user selects one; direct by default)
 enum GitHubMirrorPresets {
     static let all: [(name: String, prefix: String)] = [
         ("ghfast.top", "https://ghfast.top/"),

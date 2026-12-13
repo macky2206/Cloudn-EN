@@ -5,7 +5,7 @@ import Observation
 import SwiftUI
 import UIKit
 
-/// 全部偏好设置的唯一入口（UserDefaults），值域在 setter 里兜住
+/// The single entry point for all preferences (UserDefaults); value ranges are enforced in setters
 @MainActor
 @Observable
 final class AppSettings {
@@ -17,110 +17,110 @@ final class AppSettings {
     var retryCount: Int {
         didSet { defaults.set(retryCount, forKey: "retryCount"); publish() }
     }
-    /// 全局限速（KB/s），0 表示不限
+    /// Global speed limit (KB/s), 0 means unlimited
     var speedLimitKB: Int {
         didSet { defaults.set(speedLimitKB, forKey: "speedLimitKB"); publish() }
     }
-    /// 按平台覆盖单任务连接数（键为平台显示名）
+    /// Per-platform connection count override per task (keyed by platform display name)
     var connectionsBySource: [String: Int] {
         didSet { defaults.set(connectionsBySource, forKey: "connectionsBySource"); publish() }
     }
-    /// 免转存下载（夸克 / UC 先直接取链，失败再临时转存）
+    /// Download without saving (Quark / UC fetch the link directly first, falling back to a temporary save)
     var directFirst: Bool {
         didSet { defaults.set(directFirst, forKey: "directFirst"); resolverOptions.directFirst = directFirst }
     }
-    /// 完成后移动到的文件夹（安全作用域书签）；nil 表示留在应用的下载目录。只经 setExportFolder 修改
+    /// Folder to move to when done (security-scoped bookmark); nil means stay in the app's downloads folder. Only changed via setExportFolder
     private(set) var exportFolderBookmark: Data? {
         didSet { defaults.set(exportFolderBookmark, forKey: "exportFolderBookmark") }
     }
-    /// 书签解析出的文件夹：启动和更换文件夹时各解析一次，界面读取不碰磁盘、不改状态
+    /// Folder resolved from the bookmark: resolved once at launch and when the folder changes; UI reads don't touch disk or change state
     private(set) var exportFolder: URL? = nil
-    /// 当前持有安全访问的文件夹（与 exportFolder 同一个；start / stop 成对，见 resolveExportFolder）
+    /// The folder currently holding security access (same as exportFolder; start / stop in pairs, see resolveExportFolder)
     @ObservationIgnored private var exportFolderAccess: URL?
     var clipboardHint: Bool {
         didSet { defaults.set(clipboardHint, forKey: "clipboardHint") }
     }
-    /// 视频/图片下载完成后自动存入相册
+    /// Automatically save videos/images to Photos when downloaded
     var autoSaveToPhotos: Bool {
         didSet { defaults.set(autoSaveToPhotos, forKey: "autoSaveToPhotos") }
     }
-    /// 锁屏与灵动岛显示下载进度（实时活动）
+    /// Show download progress on the Lock Screen and Dynamic Island (Live Activity)
     var liveActivity: Bool {
         didSet { defaults.set(liveActivity, forKey: "liveActivity") }
     }
-    /// 应用不在前台时，下载完成 / 失败发本地通知
+    /// Send a local notification when downloads finish / fail while the app isn't in the foreground
     var notifyOnFinish: Bool {
         didSet {
             defaults.set(notifyOnFinish, forKey: "notifyOnFinish")
             if notifyOnFinish && !oldValue { Notifier.requestAuthorizationIfNeeded() }
         }
     }
-    /// BT 下载附加内置的公共 tracker（磁力链接自带的 tracker 常已失效）
+    /// Append the built-in public trackers to BT downloads (trackers in magnet links are often dead)
     var useExtraTrackers: Bool {
         didSet { defaults.set(useExtraTrackers, forKey: "useExtraTrackers"); publish() }
     }
-    /// 多账号下载：批量下载时按文件轮换使用同平台的多个账号
+    /// Multi-account download: rotate between multiple accounts of the same platform per file in batch downloads
     var multiAccountDownload: Bool {
         didSet { defaults.set(multiAccountDownload, forKey: "multiAccountDownload") }
     }
-    /// 抖音作品文件按「昵称_抖音号_发布时间」命名（默认按标题）
+    /// Name Douyin post files "nickname_DouyinID_publish time" (by title by default)
     var authorStyledNames: Bool {
         didSet { defaults.set(authorStyledNames, forKey: Self.authorStyledNamesKey) }
     }
     static let authorStyledNamesKey = "authorStyledNames"
-    /// 允许把夸克 / UC 中文口令发给第三方「星海」服务解析（唯一用到第三方服务的地方；首次使用时询问）
+    /// Allow sending Quark / UC Chinese passcodes to the third-party "StarSea" service (the only place a third-party service is used; asked on first use)
     var allowCommandService: Bool {
         didSet { defaults.set(allowCommandService, forKey: "allowCommandService") }
     }
-    /// 单文件多源分片：大文件同时用多个账号各自取到的直链分摊分片（依赖多账号下载）
+    /// Multi-source segments per file: large files share segments across direct links each account got (depends on multi-account download)
     var multiSourceDownload: Bool {
         didSet { defaults.set(multiSourceDownload, forKey: "multiSourceDownload") }
     }
-    /// GitHub 下载镜像前缀（空串表示直连 GitHub）
+    /// GitHub download mirror prefix (empty string means direct to GitHub)
     var githubMirror: String {
         didSet { defaults.set(githubMirror, forKey: "githubMirror") }
     }
-    /// GitHub Token（存钥匙串；只用于提高接口限额 / 访问自己的私有仓库）
+    /// GitHub Token (stored in the keychain; only used to raise API limits / access your own private repos)
     var githubToken: String {
         didSet {
             if githubToken.isEmpty { Keychain.delete("github.token") } else { Keychain.write("github.token", Data(githubToken.utf8)) }
         }
     }
-    /// 主题色（十六进制 RRGGBB，空串为默认蓝）
+    /// Theme color (hex RRGGBB, empty string for the default)
     var accentHex: String {
         didSet { defaults.set(accentHex, forKey: "accentHex") }
     }
-    /// 外观：跟随系统 / 浅色 / 深色
+    /// Appearance: follow system / light / dark
     var appearance: Appearance {
         didSet { defaults.set(appearance.rawValue, forKey: "appearance") }
     }
-    /// 平台图标：线性（默认）/ 实心。组件直接用 @AppStorage 读同一个键，改了即时生效
+    /// Platform icons: line (default) / solid. Components read the same key directly via @AppStorage, so changes take effect immediately
     var platformIconStyle: PlatformIconStyle {
         didSet { defaults.set(platformIconStyle.rawValue, forKey: PlatformIconStyle.key) }
     }
-    /// 「我的」页不显示的网盘（AccountKind.rawValue）；隐藏只影响展示，解析、下载照常
+    /// Drives hidden on the "Me" tab (AccountKind.rawValue); hiding only affects display, resolving and downloading work as usual
     var hiddenDrives: [String] {
         didSet { defaults.set(hiddenDrives, forKey: "hiddenDrives") }
     }
-    /// 启动时自动检查更新（每天最多一次）
+    /// Check for updates automatically at launch (at most once a day)
     var autoCheckUpdates: Bool {
         didSet { defaults.set(autoCheckUpdates, forKey: "autoCheckUpdates") }
     }
-    /// 检查更新时包含预发布版（测试版）
+    /// Include pre-releases (betas) when checking for updates
     var acceptPrerelease: Bool {
         didSet { defaults.set(acceptPrerelease, forKey: "acceptPrerelease"); lastUpdateCheck = nil }
     }
     var lastUpdateCheck: Date? {
         didSet { defaults.set(lastUpdateCheck, forKey: "lastUpdateCheck") }
     }
-    /// 用户选择忽略的版本（自动检查不再提示）
+    /// Versions the user chose to ignore (automatic checks no longer prompt)
     var skippedVersion: String {
         didSet { defaults.set(skippedVersion, forKey: "skippedVersion") }
     }
     var acceptedNotice: Bool {
         didSet { defaults.set(acceptedNotice, forKey: "acceptedNotice") }
     }
-    /// 应用内网络代理；关闭时跟随系统（含 VPN）
+    /// In-app network proxy; when off, follows the system (including VPN)
     var proxyEnabled: Bool {
         didSet { defaults.set(proxyEnabled, forKey: "proxyEnabled"); applyProxy() }
     }
@@ -134,7 +134,7 @@ final class AppSettings {
         didSet { defaults.set(proxyPort, forKey: "proxyPort"); applyProxy() }
     }
 
-    /// 下载引擎在后台线程读取，这里维护一份线程安全快照
+    /// The download engine reads on a background thread, so a thread-safe snapshot is kept here
     @ObservationIgnored let snapshot = SettingsSnapshot()
     @ObservationIgnored let resolverOptions = ResolverOptions()
 
@@ -188,7 +188,7 @@ final class AppSettings {
         resolveExportFolder()
     }
 
-    /// 代理设置（填写完整时才生效）
+    /// Proxy settings (only effective when fully filled in)
     var proxy: NetworkProxy? {
         let p = NetworkProxy(kind: proxyKind, host: proxyHost.trimmingCharacters(in: .whitespaces), port: proxyPort)
         return proxyEnabled && p.isValid ? p : nil
@@ -214,13 +214,13 @@ final class SettingsSnapshot: @unchecked Sendable {
     func get() -> DownloadSettings { lock.lock(); defer { lock.unlock() }; return value }
 }
 
-// MARK: - 完成后移动到所选文件夹
+// MARK: - Move to the chosen folder when done
 
 extension AppSettings {
-    /// 解析书签得到文件夹地址并缓存；书签过期时就地刷新，彻底失效为 nil。
-    /// 对所选文件夹只保持一次安全访问：打开、分享（分享面板异步读文件）、删除已移过去的文件都要用到，
-    /// 这些操作分散在别处、没法逐次包住；更换或清除文件夹时先结束旧的访问，所以 start / stop 始终成对，
-    /// 不会像以前那样每次界面刷新都多开一次、永不释放
+    /// Resolve the bookmark to a folder URL and cache it; refreshed in place when stale, nil when completely invalid.
+    /// Only one security access is held for the chosen folder: opening, sharing (the share sheet reads files asynchronously) and deleting moved files all need it,
+    /// and these operations are scattered elsewhere and can't each be wrapped; the old access ends before changing or clearing the folder, so start / stop are always paired,
+    /// instead of opening one more on every UI refresh and never releasing, as before
     private func resolveExportFolder() {
         if let previous = exportFolderAccess {
             previous.stopAccessingSecurityScopedResource()
@@ -240,8 +240,8 @@ extension AppSettings {
         exportFolder = url
     }
 
-    /// 已移到外部文件夹的下载文件的位置（exportedTo 记的是「文件夹名/子目录/文件名」）；文件不在了返回 nil。
-    /// 文件夹的安全访问由 resolveExportFolder 统一持有，这里不再开启
+    /// Location of a download moved to an external folder (exportedTo records "folder name/subfolder/file name"); nil if the file is gone.
+    /// The folder's security access is held centrally by resolveExportFolder, so it isn't opened again here
     func exportedFileURL(_ item: DownloadItem) -> URL? {
         guard let text = item.exportedTo, let folder = exportFolder else { return nil }
         let relative = text.split(separator: "/").dropFirst().joined(separator: "/")
@@ -263,19 +263,19 @@ extension AppSettings {
 }
 
 extension AppSettings {
-    /// 预设主题色：每个都有深色模式下提亮的一份，避免深底上看不见
+    /// Preset theme colors: each has a brightened version for dark mode, so they stay visible on dark backgrounds
     static let accentPresets: [(name: String, hex: String, dark: String)] = [
-        ("陶土", "", ""), ("墨蓝", "3D5A80", "8FB3D9"), ("苔绿", "4F6F52", "8DB596"),
-        ("赭石", "A0682A", "D9A066"), ("葡萄", "6E4E7E", "B596C4"), ("墨黑", "2B2A27", "E6E1D6")
+        ("Clay", "", ""), ("Ink Blue", "3D5A80", "8FB3D9"), ("Moss", "4F6F52", "8DB596"),
+        ("Ochre", "A0682A", "D9A066"), ("Grape", "6E4E7E", "B596C4"), ("Ink Black", "2B2A27", "E6E1D6")
     ]
 
-    /// 当前强调色（浅色 / 深色各一份）；未自定义时是资源里的陶土色
+    /// Current accent color (light / dark each); the clay color from assets when not customized
     var accentUIColor: UIColor {
         Self.accentUIColor(hex: accentHex) ?? UIColor(named: "AccentColor") ?? UIColor(red: 0.71, green: 0.33, blue: 0.18, alpha: 1)
     }
 
-    /// 某个主题色（RRGGBB）实际用的浅色 / 深色两份；hex 为空或格式不对返回 nil（用资源里的陶土色）。
-    /// 浅色下对纸色不足 4.5:1 的（如赭石、自选的浅黄）自动压暗；深色用预设的提亮版，自选的按对比度自动提亮
+    /// The light / dark versions actually used for a theme color (RRGGBB); nil when hex is empty or malformed (uses the clay color from assets).
+    /// In light mode, colors under 4.5:1 against paper (like ochre or a custom light yellow) are darkened automatically; dark mode uses the preset brightened version, custom ones brightened by contrast
     static func accentUIColor(hex: String) -> UIColor? {
         guard let raw = UIColor(hexString: hex) else { return nil }
         let light = lightModeVariant(of: raw)
@@ -288,7 +288,7 @@ extension AppSettings {
         return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
     }
 
-    /// 浅色模式用的强调色：逐步向黑色混合，直到对浅色纸底（#F7F5EF）的对比度达到 4.5:1；本来就够深的原样返回
+    /// Accent for light mode: mix toward black step by step until contrast against the light paper (#F7F5EF) reaches 4.5:1; returned as-is if already dark enough
     static func lightModeVariant(of color: UIColor) -> UIColor {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return color }
@@ -304,7 +304,7 @@ extension AppSettings {
         return UIColor(red: r * 0.1, green: g * 0.1, blue: b * 0.1, alpha: a)
     }
 
-    /// 深色模式用的强调色：逐步向白色混合，直到对深色卡片底（#23221F）的对比度达到 4.5:1；本来就够亮的原样返回
+    /// Accent for dark mode: mix toward white step by step until contrast against the dark card (#23221F) reaches 4.5:1; returned as-is if already bright enough
     static func darkModeVariant(of color: UIColor) -> UIColor {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return color }
@@ -324,7 +324,7 @@ extension AppSettings {
 }
 
 extension UIColor {
-    /// RRGGBB → 颜色；格式不对返回 nil
+    /// RRGGBB → color; nil if malformed
     convenience init?(hexString: String) {
         let h = hexString.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
         guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
@@ -333,14 +333,14 @@ extension UIColor {
 }
 
 extension Color {
-    /// RRGGBB → 颜色；格式不对返回 nil
+    /// RRGGBB → color; nil if malformed
     init?(hex: String) {
         let h = hex.trimmingCharacters(in: CharacterSet(charactersIn: "# "))
         guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
         self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
     }
 
-    /// 颜色 → RRGGBB（按 sRGB 取分量）
+    /// Color → RRGGBB (components in sRGB)
     var hexString: String {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
@@ -357,8 +357,8 @@ enum PlatformIconStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .line: return "线性"
-        case .solid: return "实心"
+        case .line: return "Line"
+        case .solid: return "Solid"
         }
     }
 }
@@ -370,9 +370,9 @@ enum Appearance: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
         }
     }
 

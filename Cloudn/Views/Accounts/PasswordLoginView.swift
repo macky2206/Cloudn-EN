@@ -2,14 +2,14 @@
 import CloudnKit
 import SwiftUI
 
-/// 应用内账号密码 / 短信验证码登录（光鸭、迅雷、123、蓝奏云、蓝奏优享）
+/// In-app account password / SMS code login (GuangYa, Xunlei, 123, Lanzou Cloud, Lanzou Plus)
 struct PasswordLoginView: View {
     let kind: AccountKind
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
 
     enum Mode: String, CaseIterable, Identifiable {
-        case password = "账号密码", sms = "短信验证码"
+        case password = "Password", sms = "SMS Code"
         var id: String { rawValue }
     }
 
@@ -39,7 +39,7 @@ struct PasswordLoginView: View {
             Form {
                 if provider?.supportsSMS == true {
                     Section {
-                        Picker("登录方式", selection: $mode) {
+                        Picker("Sign-in Method", selection: $mode) {
                             ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
                         }
                         .pickerStyle(.segmented)
@@ -51,33 +51,33 @@ struct PasswordLoginView: View {
                     switch mode {
                     case .password:
                         Section {
-                            TextField(provider?.accountHint ?? "账号", text: $account)
+                            TextField(provider?.accountHint ?? "Account", text: $account)
                                 .textContentType(.username)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .focused($field, equals: .account)
                                 .submitLabel(.next)
                                 .onSubmit { field = .password }
-                            SecureField("密码", text: $password)
+                            SecureField("Password", text: $password)
                                 .textContentType(.password)
                                 .focused($field, equals: .password)
                                 .submitLabel(.go)
                                 .onSubmit { if !account.isEmpty && !password.isEmpty { submit() } }
                         } footer: {
-                            Text("密码只用于本次登录，不会保存。")
+                            Text("The password is used only for this sign-in and isn't saved.")
                         }
                     case .sms:
                         Section {
-                            TextField("手机号", text: $phone)
+                            TextField("Phone number", text: $phone)
                                 .keyboardType(.phonePad)
                                 .textContentType(.telephoneNumber)
                                 .focused($field, equals: .phone)
                             HStack {
-                                TextField("验证码", text: $code)
+                                TextField("Code", text: $code)
                                     .keyboardType(.numberPad)
                                     .textContentType(.oneTimeCode)
                                     .focused($field, equals: .code)
-                                Button(countdown > 0 ? "\(countdown) 秒" : (challenge == nil ? "获取验证码" : "重新获取")) { sendCode() }
+                                Button(countdown > 0 ? "\(countdown)s" : (challenge == nil ? "Get Code" : "Resend")) { sendCode() }
                                     .disabled(phone.isEmpty || countdown > 0 || working)
                                     .buttonStyle(.borderless)
                             }
@@ -94,19 +94,19 @@ struct PasswordLoginView: View {
             .paperList()
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                // 数字键盘没有回车键：给一个「完成」收起键盘
+                // The number pad has no return key: provide a "Done" to dismiss the keyboard
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("完成") { field = nil }
+                    Button("Done") { field = nil }
                 }
             }
-            .navigationTitle("登录\(kind.displayName)")
+            .navigationTitle("Sign in to \(kind.displayName)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if working { Spinner() } else {
-                        Button("登录") { submit() }
+                        Button("Sign In") { submit() }
                             .disabled(mode == .password ? (account.isEmpty || password.isEmpty) : (challenge == nil || code.isEmpty))
                     }
                 }
@@ -114,14 +114,14 @@ struct PasswordLoginView: View {
             .sheet(item: $verification) { item in
                 LoginVerifyView(challenge: item.challenge) { ok in
                     if ok {
-                        // 设备已通过验证：自动重新登录
+                        // The device passed verification: sign in again automatically
                         submit()
                     } else {
-                        error = "未完成安全验证；也可以改用短信验证码登录"
+                        error = "Security verification wasn't completed; you can also sign in with an SMS code instead"
                     }
                 }
             }
-            // 换了登录方式，上一种方式的错误提示不再相关
+            // Switched sign-in method: the previous method's error message is no longer relevant
             .onChange(of: mode) { error = nil }
             .task(id: countdown > 0) {
                 while countdown > 0 {
@@ -130,7 +130,7 @@ struct PasswordLoginView: View {
                 }
             }
         }
-        // 登录请求途中不让下滑关掉（结果回来时页面已不在，也不会提示）
+        // Don't allow swiping down to close while signing in (the page would be gone when the result returns, with no message)
         .interactiveDismissDisabled(working)
     }
 
@@ -150,7 +150,7 @@ struct PasswordLoginView: View {
     }
 
     private func submit() {
-        // 键盘「前往」与工具栏「登录」可能连着触发：上一次还没结束就不再提交
+        // The keyboard's "Go" and the toolbar's "Sign In" may fire back to back: don't submit again while the previous one is still running
         guard let provider, !working else { return }
         error = nil
         working = true
@@ -165,16 +165,16 @@ struct PasswordLoginView: View {
                     credential = try await provider.loginSMS(challenge, code: code)
                 }
                 if let name = await app.accounts.login(kind, cookie: credential) {
-                    app.show("已登录：\(name)")
+                    app.show("Signed in: \(name)")
                     dismiss()
                 } else {
-                    error = "登录成功，但凭据校验未通过，请稍后重试"
+                    error = "Signed in, but credential verification failed; try again later"
                 }
             } catch let challenge as LoginVerificationRequired {
                 verification = VerificationItem(challenge: challenge)
             } catch {
-                // 天翼云盘新设备要短信二次验证：自动切到短信页，给绑定手机发验证码
-                if kind == .cloud189, mode == .password, error.localizedDescription.contains("验证新设备") {
+                // Tianyi Cloud new devices require SMS second verification: switch to the SMS page automatically and send a code to the linked phone
+                if kind == .cloud189, mode == .password, error.localizedDescription.contains("verify the new device") {
                     phone = account
                     mode = .sms
                     Task { @MainActor in sendCode() }

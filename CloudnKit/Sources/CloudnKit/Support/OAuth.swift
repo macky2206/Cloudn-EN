@@ -1,6 +1,6 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// OAuth 2.0 授权码 + PKCE（公共客户端，没有密钥）：微软 / Google 的「我的网盘」登录用。
-// 应用里用系统的 ASWebAuthenticationSession 打开 authorizeURL，拿到回调里的 code 后在这里换令牌。
+// OAuth 2.0 authorization code + PKCE (public client, no secret): used for Microsoft / Google "My Drive" login.
+// The app opens authorizeURL with the system's ASWebAuthenticationSession, and exchanges the code from the callback for tokens here.
 import Foundation
 
 public struct OAuthProvider: Sendable, Equatable {
@@ -10,12 +10,12 @@ public struct OAuthProvider: Sendable, Equatable {
     public let tokenEndpoint: String
     public let redirectURI: String
     public let scopes: [String]
-    /// 授权页额外参数（选择账号、要离线令牌等）
+    /// Extra authorization page parameters (account picker, requesting an offline token, etc.)
     public let extraAuthorizeParams: [(String, String)]
 
     public static func == (a: OAuthProvider, b: OAuthProvider) -> Bool { a.name == b.name && a.clientId == b.clientId }
 
-    /// 回调地址的 scheme（交给 ASWebAuthenticationSession 拦截）
+    /// Scheme of the callback URL (intercepted by ASWebAuthenticationSession)
     public var callbackScheme: String { URL(string: redirectURI)?.scheme ?? "" }
 
     public static let microsoft = OAuthProvider(
@@ -26,7 +26,7 @@ public struct OAuthProvider: Sendable, Equatable {
         scopes: ["Files.ReadWrite.All", "offline_access", "User.Read"],
         extraAuthorizeParams: [("prompt", "select_account")])
 
-    /// iOS 类型的客户端：回调用「反写的客户端 ID」作 scheme；要 offline + consent 才会给 refresh_token
+    /// iOS-type client: the callback uses the "reversed client ID" as scheme; offline + consent are needed to get a refresh_token
     public static let google = OAuthProvider(
         name: "Google", clientId: "150941028615-uchr3htd2p0cg83gcpbhdja5fa3bb942.apps.googleusercontent.com",
         authorizeEndpoint: "https://accounts.google.com/o/oauth2/v2/auth",
@@ -35,7 +35,7 @@ public struct OAuthProvider: Sendable, Equatable {
         scopes: ["https://www.googleapis.com/auth/drive"],
         extraAuthorizeParams: [("access_type", "offline"), ("prompt", "consent select_account")])
 
-    /// 一次授权请求：带 PKCE 校验串与防伪 state
+    /// One authorization request: with a PKCE verifier and an anti-forgery state
     public struct Request: Sendable {
         public let url: URL
         public let verifier: String
@@ -55,16 +55,16 @@ public struct OAuthProvider: Sendable, Equatable {
         return Request(url: components.url!, verifier: verifier, state: state)
     }
 
-    /// 回调地址 → 授权码；用户取消、state 不符或服务端报错时抛出可读的错误
+    /// Callback URL → authorization code; throws a readable error when the user cancels, state mismatches or the server reports an error
     public func code(from callback: URL, request: Request) throws -> String {
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         if let error = value("error") {
             let detail = Self.brief(value("error_description")?.replacingOccurrences(of: "+", with: " ") ?? "").nilIfBlank ?? error
-            throw CloudnError(error == "access_denied" ? "已取消授权" : "\(name) 登录失败：\(detail)")
+            throw CloudnError(error == "access_denied" ? "Authorization cancelled" : "\(name) sign-in failed: \(detail)")
         }
-        guard value("state") == request.state else { throw CloudnError("\(name) 登录失败：回调校验不一致，请重试") }
-        guard let code = value("code"), !code.isEmpty else { throw CloudnError("\(name) 登录失败：没有拿到授权码") }
+        guard value("state") == request.state else { throw CloudnError("\(name) sign-in failed: callback verification mismatch, please try again") }
+        guard let code = value("code"), !code.isEmpty else { throw CloudnError("\(name) sign-in failed: no authorization code received") }
         return code
     }
 
@@ -80,21 +80,21 @@ public struct OAuthProvider: Sendable, Equatable {
 
     private func token(_ fields: [(String, String)], previous: OAuthCredential?, client: HTTPClient) async throws -> OAuthCredential {
         let r = try await client.send(.postForm(tokenEndpoint, fields))
-        // 服务端临时故障 / 限流：不是登录失效，稍后重试即可
-        if r.status == 429 || r.status >= 500 { throw CloudnError("\(name) 登录服务暂时不可用（HTTP \(r.status)），请稍后重试") }
-        guard let json = r.json else { throw CloudnError("\(name) 登录失败（HTTP \(r.status)）") }
+        // Temporary server failure / rate limiting: not an expired login, just retry later
+        if r.status == 429 || r.status >= 500 { throw CloudnError("\(name) sign-in service is temporarily unavailable (HTTP \(r.status)); try again later") }
+        guard let json = r.json else { throw CloudnError("\(name) sign-in failed (HTTP \(r.status))") }
         let access = json["access_token"].string
         guard r.isSuccess, !access.isEmpty else {
             let code = json["error"].string
-            if code == "invalid_grant" { throw CloudnError("\(name) 登录已失效，请到「我的」页重新登录", code: 401) }
-            throw CloudnError("\(name) 登录失败：\(Self.brief(json["error_description"].string).nilIfBlank ?? code.nilIfBlank ?? "HTTP \(r.status)")")
+            if code == "invalid_grant" { throw CloudnError("\(name) login expired; sign in again on the \"Me\" tab", code: 401) }
+            throw CloudnError("\(name) sign-in failed: \(Self.brief(json["error_description"].string).nilIfBlank ?? code.nilIfBlank ?? "HTTP \(r.status)")")
         }
         let lifetime = json["expires_in"].int64 > 0 ? json["expires_in"].int64 : 3600
         return OAuthCredential(refreshToken: json["refresh_token"].string.nilIfBlank ?? previous?.refreshToken ?? "", accessToken: access,
                                expiresAt: Int64(Date().timeIntervalSince1970) + lifetime, name: previous?.name ?? "")
     }
 
-    /// 服务端的错误说明只留第一行（微软的会带上 Trace ID、Correlation ID、时间戳等几行诊断信息），过长截断
+    /// Keep only the first line of the server's error description (Microsoft's includes Trace ID, Correlation ID, timestamp and other diagnostic lines), truncated when too long
     static func brief(_ description: String) -> String {
         var line = description.components(separatedBy: .newlines).first { !$0.trimmed.isEmpty }?.trimmed ?? ""
         if let r = line.range(of: " Trace ID:") { line = String(line[..<r.lowerBound]).trimmed }
@@ -117,13 +117,13 @@ public struct OAuthProvider: Sendable, Equatable {
     }
 }
 
-/// OAuth 登录凭据（存进钥匙串的 JSON）
+/// OAuth login credentials (JSON stored in the Keychain)
 public struct OAuthCredential: Equatable, Sendable {
     public var refreshToken: String
     public var accessToken: String
-    /// 访问令牌过期时间（Unix 秒）
+    /// Access token expiry (Unix seconds)
     public var expiresAt: Int64
-    /// 账号显示名
+    /// Account display name
     public var name: String
 
     public init(refreshToken: String, accessToken: String, expiresAt: Int64, name: String) {
@@ -144,11 +144,11 @@ public struct OAuthCredential: Equatable, Sendable {
                as: UTF8.self)
     }
 
-    /// 还能用至少 5 分钟
+    /// Still valid for at least 5 minutes
     public var isFresh: Bool { !accessToken.isEmpty && expiresAt - 300 > Int64(Date().timeIntervalSince1970) }
 
-    /// 已保存账号的访问令牌；没登录返回 nil。快过期、或 rejected 正是刚被服务端拒绝（401）的那个时续期并回写。
-    /// 别的请求已经续期过（保存的令牌已不是 rejected）就直接用新的；并发续期合并成一次
+    /// Access token of the saved account; nil when not signed in. Renews and writes back when it's about to expire, or when rejected is exactly the one the server just refused (401).
+    /// If another request already renewed (the saved token is no longer rejected), use the new one directly; concurrent renewals merge into one
     static func accessToken(_ kind: AccountKind, provider: OAuthProvider, credentials: CredentialStore, client: HTTPClient,
                             rejecting rejected: String? = nil) async throws -> String? {
         guard let raw = await credentials.cookie(for: kind)?.nilIfBlank, let cred = parse(raw) else { return nil }

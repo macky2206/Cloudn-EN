@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 bilibili 解析（WBI 签名、CC 字幕、多 P / 合集）。
+// Based on yt-dlp's (Unlicense) bilibili parser (WBI signing, CC subtitles, multi-part / collections).
 import Foundation
 
-/// 多 P / 合集（ugc_season）展开结果
+/// Result of expanding multi-part / collection (ugc_season)
 struct BiliCollection {
-    /// 非 nil 时替换结果标题
+    /// When non-nil, replaces the result title
     let title: String?
     let notice: String
     let entries: [VideoEntry]
@@ -15,22 +15,22 @@ struct BiliCollection {
 extension BilibiliParser {
     static let subtitleListURL = "https://api.bilibili.com/x/player/wbi/v2"
 
-    // MARK: 多 P / 合集
+    // MARK: Multi-part / collections
 
-    /// 多 P 且链接没指定 ?p= → 列出全部分 P；否则视频属于合集 → 列出合集全部视频
+    /// Multi-part and the link doesn't specify ?p= → list all parts; otherwise if the video belongs to a collection → list all videos in the collection
     static func collection(_ data: JSON, explicitPage: Bool) -> BiliCollection {
         let pages = pageEntries(data)
         if pages.count > 1 && !explicitPage {
             let title = data["title"].string
             return BiliCollection(title: title.isEmpty ? nil : title,
-                                  notice: "该视频共 \(pages.count) 个分 P，可在列表里选择要下载的分 P；直接下载的是 P1",
+                                  notice: "This video has \(pages.count) parts; choose which parts to download in the list. Downloading directly gets P1",
                                   entries: pages)
         }
         let season = seasonEntries(data)
         if season.count > 1 {
             let name = data["ugc_season"]["title"].string
-            let label = name.isEmpty ? "合集" : "合集「\(name)」"
-            return BiliCollection(title: nil, notice: "该视频属于\(label)，共 \(season.count) 个视频，可在列表里选择下载",
+            let label = name.isEmpty ? "a collection" : "the collection \"\(name)\""
+            return BiliCollection(title: nil, notice: "This video belongs to \(label) with \(season.count) videos; choose which to download in the list",
                                   entries: season)
         }
         return .empty
@@ -73,17 +73,17 @@ extension BilibiliParser {
         return out
     }
 
-    /// 协议相对 / http 地址统一成 https
+    /// Normalize protocol-relative / http URLs to https
     static func secure(_ url: String) -> String {
         if url.hasPrefix("//") { return "https:" + url }
         if url.hasPrefix("http://") { return "https://" + String(url.dropFirst(7)) }
         return url
     }
 
-    // MARK: CC 字幕
+    // MARK: CC subtitles
 
-    /// 字幕列表（x/player/wbi/v2，带 WBI 签名；拿不到密钥时不签名，yt-dlp 也是直接请求）。
-    /// 字幕基本都要登录才给地址，没有登录 Cookie（SESSDATA）就不请求了
+    /// Subtitle list (x/player/wbi/v2, WBI-signed; unsigned when the keys are unavailable, as yt-dlp also requests directly).
+    /// Subtitles almost always require login to get URLs, so don't request without a login cookie (SESSDATA)
     func subtitleTracks(bvid: String, cid: Int64, cookie: String) async -> [SubtitleTrack] {
         guard !(CookieUtil.value(of: "SESSDATA", in: cookie) ?? "").isEmpty else { return [] }
         let headers = Self.headers(cookie)
@@ -92,12 +92,12 @@ extension BilibiliParser {
         if let key = await BilibiliWbi.cache.mixinKey(headers: headers) {
             query = BilibiliWbi.sign(params, mixinKey: key, timestamp: Int(Date().timeIntervalSince1970))
         }
-        guard let json = try? await VideoHTTP.getJSON("\(Self.subtitleListURL)?\(query)", headers: headers, what: "B站字幕列表"),
+        guard let json = try? await VideoHTTP.getJSON("\(Self.subtitleListURL)?\(query)", headers: headers, what: "Bilibili subtitle list"),
               json["code"].int == 0 else { return [] }
         return Self.subtitleTracks(json)
     }
 
-    /// data.subtitle.subtitles[]：lan / lan_doc / subtitle_url；lan 以 ai- 开头的是 AI 生成。人工字幕排前面
+    /// data.subtitle.subtitles[]: lan / lan_doc / subtitle_url; lan starting with ai- is AI-generated. Human subtitles come first
     static func subtitleTracks(_ json: JSON) -> [SubtitleTrack] {
         let headers = ["User-Agent": VideoHTTP.uaChrome, "Referer": "https://www.bilibili.com/"]
         var manual: [SubtitleTrack] = []
@@ -111,7 +111,7 @@ extension BilibiliParser {
             let isAI = lan.hasPrefix("ai-")
             var name = s["lan_doc"].string.trimmed
             if name.isEmpty { name = lan }
-            if isAI && !name.contains("自动") && !name.contains("AI") { name += "（AI 生成）" }
+            if isAI && !name.contains("自动") && !name.contains("AI") { name += " (AI-generated)" }
             let track = SubtitleTrack(name: name, language: lan, url: url, format: .biliJSON, headers: headers, automatic: isAI)
             if isAI {
                 automatic.append(track)
@@ -123,10 +123,10 @@ extension BilibiliParser {
     }
 }
 
-// MARK: WBI 签名
+// MARK: WBI signing
 
-/// B 站 Web 接口的 WBI 签名：nav 接口 wbi_img 的 img_key + sub_key 按固定表重排取前 32 位作为 mixin key，
-/// 参数（含 wts 时间戳）按键名排序、去掉 `!'()*` 后编码拼接，再接上 mixin key 求 MD5 作为 w_rid
+/// WBI signing for Bilibili web APIs: img_key + sub_key from the nav API's wbi_img are reordered by a fixed table, and the first 32 chars form the mixin key;
+/// parameters (including the wts timestamp) are sorted by key, stripped of `!'()*`, encoded and joined, then the mixin key is appended and MD5-hashed as w_rid
 enum BilibiliWbi {
     static let mixinTable: [Int] = [
         46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49,
@@ -149,7 +149,7 @@ enum BilibiliWbi {
         return String(out.prefix(32))
     }
 
-    /// 与 Python urllib.parse.urlencode 一致：字母数字与 `-._~` 原样，空格为 +，其余 UTF-8 百分号编码
+    /// Same as Python urllib.parse.urlencode: alphanumerics and `-._~` as-is, spaces as +, everything else UTF-8 percent-encoded
     static func encode(_ s: String) -> String {
         var out = ""
         for b in s.utf8 {
@@ -166,7 +166,7 @@ enum BilibiliWbi {
         return out
     }
 
-    /// 返回签好名的完整查询串（末尾带 w_rid）
+    /// Returns the full signed query string (with w_rid at the end)
     static func sign(_ params: [String: String], mixinKey: String, timestamp: Int) -> String {
         var all = params
         all["wts"] = String(timestamp)
@@ -179,7 +179,7 @@ enum BilibiliWbi {
         return query + "&w_rid=" + rid
     }
 
-    /// nav 接口的 wbi_img（未登录也会返回）；密钥每天轮换，缓存 10 分钟
+    /// wbi_img from the nav API (returned even when signed out); keys rotate daily, cached for 10 minutes
     final class KeyCache: @unchecked Sendable {
         private let lock = NSLock()
         private var key = ""
@@ -187,7 +187,7 @@ enum BilibiliWbi {
 
         func mixinKey(headers: [String: String]) async -> String? {
             if let cached = current() { return cached }
-            guard let json = try? await VideoHTTP.getJSON(BilibiliParser.navURL, headers: headers, what: "B站 WBI 密钥") else { return nil }
+            guard let json = try? await VideoHTTP.getJSON(BilibiliParser.navURL, headers: headers, what: "Bilibili WBI keys") else { return nil }
             let img = BilibiliWbi.key(fromURL: json["data"]["wbi_img"]["img_url"].string)
             let sub = BilibiliWbi.key(fromURL: json["data"]["wbi_img"]["sub_url"].string)
             guard !img.isEmpty, !sub.isEmpty else { return nil }

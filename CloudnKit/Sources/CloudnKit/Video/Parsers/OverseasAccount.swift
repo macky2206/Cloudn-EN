@@ -1,13 +1,13 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 海外平台（X、Instagram、Threads、TikTok、Reddit、Facebook）的可选登录：登录页、Cookie 域与登录态判据。
-/// 网页登录在 App 内 WKWebView 里完成，读取这些域下的 Cookie 后交给 AccountValidator 校验。
-/// 登录不是必需的：没有账号时解析器照常走游客方式，有账号时用来解析受限内容、避开游客限额。
+/// Optional login for international platforms (X, Instagram, Threads, TikTok, Reddit, Facebook): login pages, cookie domains and login-state criteria.
+/// Web login happens in an in-app WKWebView; cookies from these domains are read and handed to AccountValidator for verification.
+/// Login isn't required: without an account parsers use guest mode as usual; with one, it's used to parse restricted content and avoid guest limits.
 public enum OverseasAccount {
     public static let kinds: [AccountKind] = [.twitter, .instagram, .threads, .tiktok, .reddit, .facebook]
 
-    /// 登录页：都用手机网页版（配合手机 UA），在 WKWebView 里布局正常、键盘弹出不乱跳
+    /// Login pages: all use the mobile website (with a mobile UA), which lays out properly in WKWebView without jumping when the keyboard appears
     public static func loginURL(_ kind: AccountKind) -> String? {
         switch kind {
         case .twitter: return "https://x.com/i/flow/login"
@@ -20,7 +20,7 @@ public enum OverseasAccount {
         }
     }
 
-    /// 读取 Cookie 的域（含子域），靠前的优先
+    /// Domains to read cookies from (including subdomains), earlier ones first
     public static func cookieDomains(_ kind: AccountKind) -> [String] {
         switch kind {
         case .twitter: return ["x.com", "twitter.com"]
@@ -33,20 +33,20 @@ public enum OverseasAccount {
         }
     }
 
-    /// 登录后才会出现的关键 Cookie（游客没有）
+    /// Key cookies that only appear after login (guests don't have them)
     public static func keyCookies(_ kind: AccountKind) -> [String] {
         switch kind {
         case .twitter: return ["auth_token", "ct0"]
         case .instagram, .threads: return ["sessionid", "ds_user_id"]
         case .tiktok: return ["sessionid"]
-        // 新版 Reddit 登录后 reddit_session 是 JWT；token_v2 游客也有，不能作判据
+        // After login on new Reddit, reddit_session is a JWT; guests also have token_v2, so it can't be the criterion
         case .reddit: return ["reddit_session"]
         case .facebook: return ["c_user", "xs"]
         default: return []
         }
     }
 
-    /// 网页登录完成的判据：关键 Cookie 都有非空值；Instagram / Threads 只要 sessionid 含数字用户 ID 即可
+    /// Web login complete criterion: all key cookies have non-empty values; for Instagram / Threads, sessionid containing a numeric user ID is enough
     public static func looksLoggedIn(_ kind: AccountKind, cookie: String) -> Bool {
         if kind == .instagram || kind == .threads {
             let sid = CookieUtil.value(of: "sessionid", in: cookie) ?? ""
@@ -59,7 +59,7 @@ public enum OverseasAccount {
             let value = CookieUtil.value(of: key, in: cookie) ?? ""
             if value.isEmpty || value == "\"\"" { return false }
         }
-        // Facebook 的 c_user 是数字用户 ID；登出后会被清空或改写
+        // Facebook's c_user is the numeric user ID; it's cleared or rewritten after logout
         if kind == .facebook {
             let uid = CookieUtil.value(of: "c_user", in: cookie) ?? ""
             return uid.allSatisfy(\.isNumber)
@@ -67,16 +67,16 @@ public enum OverseasAccount {
         return true
     }
 
-    /// 手动粘贴 Cookie 时的格式说明
+    /// Format hint for manually pasted cookies
     public static func manualHint(_ kind: AccountKind) -> String {
         let keys = keyCookies(kind)
         guard !keys.isEmpty else { return "" }
-        return "需包含 " + keys.joined(separator: " 与 ")
+        return "Must include " + keys.joined(separator: " and ")
     }
 
-    // MARK: 用户 ID（用于接口不可用时的兜底名称：带上 ID 末尾，避免多个账号同名互相覆盖）
+    // MARK: User ID (for fallback names when the API is unavailable: including the ID tail so multiple accounts don't share a name and overwrite each other)
 
-    /// X 的 twid：`u%3D123`、`"u=123"` → 123
+    /// X's twid: `u%3D123`, `"u=123"` → 123
     static func xUserID(cookie: String) -> String? {
         guard let raw = CookieUtil.value(of: "twid", in: cookie) else { return nil }
         var v = raw.removingPercentEncoding ?? raw
@@ -86,7 +86,7 @@ public enum OverseasAccount {
         return v
     }
 
-    /// Instagram / Threads 的用户 ID：优先读 ds_user_id，缺失时从 sessionid（`<数字ID>%3A<令牌>`）前缀提取
+    /// Instagram / Threads user ID: prefer ds_user_id, falling back to extracting it from the sessionid prefix (`<numeric ID>%3A<token>`)
     static func igUserID(cookie: String) -> String? {
         if let raw = CookieUtil.value(of: "ds_user_id", in: cookie) {
             let trimmed = raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
@@ -111,24 +111,24 @@ public enum OverseasAccount {
         return id
     }
 
-    /// 接口暂时不可用（网络、风控、限流）但关键 Cookie 齐全时的显示名
+    /// Display name when the API is temporarily unavailable (network, risk control, rate limiting) but the key cookies are all present
     public static func fallbackName(_ kind: AccountKind, cookie: String) -> String {
-        let base = "\(kind.displayName) 用户"
+        let base = "\(kind.displayName) user"
         guard let id = userID(kind, cookie: cookie), id.count >= 4 else { return base }
         return "\(base) · \(id.suffix(4))"
     }
 
-    /// 一次登录态探测的结论
+    /// Conclusion of one login-state probe
     enum Probe: Equatable {
-        /// 已登录，附显示名
+        /// Signed in, with display name
         case valid(String)
-        /// 平台明确表示未登录 / 会话失效
+        /// The platform explicitly says not signed in / session expired
         case invalid
-        /// 说不准（限流、风控、改版）：关键 Cookie 齐全时按已登录处理
+        /// Uncertain (rate limiting, risk control, redesign): treated as signed in when the key cookies are all present
         case unknown
     }
 
-    /// 探测结论 → AccountValidator 的返回值：只有平台明确说未登录时才返回 nil
+    /// Probe conclusion → AccountValidator's return value: nil only when the platform explicitly says not signed in
     static func conclude(_ probe: Probe, kind: AccountKind, cookie: String) -> String? {
         switch probe {
         case .valid(let name): return name.isEmpty ? fallbackName(kind, cookie: cookie) : name
@@ -137,7 +137,7 @@ public enum OverseasAccount {
         }
     }
 
-    /// 发探测请求：网络不通时算「说不准」（登录页刚能打开，多半是这边的代理 / 网络问题）
+    /// Send the probe request: a network failure counts as "uncertain" (the login page just opened, so it's most likely a local proxy / network issue)
     static func probe(_ kind: AccountKind, cookie: String, _ request: HTTPRequest,
                       interpret: (HTTPResponse) -> Probe) async -> String? {
         guard looksLoggedIn(kind, cookie: cookie) else { return nil }

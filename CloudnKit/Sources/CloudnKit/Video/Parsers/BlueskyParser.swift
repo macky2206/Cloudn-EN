@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 bluesky 解析。
+// Based on yt-dlp's (Unlicense) bluesky parser.
 import Foundation
 
-/// Bluesky：公开 AppView 接口 app.bsky.feed.getPostThread（匿名即可）。
-/// 图片取 feed_fullsize；视频优先作者 PDS 上的原始 blob（整段 mp4，先查 plc.directory / did:web 拿 PDS 地址），
-/// 拿不到再用 video.bsky.app 的 HLS。自己没有媒体时取引用帖里的媒体；Tenor GIF 按图片下载。
+/// Bluesky: the public AppView API app.bsky.feed.getPostThread (anonymous is fine).
+/// Images take feed_fullsize; videos prefer the original blob on the author's PDS (whole mp4; look up the PDS address via plc.directory / did:web first),
+/// falling back to video.bsky.app's HLS. If the post has no media of its own, take the quoted post's; Tenor GIFs download as images.
 struct BlueskyParser: VideoParser {
     let platform = VideoPlatform.bluesky
 
@@ -13,7 +13,7 @@ struct BlueskyParser: VideoParser {
 
     struct Item: Equatable {
         let kind: MediaKind
-        /// 图片直链；视频为 HLS 播放列表
+        /// Image direct link; HLS playlist for videos
         let url: String
         var did = ""
         var cid = ""
@@ -22,11 +22,11 @@ struct BlueskyParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         guard let target = Self.handleAndID(link.url) else {
-            throw VideoParseError(.unsupported, "无法从链接中识别 Bluesky 帖子")
+            throw VideoParseError(.unsupported, "Couldn't recognize a Bluesky post in the link")
         }
         let post = try await fetchPost(handle: target.handle, id: target.id)
         let items = Self.items(post)
-        if items.isEmpty { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        if items.isEmpty { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
 
         let headers = ["User-Agent": VideoHTTP.uaChrome, "Referer": Self.referer]
         let text = post["record"]["text"].string
@@ -39,7 +39,7 @@ struct BlueskyParser: VideoParser {
             let stem = single ? base : "\(base)_\(i + 1)"
             if item.kind == .image {
                 let ext = Self.imageExtension(item.url)
-                medias.append(VideoMedia(url: item.url, kind: .image, fileName: "\(stem).\(ext)", headers: headers, quality: "原图"))
+                medias.append(VideoMedia(url: item.url, kind: .image, fileName: "\(stem).\(ext)", headers: headers, quality: "Original"))
                 continue
             }
             var blob = ""
@@ -50,12 +50,12 @@ struct BlueskyParser: VideoParser {
             }
             if !blob.isEmpty {
                 let ext = Self.blobExtension(item.mimeType) ?? "mp4"
-                medias.append(VideoMedia(url: blob, kind: .video, fileName: "\(stem).\(ext)", headers: headers, quality: "原始文件"))
+                medias.append(VideoMedia(url: blob, kind: .video, fileName: "\(stem).\(ext)", headers: headers, quality: "Original file"))
             } else if !item.url.isEmpty {
                 medias.append(VideoMedia(url: item.url, kind: .video, fileName: "\(stem).mp4", isHLS: true, headers: headers, quality: "HLS"))
             }
         }
-        if medias.isEmpty { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        if medias.isEmpty { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         let author = post["author"]
         let handle = author["handle"].string
         let url = "https://bsky.app/profile/\(handle.isEmpty ? target.handle : handle)/post/\(target.id)"
@@ -76,16 +76,16 @@ struct BlueskyParser: VideoParser {
         if !r.isSuccess {
             let error = json["error"].string
             if r.status == 400 && (error == "NotFound" || error == "InvalidRequest") {
-                throw VideoParseError(.notFound, "帖子或用户不存在")
+                throw VideoParseError(.notFound, "The post or user doesn't exist")
             }
-            if r.status == 429 { throw VideoParseError(.blocked, "Bluesky 请求过于频繁（HTTP 429），请稍后重试") }
-            let suffix = error.isEmpty ? "" : "：" + error
-            throw VideoParseError(.unknown, "Bluesky 接口请求失败（HTTP \(r.status)）" + suffix)
+            if r.status == 429 { throw VideoParseError(.blocked, "Too many requests to Bluesky (HTTP 429); try again later") }
+            let suffix = error.isEmpty ? "" : ": " + error
+            throw VideoParseError(.unknown, "Bluesky API request failed (HTTP \(r.status))" + suffix)
         }
         return try Self.threadPost(json)
     }
 
-    /// did:plc → plc.directory；did:web → /.well-known/did.json；取 AtprotoPersonalDataServer
+    /// did:plc → plc.directory; did:web → /.well-known/did.json; take AtprotoPersonalDataServer
     private func pdsEndpoint(did: String) async -> String {
         let docURL: String
         if did.hasPrefix("did:web:") {
@@ -98,7 +98,7 @@ struct BlueskyParser: VideoParser {
         return Self.pdsEndpoint(fromDIDDocument: doc)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func handleAndID(_ url: String) -> (handle: String, id: String)? {
         guard let m = postRx.firstMatch(in: url) else { return nil }
@@ -109,14 +109,14 @@ struct BlueskyParser: VideoParser {
     static func threadPost(_ json: JSON) throws -> JSON {
         let thread = json["thread"]
         let type = thread["$type"].string
-        if type.hasSuffix("#notFoundPost") { throw VideoParseError(.notFound, "帖子不存在或已删除") }
-        if type.hasSuffix("#blockedPost") { throw VideoParseError(.unknown, "作者屏蔽了该帖子的查看") }
+        if type.hasSuffix("#notFoundPost") { throw VideoParseError(.notFound, "The post doesn't exist or was deleted") }
+        if type.hasSuffix("#blockedPost") { throw VideoParseError(.unknown, "The author has blocked viewing this post") }
         let post = thread["post"]
-        guard post.isObject else { throw VideoParseError(.notFound, "帖子不存在或不可见") }
+        guard post.isObject else { throw VideoParseError(.notFound, "The post doesn't exist or isn't visible") }
         return post
     }
 
-    /// 帖子视图 → 媒体；自己没有就取引用帖（record / recordWithMedia 里的嵌入）
+    /// Post view → media; if it has none of its own, take the quoted post's (embedded in record / recordWithMedia)
     static func items(_ post: JSON) -> [Item] {
         let did = post["author"]["did"].string
         let own = embedItems(post["embed"], did: did, record: post["record"]["embed"])
@@ -133,7 +133,7 @@ struct BlueskyParser: VideoParser {
         return out
     }
 
-    /// 单个嵌入视图；record 是同一嵌入的原始记录（取视频 blob 的 cid 与 mimeType）
+    /// A single embed view; record is the same embed's raw record (for the video blob's cid and mimeType)
     static func embedItems(_ embed: JSON, did: String, record: JSON) -> [Item] {
         let type = embed["$type"].string
         if type.hasPrefix("app.bsky.embed.images") {
@@ -178,7 +178,7 @@ struct BlueskyParser: VideoParser {
         "\(endpoint)/xrpc/com.atproto.sync.getBlob?did=\(did.urlQueryEncoded)&cid=\(cid.urlQueryEncoded)"
     }
 
-    /// 只有 iOS 能直接播放的容器才下原始 blob，其余（如 webm）走 HLS
+    /// Download the original blob only for containers iOS can play directly; others (e.g. webm) use HLS
     static func blobExtension(_ mime: String) -> String? {
         switch mime.lowercased() {
         case "video/mp4": return "mp4"

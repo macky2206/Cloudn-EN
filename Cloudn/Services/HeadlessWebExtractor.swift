@@ -3,8 +3,8 @@ import CloudnKit
 import UIKit
 import WebKit
 
-/// 隐藏 WKWebView：把页面真跑一遍（过 JS 挑战、触发页面自己的数据请求），再把结果取回来。
-/// 必须挂到窗口上：不在视图层级里时 requestAnimationFrame 不触发，页面初始化脚本可能卡住。
+/// Hidden WKWebView: actually run the page (passing JS challenges, triggering the page's own data requests), then bring the result back.
+/// It must be attached to a window: outside the view hierarchy requestAnimationFrame doesn't fire and page init scripts may hang.
 struct HeadlessWebExtractor: WebPageExtractor {
     func extract(url: String, userAgent: String, cookie: String, documentStartScripts: [String],
                  readyScript: String, extractScript: String, timeout: TimeInterval) async -> String? {
@@ -12,7 +12,7 @@ struct HeadlessWebExtractor: WebPageExtractor {
                            readyScript: readyScript, progressScript: nil, extractScript: extractScript, timeout: timeout)
     }
 
-    /// 批量翻页：轮询时顺带报进度；用户要求提前停止时直接取回已收集的部分
+    /// Batch paging: report progress while polling; when the user asks to stop early, return what's been collected right away
     func extract(url: String, userAgent: String, cookie: String, documentStartScripts: [String],
                  readyScript: String, progressScript: String, extractScript: String, timeout: TimeInterval) async -> String? {
         await Self.perform(url: url, userAgent: userAgent, cookie: cookie, scripts: documentStartScripts,
@@ -30,7 +30,7 @@ struct HeadlessWebExtractor: WebPageExtractor {
 }
 
 extension HeadlessWebExtractor {
-    /// 解析时要用隐藏浏览器的链接：抖音作品与主页、Facebook、小黑盒、快手主页
+    /// Links that need the hidden browser to resolve: Douyin posts and profiles, Facebook, Xiaoheihe, Kuaishou profiles
     static func needsWebPage(_ link: DetectedVideoLink) -> Bool {
         switch link.platform {
         case .douyin, .facebook, .xiaoheihe: return true
@@ -39,8 +39,8 @@ extension HeadlessWebExtractor {
         }
     }
 
-    /// 预热：第一次建 WKWebView 要先拉起网页相关进程（约 0.5–1 秒）。输入框里认出要用隐藏浏览器的链接时，
-    /// 先开一个空白页把进程拉起来，点「解析」时就不用再等；30 秒后释放
+    /// Pre-warm: the first WKWebView has to launch the web processes (about 0.5–1 seconds). When the input box recognizes a link needing the hidden browser,
+    /// open a blank page first to launch the processes, so tapping "Resolve" doesn't wait again; released after 30 seconds
     @MainActor static func prewarm() {
         guard warmer == nil else { return }
         let config = WKWebViewConfiguration()
@@ -61,9 +61,9 @@ extension HeadlessWebExtractor {
 final class HeadlessSession: NSObject, WKNavigationDelegate {
     private let webView: WKWebView
     private let target: URL
-    /// 页面已加载失败（打不开 / 网页进程崩溃）：不再空等到超时，让解析器尽快换别的办法
+    /// The page already failed to load (couldn't open / web process crashed): stop waiting for the timeout so the parser can switch approaches sooner
     private var failed = false
-    /// 主框架至少提交过一次导航（页面已有内容）
+    /// The main frame has committed at least one navigation (the page has content)
     private var committed = false
     private var tornDown = false
 
@@ -77,7 +77,7 @@ final class HeadlessSession: NSObject, WKNavigationDelegate {
         config.websiteDataStore.useAppProxy()
         config.mediaTypesRequiringUserActionForPlayback = .all
         let controller = WKUserContentController()
-        // 桌面 UA 配套的 navigator.platform，避免页面按 UA/平台不一致判成爬虫
+        // navigator.platform matching the desktop UA, so the page doesn't flag a UA/platform mismatch as a crawler
         if userAgent.contains("Windows") {
             controller.addUserScript(WKUserScript(
                 source: "try{Object.defineProperty(navigator,'platform',{get:function(){return 'Win32';}});}catch(e){}",
@@ -101,7 +101,7 @@ final class HeadlessSession: NSObject, WKNavigationDelegate {
         webView.navigationDelegate = self
     }
 
-    /// 先把登录 Cookie 写进这个临时数据仓库（只在本次会话有效），再开始加载页面
+    /// Write login cookies into this temporary data store first (valid only for this session), then start loading the page
     func start(cookie: String) async {
         if let host = target.host {
             let store = webView.configuration.websiteDataStore.httpCookieStore
@@ -112,7 +112,7 @@ final class HeadlessSession: NSObject, WKNavigationDelegate {
         webView.load(URLRequest(url: target))
     }
 
-    /// `a=1; b=2` → 挂在站点主域（`.facebook.com`）上的 Cookie，子域名页面也带得上
+    /// `a=1; b=2` → cookies on the site's root domain (`.facebook.com`), so subdomain pages carry them too
     static func cookies(_ header: String, host: String) -> [HTTPCookie] {
         let labels = host.split(separator: ".")
         let domain = "." + (labels.count > 2 ? labels.suffix(2).joined(separator: ".") : host)
@@ -135,7 +135,7 @@ final class HeadlessSession: NSObject, WKNavigationDelegate {
             try? await Task.sleep(nanoseconds: 400_000_000)
             if Task.isCancelled { return nil }
             if failed {
-                // 失败前页面可能已经把数据带回来了：最后看一眼，没有就立即结束
+                // The page may have brought the data back before failing: take one last look, and finish immediately if nothing
                 guard committed, let ready = await evaluate(readyScript) as? Bool, ready else { return nil }
                 return await evaluate(extractScript) as? String
             }
@@ -144,43 +144,43 @@ final class HeadlessSession: NSObject, WKNavigationDelegate {
             }
             if let progressScript {
                 CollectionProgress.report(scriptValue: await evaluate(progressScript))
-                // 用户点了「停止」：不再等加载完，取回已经收集到的
+                // The user tapped "Stop": don't wait for loading to finish; return what's been collected
                 if CollectionProgress.isStopRequested { return await evaluate(extractScript) as? String }
             }
         }
         return nil
     }
 
-    // MARK: 导航失败
+    // MARK: Navigation failures
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         committed = true
     }
 
-    /// 还没提交就失败：页面根本没打开（断网、被墙、证书错误）。已有页面后的跳转失败（如页面尝试唤起 App 的自定义协议）不算
+    /// Failed before committing: the page never opened (offline, blocked, certificate error). Navigation failures after a page exists (e.g. the page trying to open an app's custom scheme) don't count
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         guard Self.isFatal(error) else { return }
         if !committed {
-            Log.info("隐藏浏览器：页面打开失败 \(error.localizedDescription)")
+            Log.info("Hidden browser: page failed to open \(error.localizedDescription)")
             failed = true
         }
     }
 
-    /// 主框架加载中途失败
+    /// Main frame failed mid-load
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         guard Self.isFatal(error) else { return }
-        Log.info("隐藏浏览器：页面加载失败 \(error.localizedDescription)")
+        Log.info("Hidden browser: page failed to load \(error.localizedDescription)")
         failed = true
     }
 
-    /// 网页进程崩溃（内存不足等）：页面已经没了，等下去也不会好
+    /// Web process crashed (out of memory, etc.): the page is gone, and waiting won't help
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        Log.info("隐藏浏览器：网页进程已终止")
+        Log.info("Hidden browser: web process terminated")
         committed = false
         failed = true
     }
 
-    /// 被新导航顶掉（-999）、交给下载 / 外部 App（WebKit 102）、不支持的协议都不是真正的失败
+    /// Being superseded by a new navigation (-999), handed to a download / external app (WebKit 102), and unsupported schemes aren't real failures
     private static func isFatal(_ error: Error) -> Bool {
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain && (ns.code == NSURLErrorCancelled || ns.code == NSURLErrorUnsupportedURL) { return false }
@@ -188,7 +188,7 @@ final class HeadlessSession: NSObject, WKNavigationDelegate {
         return true
     }
 
-    /// 回调版 evaluateJavaScript（async 版本在结果为 undefined 时会抛错），带 3 秒超时
+    /// Callback-based evaluateJavaScript (the async version throws when the result is undefined), with a 3-second timeout
     private func evaluate(_ script: String) async -> Any? {
         await withCheckedContinuation { (cont: CheckedContinuation<Any?, Never>) in
             var finished = false

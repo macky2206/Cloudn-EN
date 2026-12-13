@@ -10,6 +10,7 @@ Cloudn/Services/BatchJob.swift
 Cloudn/Services/BookmarkStore.swift
 Cloudn/Services/DownloadActivity.swift
 Cloudn/Services/DownloadActivityAttributes.swift
+Cloudn/Services/HeadlessWebExtractor.swift
 Cloudn/Services/Keychain.swift
 Cloudn/Services/MediaTools.swift
 Cloudn/Services/Notifier.swift
@@ -18,8 +19,10 @@ Cloudn/Services/QuickActions.swift
 Cloudn/Services/TorrentFetchStore.swift
 Cloudn/Services/WebProxy.swift
 Cloudn/Views/Accounts/AccountListView.swift
+Cloudn/Views/Accounts/AuthBackupView.swift
 Cloudn/Views/Accounts/LoginVerifyView.swift
 Cloudn/Views/Accounts/OAuthLoginView.swift
+Cloudn/Views/Accounts/PasswordLoginView.swift
 Cloudn/Views/Accounts/PlatformLayoutView.swift
 Cloudn/Views/Accounts/WebDAVLoginView.swift
 Cloudn/Views/Components/DocumentPicker.swift
@@ -46,7 +49,10 @@ CloudnKit/Sources/CloudnKit/Download/RateLimiter.swift
 CloudnKit/Sources/CloudnKit/Download/RetryPolicy.swift
 CloudnKit/Sources/CloudnKit/Download/StreamingSession.swift
 CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift
+CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift
 CloudnKit/Sources/CloudnKit/Share/ShareLinkParser.swift
+CloudnKit/Sources/CloudnKit/Share/ShareResolver.swift
+CloudnKit/Sources/CloudnKit/Share/Upload/EC115.swift
 CloudnKit/Sources/CloudnKit/Share/XunleiKouling.swift
 CloudnKit/Sources/CloudnKit/Share/XunleiOffline.swift
 CloudnKit/Sources/CloudnKit/Support/CookieUtil.swift
@@ -55,10 +61,12 @@ CloudnKit/Sources/CloudnKit/Support/Crypto.swift
 CloudnKit/Sources/CloudnKit/Support/DeviceFingerprint.swift
 CloudnKit/Sources/CloudnKit/Support/FileNames.swift
 CloudnKit/Sources/CloudnKit/Support/Gzip.swift
+CloudnKit/Sources/CloudnKit/Support/HTTPClient.swift
 CloudnKit/Sources/CloudnKit/Support/Hashing.swift
 CloudnKit/Sources/CloudnKit/Support/JSON.swift
 CloudnKit/Sources/CloudnKit/Support/Log.swift
 CloudnKit/Sources/CloudnKit/Support/NetworkProxy.swift
+CloudnKit/Sources/CloudnKit/Support/OAuth.swift
 CloudnKit/Sources/CloudnKit/Support/Rx.swift
 CloudnKit/Sources/CloudnKit/Support/Secp256k1.swift
 CloudnKit/Sources/CloudnKit/Support/UpdateChecker.swift
@@ -66,6 +74,7 @@ CloudnKit/Sources/CloudnKit/Support/UpdatePackage.swift
 CloudnKit/Sources/CloudnKit/Torrent/Bencode.swift
 CloudnKit/Sources/CloudnKit/Torrent/PeerDiscovery.swift
 CloudnKit/Sources/CloudnKit/Torrent/PeerWire.swift
+CloudnKit/Sources/CloudnKit/Torrent/TorrentInfo.swift
 CloudnKit/Sources/CloudnKit/Torrent/TorrentNetwork.swift
 CloudnKit/Sources/CloudnKit/Torrent/TorrentStorage.swift
 CloudnKit/Sources/CloudnKit/Video/CollectionProgress.swift
@@ -73,6 +82,8 @@ CloudnKit/Sources/CloudnKit/Video/HLSVariants.swift
 CloudnKit/Sources/CloudnKit/Video/PageMediaScanner.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/AcFunParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/BangumiParser.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/BilibiliCollections.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/BlueskyParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/CctvParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/CoolapkParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/DailymotionParser.swift
@@ -83,10 +94,12 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/HuyaParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/ImgurParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/KgeParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/KuaishouParser.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/KuaishouProfile.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/LishipinParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/LvzhouParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/MediumParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/MeipaiParser.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/OverseasAccount.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/OverseasVariants.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/PipigaoxiaoParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/PipixParser.swift
@@ -96,6 +109,7 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/ThreadsParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/TiebaParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/TumblrParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WeishiParser.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/WeixinParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WxChannelsCrypto.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/XinpianchangParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSolverScripts.swift

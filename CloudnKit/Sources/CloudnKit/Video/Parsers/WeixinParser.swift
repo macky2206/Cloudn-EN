@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 weixin 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) weixin parser.
 import Foundation
 
-/// 微信公众号：文章页内嵌的 `window.cgiDataNew`（JS 对象字面量，非 JSON）。
-/// - item_show_type 0（文章）：正文 content_noencode 里 `<img data-src>` 的图片（换成 /0 原尺寸）；
-/// - item_show_type 8（图片消息）：picture_page_info_list[].watermark_info.cdn_url（原图），缺失退回 cdn_url；
-/// - 任意形态：页面里的公众号视频（mp_video_trans_info 取最大一档，取不到再从页面里搜 mpvideo.qpic.cn 直链）。
+/// WeChat Official Accounts: `window.cgiDataNew` embedded in the article page (a JS object literal, not JSON).
+/// - item_show_type 0 (article): images from `<img data-src>` in the body content_noencode (switched to /0 original size);
+/// - item_show_type 8 (image message): picture_page_info_list[].watermark_info.cdn_url (original), falling back to cdn_url;
+/// - any form: Official Account videos in the page (largest from mp_video_trans_info, otherwise search the page for mpvideo.qpic.cn direct links).
 struct WeixinParser: VideoParser {
     let platform = VideoPlatform.weixin
 
@@ -16,16 +16,16 @@ struct WeixinParser: VideoParser {
     private var mediaHeaders: [String: String] { ["User-Agent": VideoHTTP.uaChrome, "Referer": "https://mp.weixin.qq.com/"] }
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
-        // /s/<token> 形态用 token 重建地址；/s?__biz=... 形态（kind = "params"）原样请求
+        // The /s/<token> form rebuilds the URL from the token; the /s?__biz=... form (kind = "params") is requested as-is
         let pageURL = link.kind == "article" && !link.id.isEmpty ? "https://mp.weixin.qq.com/s/\(link.id)" : link.url
-        let html = try await VideoHTTP.getText(pageURL, headers: ["User-Agent": VideoHTTP.uaChrome], what: "公众号文章")
+        let html = try await VideoHTTP.getText(pageURL, headers: ["User-Agent": VideoHTTP.uaChrome], what: "Official Account article")
         let data = Self.payload(html)
         if data == nil {
             if Self.goneMarkers.contains(where: { html.contains($0) }) {
-                throw VideoParseError(.notFound, "公众号文章已删除或无法查看")
+                throw VideoParseError(.notFound, "The Official Account article was deleted or can't be viewed")
             }
             if Self.blockMarkers.contains(where: { html.contains($0) }) {
-                throw VideoParseError(.blocked, "微信要求环境验证，请稍后重试")
+                throw VideoParseError(.blocked, "WeChat requires environment verification; try again later")
             }
         }
         let json = data ?? JSON(nil)
@@ -37,7 +37,7 @@ struct WeixinParser: VideoParser {
         var images: [String] = []
         var text = ""
         if data == nil {
-            // 老版页面没有 cgiDataNew：直接从 #js_content 取图
+            // Old pages have no cgiDataNew: take images from #js_content directly
             let content = Self.jsContent(html)
             images = Self.articleImages(content)
             text = DomesticHTML.text(content)
@@ -60,9 +60,9 @@ struct WeixinParser: VideoParser {
         }
         for (i, url) in images.enumerated() {
             medias.append(VideoMedia(url: url, kind: .image, fileName: "\(base)_\(i + 1).\(Self.imageExtension(url))",
-                                     headers: mediaHeaders, quality: "原图"))
+                                     headers: mediaHeaders, quality: "Original"))
         }
-        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         let timestamp = json["ori_create_time"].int64 > 0 ? json["ori_create_time"].int64 : json["create_time"].int64
         return VideoParseResult(platform: platform, title: title, author: json.string("nick_name", "author"),
                                 avatar: json.string("round_head_img", "hd_head_img"),
@@ -70,9 +70,9 @@ struct WeixinParser: VideoParser {
                                 text: text, timestamp: timestamp, url: pageURL, medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 取出 `cgiDataNew = {...}` 并按宽松 JS 字面量解析
+    /// Extract `cgiDataNew = {...}` and parse it as a lenient JS literal
     static func payload(_ html: String) -> JSON? {
         guard let r = html.range(of: payloadName) else { return nil }
         let after = html[r.upperBound...]
@@ -94,7 +94,7 @@ struct WeixinParser: VideoParser {
         return String(html[r.upperBound...])
     }
 
-    /// 正文图片：`<img ... data-src="...">`，换成 /0 原尺寸
+    /// Body images: `<img ... data-src="...">`, switched to /0 original size
     static func articleImages(_ html: String) -> [String] {
         var seen = Set<String>()
         var result: [String] = []
@@ -106,7 +106,7 @@ struct WeixinParser: VideoParser {
         return result
     }
 
-    /// 图片消息：优先 watermark_info.cdn_url（原图），否则 cdn_url
+    /// Image message: prefer watermark_info.cdn_url (original), otherwise cdn_url
     static func photos(_ data: JSON) -> [String] {
         data["picture_page_info_list"].array.map { (entry: JSON) -> String in
             let raw = entry["watermark_info"]["cdn_url"].string.nilIfBlank ?? entry["cdn_url"].string
@@ -114,13 +114,13 @@ struct WeixinParser: VideoParser {
         }.filter { !$0.isEmpty }
     }
 
-    /// mmbiz.qpic.cn 路径末段是宽度（/640、/300），换成 /0 即原尺寸
+    /// The last path segment of mmbiz.qpic.cn is the width (/640, /300); /0 means original size
     static func originalImage(_ url: String) -> String {
         guard let m = Rx(#"^(https?://mmbiz\.qpic\.cn/[^?#]*/)\d+((?:[?#].*)?)$"#).firstMatch(in: url) else { return url }
         return m[1] + "0" + m[2]
     }
 
-    /// 扩展名取自 wx_fmt 参数，缺失默认 jpg
+    /// Extension from the wx_fmt parameter, jpg by default
     static func imageExtension(_ url: String) -> String {
         let fmt = (Rx(#"[?&]wx_fmt=([A-Za-z0-9]+)"#).first(in: url) ?? "").lowercased()
         switch fmt {
@@ -130,12 +130,12 @@ struct WeixinParser: VideoParser {
         }
     }
 
-    /// 公众号视频：每个含 mp_video_trans_info 的节点取一路（文件最大的一档）；取不到再从页面里搜 mpvideo 直链
+    /// Official Account videos: one stream per node containing mp_video_trans_info (the largest file); otherwise search the page for mpvideo direct links
     static func videos(_ data: JSON, html: String) -> [String] {
         videoVariants(data, html: html).compactMap { $0.first?.url }
     }
 
-    /// 每个视频的各档清晰度：默认档为文件最大的一档（同 videos），其余按文件大小降序；页面兜底的直链只有一档
+    /// Qualities of each video: the default is the largest file (same as videos), the rest by file size descending; the page fallback direct link has only one
     static func videoVariants(_ data: JSON, html: String) -> [[DomesticVariant]] {
         var result: [[DomesticVariant]] = []
         var seen = Set<String>()
@@ -181,7 +181,7 @@ struct WeixinParser: VideoParser {
         }
     }
 
-    /// 页面里的 mpvideo.qpic.cn 直链（JS 字符串里常写成 \x26amp;），按视频 id 去重
+    /// mpvideo.qpic.cn direct links in the page (often written as \x26amp; in JS strings), deduped by video id
     static func pageVideoURLs(_ html: String) -> [String] {
         let rx = Rx(#"https?:(?:\\?/){2}mpvideo\.qpic\.cn\\?/[^'"\s<>]+"#)
         var seenIDs = Set<String>()

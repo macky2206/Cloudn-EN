@@ -4,7 +4,7 @@ import Foundation
 import CryptoKit
 #endif
 
-/// 磁力链接：magnet:?xt=urn:btih:<40 位十六进制或 32 位 Base32>&dn=<名称>&tr=<tracker>
+/// Magnet link: magnet:?xt=urn:btih:<40 hex or 32 Base32 chars>&dn=<name>&tr=<tracker>
 public struct MagnetLink: Sendable, Hashable {
     public let infoHash: [UInt8]
     public let displayName: String
@@ -18,7 +18,7 @@ public struct MagnetLink: Sendable, Hashable {
 
     public var hexHash: String { Crypto.hex(infoHash) }
 
-    /// 规范化的磁力链接（下载任务里保存这一条）
+    /// Normalized magnet link (this is what download tasks store)
     public var uri: String {
         var s = "magnet:?xt=urn:btih:" + hexHash
         if !displayName.isEmpty { s += "&dn=" + Self.encode(displayName) }
@@ -26,7 +26,7 @@ public struct MagnetLink: Sendable, Hashable {
         return s
     }
 
-    /// 在一段文本里找磁力链接；也接受单独的 40 位十六进制特征码
+    /// Find a magnet link in some text; a standalone 40-character hex info hash is also accepted
     public static func find(in text: String) -> MagnetLink? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.count == 40, let bytes = Crypto.bytes(hex: trimmed), bytes.count == 20 {
@@ -90,38 +90,38 @@ public struct MagnetLink: Sendable, Hashable {
     }
 }
 
-/// 种子里的一个文件
+/// One file in a torrent
 public struct TorrentFile: Sendable, Hashable, Identifiable {
-    /// 在种子文件列表里的序号
+    /// Index in the torrent's file list
     public let id: Int
-    /// 相对路径（不含种子名那一层）
+    /// Relative path (without the torrent-name level)
     public let path: [String]
     public let length: Int64
-    /// 在整个种子数据里的起始偏移
+    /// Starting offset within the whole torrent data
     public let offset: Int64
-    /// BEP 47 填充文件：只占位、不落盘、不展示
+    /// BEP 47 padding file: placeholder only, not written to disk or shown
     public let isPadding: Bool
 
     public var name: String { path.last ?? "" }
     public var relativePath: String { path.joined(separator: "/") }
 }
 
-/// 种子元数据（info 字典）
+/// Torrent metadata (info dictionary)
 public struct TorrentInfo: Sendable {
     public let infoHash: [UInt8]
     public let name: String
     public let pieceLength: Int64
     public let pieceHashes: [Data]
     public let files: [TorrentFile]
-    /// 单文件种子：文件直接叫 name；多文件种子：name 是目录
+    /// Single-file torrent: the file is named name; multi-file torrent: name is the directory
     public let isSingleFile: Bool
     public let totalLength: Int64
-    /// info 字典原始字节（缓存元数据、续传时直接用）
+    /// Raw bytes of the info dictionary (used directly for caching metadata and resuming)
     public let rawInfo: Data
 
     public var pieceCount: Int { pieceHashes.count }
     public var hexHash: String { Crypto.hex(infoHash) }
-    /// 展示用的文件（去掉填充文件）
+    /// Files for display (padding files removed)
     public var visibleFiles: [TorrentFile] { files.filter { !$0.isPadding } }
 
     public func pieceSize(_ index: Int) -> Int {
@@ -129,42 +129,42 @@ public struct TorrentInfo: Sendable {
         return Int(min(pieceLength, totalLength - start))
     }
 
-    /// 解析 info 字典；给了 expectedHash 时校验 SHA1 一致（从 peer 拿到的元数据必须校验）
+    /// Parse the info dictionary; when expectedHash is given, verify the SHA1 matches (metadata from peers must be verified)
     public static func parse(info raw: Data, expectedHash: [UInt8]? = nil) throws -> TorrentInfo {
         let hash = Array(sha1(raw))
-        if let expectedHash, hash != expectedHash { throw BencodeError(message: "种子信息校验失败") }
+        if let expectedHash, hash != expectedHash { throw BencodeError(message: "Torrent info verification failed") }
         let info = try Bencode.decode(raw)
         guard let pieceLength = info["piece length"]?.int, pieceLength > 0, pieceLength <= 1 << 28 else {
-            throw BencodeError(message: info["meta version"]?.int == 2 ? "暂不支持 BitTorrent v2 专用种子" : "种子缺少分块信息")
+            throw BencodeError(message: info["meta version"]?.int == 2 ? "BitTorrent v2-only torrents aren't supported yet" : "The torrent is missing piece info")
         }
         guard let pieces = info["pieces"]?.data, pieces.count % 20 == 0, !pieces.isEmpty else {
-            throw BencodeError(message: "种子缺少分块校验值")
+            throw BencodeError(message: "The torrent is missing piece hashes")
         }
         let name = FileNames.sanitize((info["name.utf-8"] ?? info["name"])?.string ?? "")
         var files: [TorrentFile] = []
         var total: Int64 = 0
         if let list = info["files"]?.list {
             for (i, f) in list.enumerated() {
-                guard let length = f["length"]?.int, length >= 0 else { throw BencodeError(message: "种子文件长度无效") }
+                guard let length = f["length"]?.int, length >= 0 else { throw BencodeError(message: "Invalid torrent file length") }
                 let parts = ((f["path.utf-8"] ?? f["path"])?.list ?? []).compactMap(\.string).map(FileNames.sanitize).filter { !$0.isEmpty && $0 != "." && $0 != ".." }
                 let padding = (f["attr"]?.string ?? "").contains("p") || (parts.last ?? "").hasPrefix("_____padding_file_")
                 files.append(TorrentFile(id: i, path: parts.isEmpty ? ["file\(i)"] : parts, length: length, offset: total, isPadding: padding))
                 total += length
             }
         } else {
-            guard let length = info["length"]?.int, length >= 0 else { throw BencodeError(message: "种子缺少文件长度") }
+            guard let length = info["length"]?.int, length >= 0 else { throw BencodeError(message: "The torrent is missing the file length") }
             files = [TorrentFile(id: 0, path: [name.isEmpty ? "download" : name], length: length, offset: 0, isPadding: false)]
             total = length
         }
         let hashes = stride(from: 0, to: pieces.count, by: 20).map { pieces.subdata(in: pieces.startIndex + $0 ..< pieces.startIndex + $0 + 20) }
-        guard Int64(hashes.count) == (total + pieceLength - 1) / pieceLength else { throw BencodeError(message: "种子分块数量与大小不符") }
+        guard Int64(hashes.count) == (total + pieceLength - 1) / pieceLength else { throw BencodeError(message: "Torrent piece count doesn't match its size") }
         return TorrentInfo(infoHash: hash, name: name.isEmpty ? Crypto.hex(hash) : name, pieceLength: pieceLength, pieceHashes: hashes,
                            files: files, isSingleFile: info["files"] == nil, totalLength: total, rawInfo: raw)
     }
 
-    /// 解析 .torrent 文件：返回元数据与里面列出的 tracker
+    /// Parse a .torrent file: returns the metadata and the trackers listed in it
     public static func parse(torrentFile data: Data) throws -> (info: TorrentInfo, trackers: [String]) {
-        guard let raw = try Bencode.rawValue(forKey: "info", in: data) else { throw BencodeError(message: "不是有效的种子文件") }
+        guard let raw = try Bencode.rawValue(forKey: "info", in: data) else { throw BencodeError(message: "Not a valid torrent file") }
         let root = try Bencode.decode(data)
         var trackers: [String] = []
         for tier in root["announce-list"]?.list ?? [] {
@@ -174,7 +174,7 @@ public struct TorrentInfo: Sendable {
         return (try parse(info: raw), trackers)
     }
 
-    /// 选中文件需要的分块（含跨文件边界的分块）
+    /// Pieces needed by the selected files (including pieces spanning file boundaries)
     public func pieces(for selected: Set<Int>) -> [Bool] {
         var need = [Bool](repeating: false, count: pieceCount)
         for f in files where selected.contains(f.id) && !f.isPadding && f.length > 0 {

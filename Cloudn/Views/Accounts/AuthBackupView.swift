@@ -3,7 +3,7 @@ import CloudnKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 导出：设置口令 → 生成加密备份文件 → 分享 / 存到「文件」
+/// Export: set a passphrase → generate an encrypted backup file → share / save to Files
 struct AuthExportView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -11,7 +11,7 @@ struct AuthExportView: View {
     @State private var confirm = ""
     @State private var file: URL?
     @State private var error: String?
-    /// 正在派生密钥、加密（PBKDF2 二十万轮，放在后台算）
+    /// Deriving the key and encrypting (200,000 PBKDF2 rounds, computed in the background)
     @State private var generating = false
 
     private var canGenerate: Bool {
@@ -23,18 +23,18 @@ struct AuthExportView: View {
             Form {
                 Group {
                     Section {
-                        SecureField("口令", text: $passphrase)
+                        SecureField("Passphrase", text: $passphrase)
                             .submitLabel(.next)
-                        SecureField("再输一次", text: $confirm)
+                        SecureField("Enter again", text: $confirm)
                             .submitLabel(.done)
                             .onSubmit { if canGenerate && file == nil { generate() } }
                     } footer: {
-                        Text("将导出 \(app.accounts.accounts.count + app.accounts.extras.values.reduce(0) { $0 + $1.count }) 个账号的登录凭据。导入时需要同一口令，请牢记。")
+                        Text("Login credentials for \(app.accounts.accounts.count + app.accounts.extras.values.reduce(0) { $0 + $1.count }) accounts will be exported. Importing requires the same passphrase, so remember it.")
                     }
                     if let error { Section { Label(error, glyph: .warning).foregroundStyle(Color.clayInk) } }
                     if let file {
                         Section {
-                            ShareLink(item: file) { Label("分享 / 保存到「文件」", glyph: .share) }
+                            ShareLink(item: file) { Label("Share / Save to Files", glyph: .share) }
                         } footer: {
                             Text(file.lastPathComponent)
                         }
@@ -42,19 +42,19 @@ struct AuthExportView: View {
                         Section {
                             Button { generate() } label: {
                                 HStack(spacing: 8) {
-                                    Text(generating ? "正在生成…" : "生成备份文件")
+                                    Text(generating ? "Generating…" : "Generate Backup File")
                                     if generating { Spinner(size: 16) }
                                 }
                             }
                             .disabled(!canGenerate)
                         } footer: {
-                            // 说清楚为什么按钮不能点
+                            // Explain why the button is disabled
                             if !confirm.isEmpty && passphrase != confirm {
-                                Text("两次输入的口令不一致").foregroundStyle(Color.clayInk)
+                                Text("The passphrases don't match").foregroundStyle(Color.clayInk)
                             } else if !passphrase.isEmpty && passphrase.count < 6 {
-                                Text("口令至少 6 位").foregroundStyle(Color.clayInk)
+                                Text("Passphrase must be at least 6 characters").foregroundStyle(Color.clayInk)
                             } else {
-                                Text("口令至少 6 位")
+                                Text("Passphrase must be at least 6 characters")
                             }
                         }
                     }
@@ -62,14 +62,14 @@ struct AuthExportView: View {
                 .listRowBackground(Color.surface)
             }
             .paperList()
-            .navigationTitle("导出登录凭据")
+            .navigationTitle("Export Login Credentials")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
-        // 改了任一口令，之前生成的文件就不再对应当前口令：作废并删掉，要重新生成
+        // Changing either passphrase means the previously generated file no longer matches: discard and delete it, requiring regeneration
         .onChange(of: passphrase) { discardFile() }
         .onChange(of: confirm) { discardFile() }
-        // 临时目录里的备份文件不留在本机
+        // Don't leave the backup file in the temp directory on this device
         .onDisappear { discardFile() }
     }
 
@@ -83,7 +83,7 @@ struct AuthExportView: View {
                 let url = try await Task.detached(priority: .userInitiated) {
                     try AuthBackup.writeTemporaryFile(try AuthBackup.export(accounts, extras: extras, passphrase: secret))
                 }.value
-                // 生成期间口令又改了：这份作废
+                // The passphrase changed again during generation: this one is void
                 guard secret == passphrase, secret == confirm else {
                     try? FileManager.default.removeItem(at: url)
                     return
@@ -103,7 +103,7 @@ struct AuthExportView: View {
     }
 }
 
-/// 导入：选文件 → 输入口令 → 解密并覆盖同平台账号
+/// Import: pick a file → enter the passphrase → decrypt and overwrite accounts for the same platforms
 struct AuthImportView: View {
     let data: Data
     @Environment(AppModel.self) private var app
@@ -117,17 +117,17 @@ struct AuthImportView: View {
             Form {
                 Group {
                     Section {
-                        SecureField("备份时设置的口令", text: $passphrase)
+                        SecureField("Passphrase set when backing up", text: $passphrase)
                             .submitLabel(.go)
                             .onSubmit { if !passphrase.isEmpty && !working { Task { await restore() } } }
                     } footer: {
-                        Text("导入后会覆盖本机同平台的已登录账号。")
+                        Text("Importing overwrites signed-in accounts for the same platforms on this device.")
                     }
                     if let error { Section { Label(error, glyph: .warning).foregroundStyle(Color.clayInk) } }
                     Section {
                         Button { Task { await restore() } } label: {
                             HStack(spacing: 8) {
-                                Text(working ? "正在导入…" : "导入")
+                                Text(working ? "Importing…" : "Import")
                                 if working { Spinner(size: 16) }
                             }
                         }
@@ -137,9 +137,9 @@ struct AuthImportView: View {
                 .listRowBackground(Color.surface)
             }
             .paperList()
-            .navigationTitle("导入登录凭据")
+            .navigationTitle("Import Login Credentials")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
     }
 
@@ -147,11 +147,11 @@ struct AuthImportView: View {
         working = true
         defer { working = false }
         do {
-            // PBKDF2 二十万轮，放到后台算
+            // 200,000 PBKDF2 rounds, computed in the background
             let fileData = self.data, secret = self.passphrase
             let restored = try await Task.detached { try AuthBackup.decrypt(fileData, passphrase: secret) }.value
             await app.accounts.restore(restored.accounts, extras: restored.extras)
-            app.show("已导入 \(restored.count) 个账号")
+            app.show("Imported \(restored.count) accounts")
             dismiss()
         } catch {
             self.error = error.localizedDescription

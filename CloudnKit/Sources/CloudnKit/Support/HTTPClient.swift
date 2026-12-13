@@ -32,14 +32,14 @@ public struct HTTPRequest: Sendable {
         HTTPRequest(url: url, headers: headers, followRedirects: followRedirects)
     }
 
-    /// JSON POST；Content-Type 未显式给出时补 application/json
+    /// JSON POST; adds application/json when Content-Type isn't given explicitly
     public static func postJSON(_ url: String, _ object: Any, headers: [(String, String)] = []) -> HTTPRequest {
         var h = headers
         if !h.contains(where: { $0.0.lowercased() == "content-type" }) { h.append(("Content-Type", "application/json")) }
         return HTTPRequest(url: url, method: "POST", headers: h, body: JSON.serialize(object))
     }
 
-    /// 表单 POST（application/x-www-form-urlencoded），字段顺序保持传入顺序
+    /// Form POST (application/x-www-form-urlencoded), keeping fields in the given order
     public static func postForm(_ url: String, _ fields: [(String, String)], headers: [(String, String)] = [], followRedirects: Bool = true) -> HTTPRequest {
         var h = headers
         h.append(("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8"))
@@ -50,9 +50,9 @@ public struct HTTPRequest: Sendable {
 
 public struct HTTPResponse: Sendable {
     public let status: Int
-    /// 响应头（键已转小写）
+    /// Response headers (keys lowercased)
     public let headers: [String: String]
-    /// Set-Cookie 中的 name=value 对（只保留键值，去掉属性），按出现顺序
+    /// name=value pairs from Set-Cookie (key-value only, attributes removed), in order of appearance
     public let cookies: [(name: String, value: String)]
     public let body: Data
     public let url: String
@@ -70,33 +70,33 @@ public enum HTTPError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidURL(let u): return "无效的地址：\(u)"
-        case .network(let m): return "网络请求失败：\(m)"
+        case .invalidURL(let u): return "Invalid address: \(u)"
+        case .network(let m): return "Network request failed: \(m)"
         }
     }
 
-    /// URLSession 的错误 → 简短的中文说明（系统自带的说明随设备语言变化，有的还很长）
+    /// URLSession errors → short descriptions (the system's own descriptions vary with device language, and some are long)
     static func from(_ error: Error) -> HTTPError {
         let ns = error as NSError
         guard ns.domain == NSURLErrorDomain else { return .network(error.localizedDescription) }
         switch ns.code {
-        case NSURLErrorTimedOut: return .network("请求超时")
-        case NSURLErrorNotConnectedToInternet, NSURLErrorDataNotAllowed: return .network("网络未连接")
-        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return .network("找不到服务器")
-        case NSURLErrorCannotConnectToHost: return .network("无法连接服务器")
-        case NSURLErrorNetworkConnectionLost: return .network("连接中断")
+        case NSURLErrorTimedOut: return .network("the request timed out")
+        case NSURLErrorNotConnectedToInternet, NSURLErrorDataNotAllowed: return .network("not connected to the internet")
+        case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return .network("server not found")
+        case NSURLErrorCannotConnectToHost: return .network("couldn't connect to the server")
+        case NSURLErrorNetworkConnectionLost: return .network("connection lost")
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted, NSURLErrorServerCertificateHasBadDate,
              NSURLErrorServerCertificateNotYetValid, NSURLErrorServerCertificateHasUnknownRoot:
-            return .network("安全连接失败")
+            return .network("secure connection failed")
         default: return .network(error.localizedDescription)
         }
     }
 }
 
-/// 统一的 HTTP 客户端。
+/// Unified HTTP client.
 ///
-/// ★ 刻意关闭 URLSession 的自动 Cookie 管理：各网盘的 Cookie 由账号体系显式拼进请求头，
-///   让系统 Cookie 罐自动合并会把游客态与登录态、不同账号的 Cookie 混在一起（直链签名对不上直接 412/403）。
+/// ★ URLSession's automatic cookie handling is deliberately off: each drive's cookies are put into request headers explicitly by the account system,
+///   and letting the system cookie jar merge them would mix guest and signed-in cookies, and different accounts' cookies (direct link signatures then fail with 412/403).
 public final class HTTPClient: @unchecked Sendable {
     public static let shared = HTTPClient()
 
@@ -129,7 +129,7 @@ public final class HTTPClient: @unchecked Sendable {
         urlRequest.httpBody = request.body
         let session = (request.followRedirects ? following : nonFollowing).current
 
-        // 调用方的 Task 被取消（离开页面、点了取消）时，把网络请求也一并取消，不再白白等到超时
+        // When the caller's Task is cancelled (left the page, tapped cancel), cancel the network request too instead of waiting for the timeout
         let box = TaskBox()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
@@ -143,7 +143,7 @@ public final class HTTPClient: @unchecked Sendable {
                         return
                     }
                     guard let http = response as? HTTPURLResponse else {
-                        cont.resume(throwing: HTTPError.network("无响应"))
+                        cont.resume(throwing: HTTPError.network("no response"))
                         return
                     }
                     cont.resume(returning: HTTPClient.makeResponse(http, data: data ?? Data(), fallbackURL: url))
@@ -171,8 +171,8 @@ public final class HTTPClient: @unchecked Sendable {
         return HTTPResponse(status: http.statusCode, headers: headers, cookies: cookies, body: data, url: responseURL.absoluteString)
     }
 
-    /// 解析 Set-Cookie。Apple 平台把多条 Set-Cookie 用逗号拼成一条，Expires 里又含逗号，
-    /// 所以交给 HTTPCookie 解析；它因域名不匹配丢掉的条目再用手工切分兜底。
+    /// Parse Set-Cookie. Apple platforms join multiple Set-Cookie headers with commas, and Expires contains commas too,
+    /// so HTTPCookie does the parsing; entries it drops for domain mismatch are recovered by manual splitting.
     static func parseSetCookies(_ fields: [String: String], url: URL) -> [(name: String, value: String)] {
         guard let raw = fields.first(where: { $0.key.lowercased() == "set-cookie" })?.value, !raw.isEmpty else { return [] }
         var result: [(String, String)] = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": raw], for: url)
@@ -197,7 +197,7 @@ private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate {
 }
 
 extension String {
-    /// application/x-www-form-urlencoded 编码（空格编码为 %20，服务端均可接受）
+    /// application/x-www-form-urlencoded encoding (spaces encoded as %20, accepted by all servers)
     var formEncoded: String {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._*")

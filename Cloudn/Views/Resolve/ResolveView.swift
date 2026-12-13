@@ -281,6 +281,7 @@ struct ResolveView: View {
                 }
             }
             Menu {
+                Button { sniffTarget = SniffTarget(url: BrowserAddress.home) } label: { Label { Text("Open Browser") } icon: { Image(icon: .search) } }
                 Button { showBookmarks = true } label: { Label { Text("Open from Bookmarks") } icon: { Image(icon: .star) } }
                 Button { importingTorrent = true } label: { Label { Text("Open Torrent File") } icon: { Image(icon: .magnet) } }
                 Button { focused = true } label: { Label { Text("Type Manually") } icon: { Image(icon: .pencil) } }

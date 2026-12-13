@@ -64,6 +64,9 @@ struct SnifferView: View {
     @State private var browser: SnifferBrowser
     /// URLs being prepared for download (fetching cookies takes a moment): double taps don't queue twice
     @State private var enqueuing = Set<String>()
+    /// Address bar text while editing; shows the current page URL otherwise
+    @State private var address = ""
+    @FocusState private var addressFocused: Bool
 
     init(url: String) {
         _browser = State(initialValue: SnifferBrowser(url: url))
@@ -84,6 +87,7 @@ struct SnifferView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 0) {
                         if browser.mseDetected || browser.recording { recordBar }
+                        addressBar
                         bottomBar
                     }
                 }
@@ -264,6 +268,33 @@ struct SnifferView: View {
                 app.show(error.localizedDescription, error: true)
             }
         }
+    }
+
+    /// Type a URL or search words; the field shows the current page when not editing
+    private var addressBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Color.ink3)
+            TextField("Search or enter website", text: $address)
+                .focused($addressFocused)
+                .keyboardType(.webSearch)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.go)
+                .onSubmit { browser.navigate(address) }
+            if addressFocused && !address.isEmpty {
+                Button { address = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.ink3) }
+                    .accessibilityLabel("Clear")
+            }
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 12)
+        .frame(height: 38)
+        .background(Color.ink.opacity(0.07), in: Capsule())
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .background(.bar)
+        .onChange(of: addressFocused) { _, focused in if focused { address = browser.currentURL } }
+        .onChange(of: browser.currentURL, initial: true) { _, url in if !addressFocused { address = url } }
     }
 
     private var bottomBar: some View {
@@ -644,6 +675,16 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         let base = FileNames.base(title, fallback: URL(string: page)?.host ?? "video")
         let outcome = try await MSERecordingSaver.save(results, base: base, page: page, workDirectory: recorder.directory, downloads: downloads)
         return outcome.message
+    }
+
+    /// Open what was typed in the address bar (a URL, or a search); its source is scanned like the first page's
+    func navigate(_ input: String) {
+        guard let target = BrowserAddress.url(for: input) else { return }
+        loadError = nil
+        currentURL = target.absoluteString
+        webView.load(URLRequest(url: target))
+        sourceScanTask?.cancel()
+        sourceScanTask = Task { [weak self] in await self?.scanSource(target.absoluteString) }
     }
 
     /// Reload; if the page never opened successfully, the webView has no URL and reload does nothing, so load the original URL again

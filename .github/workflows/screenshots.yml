@@ -113,7 +113,7 @@ jobs:
             local udid=$1 screen=$2
             shift 2
             xcrun simctl terminate "$udid" "$BID" >/dev/null 2>&1 || true
-            xcrun simctl launch "$udid" "$BID" -CloudnScreenshot "$screen" -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN "$@"
+            xcrun simctl launch "$udid" "$BID" -CloudnScreenshot "$screen" -AppleLanguages '(en)' -AppleLocale en_US "$@"
           }
           collect_log() {  # include the app log (in screenshot mode's temp dir) in the artifact for troubleshooting
             local dir

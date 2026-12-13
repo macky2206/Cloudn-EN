@@ -22,5 +22,7 @@ final class DuplicateDownloadTests: XCTestCase {
         XCTAssertFalse(item("other.mp4", status: .failed).isUnfinishedCopy(of: new))
         let magnet = DownloadRequest(url: "magnet:?xt=urn:btih:abc", fileName: "movie.mp4", kind: .torrent(files: nil))
         XCTAssertFalse(item("movie.mp4", status: .failed).isUnfinishedCopy(of: magnet))
+        let stream = DownloadRequest(url: "https://a.example/new.m3u8", fileName: "movie.mp4", kind: .hls)
+        XCTAssertFalse(item("movie.mp4", status: .failed).isUnfinishedCopy(of: stream))
     }
 }

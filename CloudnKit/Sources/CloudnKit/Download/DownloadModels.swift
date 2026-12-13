@@ -228,9 +228,10 @@ public struct DownloadItem: Codable, Identifiable, Sendable, Hashable {
 
     public var displayName: String { request.fileName }
 
-    /// An unfinished task for the same file (same name and folder): a new link for it can continue this task instead of adding a second copy
+    /// An unfinished task for the same file (same name and folder): a new link for it can continue this task instead of adding a second copy.
+    /// Plain files only: their resume checks the size, while HLS / DASH would splice segments of a different video into the old ones
     public func isUnfinishedCopy(of other: DownloadRequest) -> Bool {
-        if case .torrent = other.kind { return false }
+        guard case .file = other.kind, case .file = request.kind else { return false }
         return status != .completed && !other.url.isEmpty
             && request.fileName == other.fileName && request.folder == other.folder
     }

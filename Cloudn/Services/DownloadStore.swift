@@ -101,12 +101,15 @@ final class DownloadStore {
     /// New downloads whose file is already in the list unfinished: the user picks between updating that task's link and downloading a second copy
     private(set) var duplicates: [(existing: DownloadItem, request: DownloadRequest)] = []
 
-    func enqueue(_ request: DownloadRequest) {
+    /// false when the request is held for the "Already in Downloads" prompt instead of being added
+    @discardableResult
+    func enqueue(_ request: DownloadRequest) -> Bool {
         if let existing = items.first(where: { $0.isUnfinishedCopy(of: request) }) {
             duplicates.append((existing, request))
-            return
+            return false
         }
         add(request)
+        return true
     }
 
     /// Answer for all pending duplicates at once (a batch can raise several): update links, download again, or drop them (both false)

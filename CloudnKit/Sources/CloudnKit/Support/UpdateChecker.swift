@@ -22,7 +22,7 @@ public struct AppRelease: Equatable, Sendable, Identifiable {
 
 /// Check for updates: read the GitHub repo's latest release and compare with the current version
 public enum UpdateChecker {
-    public static let repository = "mengangs/Cloudn"
+    public static let repository = "macky2206/Cloudn-EN"
 
     /// Returns the new version if there's an update, nil if already up to date. When includePrerelease is true, prereleases count too
     public static func check(current: String, includePrerelease: Bool = false, client: HTTPClient = .shared,

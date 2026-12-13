@@ -406,8 +406,7 @@ struct SnifferView: View {
                 let name = base + "." + (ext.isEmpty || ext.count > 5 ? fallback : ext)
                 request = DownloadRequest(url: media.url, headers: headers, fileName: name, kind: .file, source: "Web Sniffer")
             }
-            app.downloads.enqueue(request)
-            app.show("Added to downloads")
+            if app.downloads.enqueue(request) { app.show("Added to downloads") }
         }
     }
 }

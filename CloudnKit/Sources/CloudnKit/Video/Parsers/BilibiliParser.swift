@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 YunX（AGPL-3.0）的 BilibiliParser；动态 / opus 部分参考 ParseHub（MIT，z-mio/ParseHub）的 bilibili 解析。
+// Based on YunX's (AGPL-3.0) BilibiliParser; the dynamics / opus part is based on ParseHub's (MIT, z-mio/ParseHub) bilibili parser.
 import Foundation
 
-/// 哔哩哔哩：已登录优先取 DASH 高清（音视频分轨，下载后在 iOS 端用 AVFoundation 合轨），
-/// 否则退回 `fnval=1` 的单文件 mp4 直链（清晰度较低）。
+/// Bilibili: when signed in, prefer DASH HD (separate audio/video tracks, muxed on iOS with AVFoundation after download),
+/// otherwise fall back to the `fnval=1` single-file mp4 direct link (lower quality).
 struct BilibiliParser: VideoParser {
     let platform = VideoPlatform.bilibili
 
@@ -18,10 +18,10 @@ struct BilibiliParser: VideoParser {
     }
 
     static func nickname(cookie: String) async -> String? {
-        guard !cookie.isEmpty, let json = try? await VideoHTTP.getJSON(navURL, headers: headers(cookie), what: "B站登录态校验"),
+        guard !cookie.isEmpty, let json = try? await VideoHTTP.getJSON(navURL, headers: headers(cookie), what: "Bilibili login check"),
               json["data"]["isLogin"].bool else { return nil }
         let name = json["data"]["uname"].string
-        return name.isEmpty ? "B站用户" : name
+        return name.isEmpty ? "Bilibili user" : name
     }
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
@@ -31,7 +31,7 @@ struct BilibiliParser: VideoParser {
     }
 
     private func parseVideo(_ link: DetectedVideoLink, cookie userCookie: String) async throws -> VideoParseResult {
-        // 匿名访问（尤其海外 IP）不带 buvid3 时 view 接口会直接 412：补一份匿名指纹，用户自己的 Cookie 原样保留
+        // Anonymous access (especially from overseas IPs) without buvid3 gets 412 from the view API directly: add an anonymous fingerprint, keeping the user's own cookie as-is
         var cookie = userCookie
         if (CookieUtil.value(of: "buvid3", in: cookie) ?? "").isEmpty, let ids = await Self.buvid() {
             cookie = CookieUtil.setting("buvid3", ids.b3, in: cookie)
@@ -41,28 +41,28 @@ struct BilibiliParser: VideoParser {
         }
         let requestCookie = cookie
         let query = link.id.lowercased().hasPrefix("bv") ? "bvid=\(link.id)" : "aid=\(link.id.dropFirst(2))"
-        let view = try await VideoHTTP.getJSON("\(Self.viewURL)?\(query)", headers: Self.headers(requestCookie), what: "B站视频信息")
+        let view = try await VideoHTTP.getJSON("\(Self.viewURL)?\(query)", headers: Self.headers(requestCookie), what: "Bilibili video info")
         guard view["code"].int == 0 else {
-            throw VideoParseError(.notFound, "B站视频信息接口返回 code=\(view["code"].int) \(view["message"].string)")
+            throw VideoParseError(.notFound, "The Bilibili video info API returned code=\(view["code"].int) \(view["message"].string)")
         }
         let data = view["data"]
         let bvid = data["bvid"].string
-        // 多 P 视频：按链接里的 ?p= 取对应分 P
+        // Multi-part videos: take the part given by ?p= in the link
         let explicitPage = Rx(#"[?&]p=(\d+)"#).first(in: link.url)
         let pageIndex = max(0, (Int(explicitPage ?? "1") ?? 1) - 1)
         let pages = data["pages"].array
         let page = pageIndex < pages.count ? pages[pageIndex] : pages.first ?? JSON(nil)
         let cid = page["cid"].int64 > 0 ? page["cid"].int64 : data["cid"].int64
-        guard !bvid.isEmpty, cid > 0 else { throw VideoParseError(.unknown, "B站视频信息缺少 bvid/cid") }
+        guard !bvid.isEmpty, cid > 0 else { throw VideoParseError(.unknown, "Bilibili video info is missing bvid/cid") }
 
         var title = data["title"].string
         if pages.count > 1 { title += " P\(pageIndex + 1) \(page["part"].string)" }
         let base = FileNames.base(title, fallback: "bilibili_\(bvid)")
 
-        // 字幕列表（登录后才有）与视频流互不依赖：同时请求，不再取完视频流再排队取字幕
+        // The subtitle list (only after login) and video streams don't depend on each other: request at once instead of queuing subtitles after streams
         async let subtitleList = subtitleTracks(bvid: bvid, cid: cid, cookie: requestCookie)
 
-        // DASH 分轨：列出每档清晰度（最高档在前，作为默认），下载后合并；未登录时最高通常只有 480P / 720P
+        // DASH separate tracks: list each quality (highest first, as the default), merged after download; when not signed in the highest is usually only 480P / 720P
         var medias: [VideoMedia] = []
         if let choices = try? await dashChoices(bvid: bvid, cid: cid, cookie: requestCookie) {
             for (i, c) in choices.enumerated() {
@@ -76,11 +76,11 @@ struct BilibiliParser: VideoParser {
         if medias.isEmpty {
             let play = try await VideoHTTP.getJSON(
                 "\(Self.playURL)?bvid=\(bvid)&cid=\(cid)&qn=80&fnval=1&fnver=0&fourk=1&platform=html5&high_quality=1",
-                headers: Self.headers(requestCookie), what: "B站取直链")
+                headers: Self.headers(requestCookie), what: "Bilibili direct link")
             let first = play["data"]["durl"][0]
             let url = first["url"].string
             guard !url.isEmpty else {
-                throw VideoParseError(.unsupported, "B站未返回可下载的视频流（可能是番剧/付费内容）")
+                throw VideoParseError(.unsupported, "Bilibili returned no downloadable video stream (possibly anime/paid content)")
             }
             media = VideoMedia(url: url, kind: .video, fileName: "\(base).mp4", size: first["size"].int64 > 0 ? first["size"].int64 : -1,
                                headers: Self.headers(requestCookie), quality: Self.qualityLabel(play["data"]["quality"].int))
@@ -102,15 +102,15 @@ struct BilibiliParser: VideoParser {
         let hevc: Bool
     }
 
-    /// fnval=4048 一次要齐 HDR / 4K / 杜比视界 / 8K / AV1 各档；qn=127 表示要最高档
+    /// fnval=4048 asks for HDR / 4K / Dolby Vision / 8K / AV1 all at once; qn=127 asks for the highest
     private func dashChoices(bvid: String, cid: Int64, cookie: String) async throws -> [DashChoice] {
         let json = try await VideoHTTP.getJSON("\(Self.playURL)?bvid=\(bvid)&cid=\(cid)&qn=127&fnval=4048&fnver=0&fourk=1",
-                                               headers: Self.headers(cookie), what: "B站取 DASH 直链")
+                                               headers: Self.headers(cookie), what: "Bilibili DASH direct link")
         return Self.dashChoices(json["data"]["dash"])
     }
 
-    /// 每档清晰度一条：同档优先 H.264（codecid 7，兼容最好），没有才用 HEVC（codecid 12，4K / HDR 常常只有它）。
-    /// AV1（codecid 13）不选：iOS 的合轨与播放只在新机型上支持。音轨取码率最高的 AAC
+    /// One per quality: H.264 preferred at the same quality (codecid 7, best compatibility), HEVC only if not (codecid 12, often the only option for 4K / HDR).
+    /// AV1 (codecid 13) isn't chosen: iOS muxing and playback only support it on newer devices. The audio track takes the highest-bitrate AAC
     static func dashChoices(_ dash: JSON) -> [DashChoice] {
         let audios = dash["audio"].array
         guard let audio = audios.max(by: { $0["bandwidth"].int < $1["bandwidth"].int }) else { return [] }
@@ -125,7 +125,7 @@ struct BilibiliParser: VideoParser {
             let id = v["id"].int
             let bandwidth = v["bandwidth"].int
             if let current = best[id] {
-                // 同档：H.264 优先；同编码取码率高的
+                // Same quality: H.264 first; higher bitrate for the same codec
                 let better = (codec == 7 && current.codec != 7) || (codec == current.codec && bandwidth > current.bandwidth)
                 if !better { continue }
             }
@@ -149,23 +149,23 @@ struct BilibiliParser: VideoParser {
         case 116: return "1080P60"
         case 120: return "4K"
         case 125: return "HDR"
-        case 126: return "杜比视界"
+        case 126: return "Dolby Vision"
         case 127: return "8K"
-        default: return qn > 0 ? "画质 \(qn)" : ""
+        default: return qn > 0 ? "Quality \(qn)" : ""
         }
     }
 }
 
-// MARK: 动态 / opus（t.bilibili.com、bilibili.com/opus、m.bilibili.com/dynamic）
+// MARK: Dynamics / opus (t.bilibili.com, bilibili.com/opus, m.bilibili.com/dynamic)
 
-/// 动态里的一张图；liveURL 非空表示实况照片（附带一段短视频）
+/// One image in a dynamic; non-empty liveURL means a live photo (with a short video)
 struct BiliDynamicPic: Equatable, Sendable {
     let url: String
     let liveURL: String
 }
 
 enum BiliDynamicContent: Equatable, Sendable {
-    /// 视频动态：交给视频解析
+    /// Video dynamic: handed to the video parser
     case video(String)
     case pictures([BiliDynamicPic])
     case nothing
@@ -175,9 +175,9 @@ extension BilibiliParser {
     static let spiURL = "https://api.bilibili.com/x/frontend/finger/spi"
     static let dynamicURL = "https://api.bilibili.com/x/polymer/web-dynamic/v1/detail"
 
-    /// 匿名指纹 buvid3 / buvid4：旧值失效会触发 -352 风控，每次现取
+    /// Anonymous fingerprints buvid3 / buvid4: stale values trigger -352 risk control, so fetch fresh each time
     static func buvid() async -> (b3: String, b4: String)? {
-        guard let json = try? await VideoHTTP.getJSON(spiURL, headers: ["User-Agent": VideoHTTP.uaChrome], what: "B站指纹") else { return nil }
+        guard let json = try? await VideoHTTP.getJSON(spiURL, headers: ["User-Agent": VideoHTTP.uaChrome], what: "Bilibili fingerprint") else { return nil }
         let b3 = json["data"]["b_3"].string
         let b4 = json["data"]["b_4"].string
         guard !b3.isEmpty else { return nil }
@@ -186,15 +186,15 @@ extension BilibiliParser {
 
     func parseDynamic(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id.isEmpty ? (Rx(#"(\d{16,20})"#).first(in: link.url) ?? "") : link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "没有识别出B站动态 ID") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a Bilibili dynamic ID") }
         let headers = await Self.fingerprintedHeaders(cookie, referer: "https://t.bilibili.com/\(id)")
         let url = "https://t.bilibili.com/\(id)"
         let json: JSON
         do {
             json = try await VideoHTTP.getJSON("\(Self.dynamicURL)?timezone_offset=-480&id=\(id)&features=itemOpusStyle",
-                                               headers: headers, what: "B站动态")
+                                               headers: headers, what: "Bilibili dynamic")
         } catch {
-            // 动态接口不通时直接取 opus 详情（专栏 / 图文都能拿到）
+            // When the dynamic API fails, get the opus detail directly (works for both articles and image posts)
             if let full = await Self.fetchOpusArticle(id: id, headers: headers) {
                 return try Self.articleResult(full, id: "dynamic_\(id)", url: url, cookie: cookie)
             }
@@ -212,7 +212,7 @@ extension BilibiliParser {
             let videoLink = DetectedVideoLink(platform: .bilibili, kind: "video", id: bvid, url: "https://www.bilibili.com/video/\(bvid)")
             return try await parseVideo(videoLink, cookie: cookie)
         }
-        // 动态接口只给摘要（专栏 / 长图文截断成「…」）和头几张图：再取 opus 详情拿完整正文与全部图片
+        // The dynamic API only gives a summary (articles / long posts truncated with "…") and the first few images: get the opus detail for the full text and all images
         let target = Self.contentItem(item)
         let opusID = target["id_str"].string.nilIfBlank ?? id
         var full = await Self.fetchOpusArticle(id: opusID, headers: headers)
@@ -233,7 +233,7 @@ extension BilibiliParser {
                                       url: "https://t.bilibili.com/\(id)", cookie: cookie)
     }
 
-    /// 动态摘要与完整图文合并：完整内容有的用完整的，缺的用摘要补
+    /// Merge the dynamic summary with the full post: use the full content where available, fill gaps from the summary
     static func merge(summary: BiliOpusArticle, full: BiliOpusArticle?) -> BiliOpusArticle {
         guard let full else { return summary }
         var out = summary
@@ -246,12 +246,12 @@ extension BilibiliParser {
         return out
     }
 
-    /// 带正文的那条动态：转发动态取被转发的原动态
+    /// The dynamic with the body: for reposts, the original dynamic being reposted
     static func contentItem(_ item: JSON) -> JSON {
         item["modules"]["module_dynamic"]["major"].isObject || !item["orig"].isObject ? item : item["orig"]
     }
 
-    /// 专栏动态的 cv 号（basic.rid_str 或 major.article.id）
+    /// cv number of an article dynamic (basic.rid_str or major.article.id)
     static func articleID(_ item: JSON) -> String? {
         let major = item["modules"]["module_dynamic"]["major"]
         let fromMajor = major["article"]["id"].string
@@ -266,14 +266,14 @@ extension BilibiliParser {
 
     static func dynamicError(code: Int, message: String) -> VideoParseError {
         switch code {
-        case -352: return VideoParseError(.blocked, "B站动态接口触发风控（-352），请稍后重试")
-        case 4101152, 4101131, 4101105: return VideoParseError(.notFound, "B站动态不存在或不可见（\(code)）")
-        case -101: return VideoParseError(.unsupported, "该动态需要登录后查看，请先到「我的」页登录哔哩哔哩")
-        default: return VideoParseError(.unknown, "B站动态接口返回 code=\(code) \(message)")
+        case -352: return VideoParseError(.blocked, "The Bilibili dynamic API triggered risk control (-352); try again later")
+        case 4101152, 4101131, 4101105: return VideoParseError(.notFound, "The Bilibili dynamic doesn't exist or isn't visible (\(code))")
+        case -101: return VideoParseError(.unsupported, "This dynamic requires login to view; sign in to Bilibili on the \"Me\" tab first")
+        default: return VideoParseError(.unknown, "The Bilibili dynamic API returned code=\(code) \(message)")
         }
     }
 
-    /// 动态 item → 内容：图文取 opus.pics（旧版 draw.items），视频取 archive.bvid，转发动态看 orig
+    /// Dynamic item → content: image posts take opus.pics (old draw.items), videos take archive.bvid, reposts look at orig
     static func dynamicContent(_ item: JSON) -> BiliDynamicContent {
         let major = item["modules"]["module_dynamic"]["major"]
         guard major.isObject else {
@@ -291,7 +291,7 @@ extension BilibiliParser {
             let valid = pics.filter { !$0.url.isEmpty }
             return valid.isEmpty ? .nothing : .pictures(valid)
         case "MAJOR_TYPE_ARTICLE":
-            // 旧式专栏动态：这里只有封面，完整正文由 opus 详情 / 专栏接口补
+            // Old-style article dynamic: only the cover here; the full text comes from the opus detail / article API
             let pics = major["article"]["covers"].array.map { BiliDynamicPic(url: $0.string, liveURL: "") }
             let valid = pics.filter { !$0.url.isEmpty }
             return valid.isEmpty ? .nothing : .pictures(valid)
@@ -322,16 +322,16 @@ extension BilibiliParser {
         return item["orig"].isObject ? dynamicText(item["orig"]) : ""
     }
 
-    /// 图片按序编号；实况照片紧跟一段同号的视频
+    /// Images numbered in order; a live photo is immediately followed by a video with the same number
     static func dynamicMedias(_ pics: [BiliDynamicPic], base: String, headers: [String: String]) -> [VideoMedia] {
         var medias: [VideoMedia] = []
         for (i, pic) in pics.enumerated() {
             let name = pics.count == 1 ? base : "\(base)_\(i + 1)"
             medias.append(VideoMedia(url: pic.url, kind: .image, fileName: "\(name).\(fileExt(pic.url, fallback: "jpg"))",
-                                     headers: headers, quality: "原图"))
+                                     headers: headers, quality: "Original"))
             if !pic.liveURL.isEmpty {
                 medias.append(VideoMedia(url: pic.liveURL, kind: .video, fileName: "\(name)_live.\(fileExt(pic.liveURL, fallback: "mp4"))",
-                                         headers: headers, quality: "实况"))
+                                         headers: headers, quality: "Live"))
             }
         }
         return medias

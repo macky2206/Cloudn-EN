@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**178 / 302 files done · 2994 / 8744 source lines (34.2%)**
+**185 / 302 files done · 3286 / 8744 source lines (37.6%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -74,7 +74,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Resolve/ShareBrowserModel.swift` | 45 | 45 | ⬜ todo |
 | `Cloudn/Views/Resolve/ShareBrowserView.swift` | 92 | 92 | ⬜ todo |
 | `Cloudn/Views/Resolve/SnifferView.swift` | 110 | 110 | ⬜ todo |
-| `Cloudn/Views/Resolve/TorrentView.swift` | 41 | 41 | ⬜ todo |
+| `Cloudn/Views/Resolve/TorrentView.swift` | 41 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/VideoResultView.swift` | 90 | 90 | ⬜ todo |
 | `Cloudn/Views/Settings/AccentPicker.swift` | 4 | 0 | ✅ done |
 | `Cloudn/Views/Settings/DownloadSettingsViews.swift` | 7 | 0 | ✅ done |
@@ -108,8 +108,8 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift` | 16 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/ILanzou.swift` | 53 | 53 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/Lanzou.swift` | 92 | 92 | ⬜ todo |
-| `CloudnKit/Sources/CloudnKit/Share/OneDrive.swift` | 42 | 42 | ⬜ todo |
-| `CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift` | 41 | 41 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/OneDrive.swift` | 42 | 0 | ✅ done |
+| `CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift` | 41 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan115.swift` | 134 | 134 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift` | 27 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan123.swift` | 74 | 74 | ⬜ todo |
@@ -160,7 +160,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/BangumiParser.swift` | 15 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/BilibiliArticle.swift` | 34 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/BilibiliCollections.swift` | 22 | 1 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Video/Parsers/BilibiliParser.swift` | 42 | 42 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Video/Parsers/BilibiliParser.swift` | 42 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/BlueskyParser.swift` | 22 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/CctvParser.swift` | 11 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/CoolapkParser.swift` | 13 | 0 | ✅ done |
@@ -192,7 +192,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/ProfileCollections.swift` | 17 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/RedditParser.swift` | 56 | 56 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/SnapchatParser.swift` | 12 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Video/Parsers/SoundCloudParser.swift` | 42 | 42 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Video/Parsers/SoundCloudParser.swift` | 42 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/ThreadsParser.swift` | 20 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/TiebaParser.swift` | 13 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/TikTokParser.swift` | 36 | 1 | ✅ done |
@@ -201,12 +201,12 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/TwitchParser.swift` | 31 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/TwitterParser.swift` | 49 | 49 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/VimeoParser.swift` | 32 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Video/Parsers/WeiboParser.swift` | 43 | 43 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Video/Parsers/WeiboParser.swift` | 43 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/WeishiParser.swift` | 10 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/WeixinParser.swift` | 23 | 2 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/WxChannelsCrypto.swift` | 15 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/WxChannelsParser.swift` | 50 | 50 | ⬜ todo |
-| `CloudnKit/Sources/CloudnKit/Video/Parsers/XiaoheiheParser.swift` | 41 | 41 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Video/Parsers/XiaoheiheParser.swift` | 41 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/XiaohongshuParser.swift` | 39 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/XinpianchangParser.swift` | 14 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeCollections.swift` | 37 | 1 | ✅ done |

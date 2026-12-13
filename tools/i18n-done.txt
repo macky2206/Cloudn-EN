@@ -48,6 +48,7 @@ Cloudn/Views/Resolve/BatchView.swift
 Cloudn/Views/Resolve/BookmarksView.swift
 Cloudn/Views/Resolve/Clipboard.swift
 Cloudn/Views/Resolve/SaveToDriveView.swift
+Cloudn/Views/Resolve/TorrentView.swift
 Cloudn/Views/Settings/AccentPicker.swift
 Cloudn/Views/Settings/DownloadSettingsViews.swift
 Cloudn/Views/Settings/NetworkProxyView.swift
@@ -62,6 +63,8 @@ CloudnKit/Sources/CloudnKit/Share/BaiduOffline.swift
 CloudnKit/Sources/CloudnKit/Share/CtFile.swift
 CloudnKit/Sources/CloudnKit/Share/GoogleDrive.swift
 CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift
+CloudnKit/Sources/CloudnKit/Share/OneDrive.swift
+CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift
 CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift
 CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift
@@ -102,6 +105,7 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/AcFunParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/BangumiParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/BilibiliArticle.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/BilibiliCollections.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/BilibiliParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/BlueskyParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/CctvParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/CoolapkParser.swift
@@ -131,6 +135,7 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/PipixParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/PixivParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/ProfileCollections.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/SnapchatParser.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/SoundCloudParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/ThreadsParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/TiebaParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/TikTokParser.swift
@@ -138,9 +143,11 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/ToutiaoParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/TumblrParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/TwitchParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/VimeoParser.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/WeiboParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WeishiParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WeixinParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/WxChannelsCrypto.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/XiaoheiheParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/XiaohongshuParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/XinpianchangParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeCollections.swift

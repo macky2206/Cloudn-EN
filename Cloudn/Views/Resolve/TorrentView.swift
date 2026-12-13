@@ -8,23 +8,23 @@ extension UTType {
     static let torrent = UTType(importedAs: "org.bittorrent.torrent")
 }
 
-/// 要打开的磁力链接（来自输入框或导入的 .torrent 文件）
+/// The magnet link to open (from the input box or an imported .torrent file)
 struct TorrentTarget: Hashable, Identifiable {
     let magnet: MagnetLink
     var id: String { magnet.hexHash }
 }
 
-/// 磁力 / 种子：先向节点要种子信息，列出文件勾选后下载
+/// Magnet / torrent: ask peers for torrent info first, list files to select, then download
 struct TorrentView: View {
     @Environment(AppModel.self) private var app
     let target: TorrentTarget
     @State private var selected = Set<Int>()
     @State private var offlining = false
-    /// 标题块滚出屏幕后，导航栏才显示标题
+    /// The nav bar shows the title only after the title block scrolls off screen
     @State private var headerHidden = false
     private static let space = "torrent.scroll"
 
-    /// 查找在应用层进行：离开本页不中断，回来接着看
+    /// Lookup runs at the app level: leaving this page doesn't interrupt it; come back to keep watching
     private var status: TorrentFetchStore.Status { app.torrents.status(target.magnet) }
     private var info: TorrentInfo? { status.info }
     private var errorMessage: String? { status.error }
@@ -35,7 +35,7 @@ struct TorrentView: View {
     private var selectedSize: Int64 { files.reduce(0) { selected.contains($1.id) ? $0 + $1.length : $0 } }
     private var title: String {
         if let info { return info.name }
-        return target.magnet.displayName.isEmpty ? "磁力链接" : target.magnet.displayName
+        return target.magnet.displayName.isEmpty ? "Magnet link" : target.magnet.displayName
     }
 
     var body: some View {
@@ -46,7 +46,7 @@ struct TorrentView: View {
                 if let info {
                     fileSection(info)
                 } else if let errorMessage {
-                    EmptyStateCard(icon: .warning, title: "没有拿到种子信息", detail: errorMessage, actionTitle: "重试") {
+                    EmptyStateCard(icon: .warning, title: "Couldn't Get Torrent Info", detail: errorMessage, actionTitle: "Retry") {
                         app.torrents.start(target.magnet)
                     }
                 } else {
@@ -69,15 +69,15 @@ struct TorrentView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button { Clipboard.copy(target.magnet.uri); app.show("已复制磁力链接") } label: {
-                        Label { Text("复制磁力链接") } icon: { Image(icon: .link) }
+                    Button { Clipboard.copy(target.magnet.uri); app.show("Magnet link copied") } label: {
+                        Label { Text("Copy Magnet Link") } icon: { Image(icon: .link) }
                     }
-                    // 走 Clipboard：解析页不会把刚复制的特征码当成「剪贴板里有一个链接」再提示
-                    Button { Clipboard.copy(target.magnet.hexHash); app.show("已复制特征码") } label: {
-                        Label { Text("复制特征码") } icon: { Image(icon: .tag) }
+                    // Goes through Clipboard: so the Resolve page won't treat the just-copied info hash as "a link on the clipboard" and prompt
+                    Button { Clipboard.copy(target.magnet.hexHash); app.show("Info hash copied") } label: {
+                        Label { Text("Copy Info Hash") } icon: { Image(icon: .tag) }
                     }
                 } label: { Image(icon: .more).foregroundStyle(Color.ink) }
-                .accessibilityLabel("更多")
+                .accessibilityLabel("More")
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -94,30 +94,30 @@ struct TorrentView: View {
         .sheet(isPresented: $offlining) { AddOfflineTaskView(links: target.magnet.uri) }
         .sensoryFeedback(.selection, trigger: selected)
         .onAppear {
-            // 一打开就记进「最近」：还没拿到种子信息就退出，也能从解析页找回来
-            if info == nil { app.bookmarks.record(title: title, text: target.magnet.uri, source: "磁力链接") }
+            // Recorded in "Recent" as soon as it opens: even if you leave before torrent info arrives, you can find it again from the Resolve page
+            if info == nil { app.bookmarks.record(title: title, text: target.magnet.uri, source: "Magnet link") }
             app.torrents.start(target.magnet)
             if let info, selected.isEmpty { selected = Set(info.visibleFiles.map(\.id)) }
         }
         .onChange(of: info?.hexHash) { _, _ in
             guard let info else { return }
             selected = Set(info.visibleFiles.map(\.id))
-            app.bookmarks.record(title: info.name, text: target.magnet.uri, source: "磁力链接")
+            app.bookmarks.record(title: info.name, text: target.magnet.uri, source: "Magnet link")
         }
     }
 
-    // MARK: 头部
+    // MARK: Header
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 PlatformGlyph(mark: .magnet, size: 15)
-                Text("磁力链接")
+                Text("Magnet link")
                 if let info {
                     Text("·")
                     Text(ByteFormat.string(info.totalLength))
                     Text("·")
-                    Text("\(info.visibleFiles.count) 个文件")
+                    Text("\(info.visibleFiles.count) files")
                 }
             }
             .font(.footnote)
@@ -142,7 +142,7 @@ struct TorrentView: View {
         }
     }
 
-    /// 已登录支持离线下载的网盘时：交给网盘服务器下载，不用等节点、不占手机流量
+    /// When signed in to drives supporting offline download: hand it to the drive's servers, no waiting for peers and no phone data used
     private var offlineCard: some View {
         Button { offlining = true } label: {
             HStack(spacing: 12) {
@@ -151,8 +151,8 @@ struct TorrentView: View {
                     .frame(width: 36, height: 36)
                     .background(Color.claySoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("离线到网盘").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
-                    Text("由" + app.offlineDrives.prefix(3).map(\.displayName).joined(separator: "、") + "下载，不占手机流量")
+                    Text("Offline to Drive").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                    Text("Downloaded by " + app.offlineDrives.prefix(3).map(\.displayName).joined(separator: ", ") + ", without using phone data")
                         .font(.caption).foregroundStyle(Color.ink3).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -169,21 +169,21 @@ struct TorrentView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Spinner(size: 18)
-                Text("正在从节点获取种子信息").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
+                Text("Getting torrent info from peers").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
             }
-            Text(peers.known == 0 ? "正在通过 DHT 与 Tracker 寻找节点…" : "已连接 \(peers.connected) 个节点 · 已发现 \(peers.known) 个")
+            Text(peers.known == 0 ? "Looking for peers via DHT and trackers…" : "\(peers.connected) peers connected · \(peers.known) discovered")
                 .font(.footnote.monospacedDigit())
                 .foregroundStyle(Color.ink2)
                 .contentTransition(.numericText())
             if !note.isEmpty {
                 Text(note).font(.caption.monospacedDigit()).foregroundStyle(Color.ink3)
             }
-            Text("热门资源通常几秒就绪，冷门的可能要几分钟。离开此页会继续查找，可从解析页「最近」回来。")
+            Text("Popular torrents are usually ready in seconds; rare ones may take minutes. The search continues if you leave this page; come back from \"Recent\" on the Resolve page.")
                 .font(.caption)
                 .foregroundStyle(Color.ink3)
                 .fixedSize(horizontal: false, vertical: true)
             Button(action: downloadWithoutWaiting) {
-                Label("直接全部下载", glyph: .download).frame(maxWidth: .infinity)
+                Label("Download All Now", glyph: .download).frame(maxWidth: .infinity)
             }
             .buttonStyle(PillButtonStyle(kind: .secondary, height: 40))
             .padding(.top, 4)
@@ -194,18 +194,18 @@ struct TorrentView: View {
         .animation(.snappy, value: peers.known)
     }
 
-    // MARK: 文件
+    // MARK: Files
 
     private func fileSection(_ info: TorrentInfo) -> some View {
-        // visibleFiles 每次访问都要重新过滤：这里取一次，不在每一行里重算
+        // visibleFiles re-filters on every access: get it once here instead of recomputing in every row
         let files = info.visibleFiles
         let multi = files.count > 1
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                SectionLabel(title: "文件 \(files.count) 个")
+                SectionLabel(title: "\(files.count) Files")
                 Spacer()
                 if multi {
-                    Button(selected.count == files.count ? "全不选" : "全选") {
+                    Button(selected.count == files.count ? "Deselect All" : "Select All") {
                         selected = selected.count == files.count ? [] : Set(files.map(\.id))
                     }
                     .font(.footnote.weight(.medium))
@@ -218,7 +218,7 @@ struct TorrentView: View {
                 }
             }
             .card()
-            Text("只下载不上传；切到后台约半分钟后暂停，回到前台自动继续。")
+            Text("Download only, no upload; pauses about half a minute after going to the background and resumes automatically in the foreground.")
                 .font(.caption)
                 .foregroundStyle(Color.ink3)
                 .padding(.horizontal, 4)
@@ -257,7 +257,7 @@ struct TorrentView: View {
     private var bottomBar: some View {
         let count = selected.count
         let all = count == files.count
-        let label = count == 0 ? "选择要下载的文件" : (all ? "全部下载" : "下载所选 · \(count) 个") + " · " + ByteFormat.string(selectedSize)
+        let label = count == 0 ? "Select files to download" : (all ? "Download All" : "Download Selected · \(count)") + " · " + ByteFormat.string(selectedSize)
         return Button(action: download) {
             HStack(spacing: 6) {
                 Image(icon: .download)
@@ -270,19 +270,19 @@ struct TorrentView: View {
         .floatingShadow()
     }
 
-    // MARK: 动作
+    // MARK: Actions
 
-    /// 不等种子信息：直接建下载任务（下载任务自己去取，进度与节点数在下载页看）
+    /// Don't wait for torrent info: create the download task directly (the task fetches it itself; progress and peers are on the Downloads page)
     private func downloadWithoutWaiting() {
         guard !isQueued(target.magnet) else {
-            app.show("这个种子已在下载列表中")
+            app.show("This torrent is already in the download list")
             return
         }
         app.torrents.cancel(target.magnet)
         let dn = target.magnet.displayName.trimmingCharacters(in: .whitespaces)
-        let name = dn.isEmpty ? "磁力链接 " + String(target.magnet.hexHash.prefix(8)) : dn
-        app.downloads.enqueue(DownloadRequest(url: target.magnet.uri, fileName: name, kind: .torrent(files: nil), source: "磁力链接"))
-        app.show("已加入下载，种子信息稍后获取")
+        let name = dn.isEmpty ? "Magnet link " + String(target.magnet.hexHash.prefix(8)) : dn
+        app.downloads.enqueue(DownloadRequest(url: target.magnet.uri, fileName: name, kind: .torrent(files: nil), source: "Magnet link"))
+        app.show("Added to downloads; torrent info will be fetched shortly")
     }
 
     private func isQueued(_ magnet: MagnetLink) -> Bool {
@@ -296,15 +296,15 @@ struct TorrentView: View {
         guard let info, !selected.isEmpty else { return }
         let ids = files.map(\.id)
         let all = Set(ids).isSubset(of: selected)
-        // 链接里带上种子名，任务在元数据缓存丢失时也有个像样的名字
+        // Put the torrent name in the link, so the task has a decent name even if the metadata cache is lost
         let magnet = MagnetLink(infoHash: target.magnet.infoHash, displayName: info.name, trackers: target.magnet.trackers)
         guard !isQueued(magnet) else {
-            app.show("这个种子已在下载列表中")
+            app.show("This torrent is already in the download list")
             return
         }
         app.downloads.enqueue(DownloadRequest(url: magnet.uri, fileName: info.name,
                                               kind: .torrent(files: all ? nil : selected.sorted()),
-                                              expectedSize: selectedSize, source: "磁力链接"))
-        app.show("已加入下载")
+                                              expectedSize: selectedSize, source: "Magnet link"))
+        app.show("Added to downloads")
     }
 }

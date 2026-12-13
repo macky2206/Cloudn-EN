@@ -1,12 +1,12 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 soundcloud 解析。
+// Based on yt-dlp's (Unlicense) soundcloud parser.
 import Foundation
 
-/// SoundCloud：单曲；歌单 / 专辑（sets）列出曲目条目，逐条再解析。
-/// 1. client_id：首页内嵌的 `__sc_hydration`（apiClient）里直接有；没有再逐个下载站点 JS，正则抠 `client_id:"…"`；
-/// 2. `api-v2.soundcloud.com/resolve?url=` 把页面地址解析成曲目；
-/// 3. media.transcodings 里优先渐进式 mp3，其次 HLS（aac → mp3 → opus），请求其 url 拿真实地址。
-/// 只有 30 秒试听（snipped，Go+ 专享）的曲目直接报错。分享短链 `on.soundcloud.com/xxx` 走统一的短链展开。
+/// SoundCloud: single tracks; playlists / albums (sets) list track entries, each parsed separately.
+/// 1. client_id: directly in the home page's embedded `__sc_hydration` (apiClient); otherwise download site JS one by one and regex out `client_id:"…"`;
+/// 2. `api-v2.soundcloud.com/resolve?url=` resolves the page URL into a track;
+/// 3. In media.transcodings prefer progressive mp3, then HLS (aac → mp3 → opus); request its url for the real address.
+/// Tracks with only a 30-second preview (snipped, Go+ exclusive) error out. Short share links `on.soundcloud.com/xxx` use the shared short-link expansion.
 struct SoundCloudParser: VideoParser {
     let platform = VideoPlatform.soundcloud
 
@@ -30,23 +30,23 @@ struct SoundCloudParser: VideoParser {
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         var clientID = try await Self.clientIDCache.get(refresh: false) { try await self.loadClientID() }
         let apiURL = Self.infoURL(kind: link.kind, id: link.id)
-        guard !apiURL.isEmpty else { throw VideoParseError(.unsupported, "无法识别 SoundCloud 链接") }
+        guard !apiURL.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize the SoundCloud link") }
 
-        // client_id 过期（401/403）时刷新一次
+        // Refresh once when the client_id expires (401/403)
         var r = try await api(apiURL, clientID: clientID, extra: [])
         if r.status == 401 || r.status == 403 {
             clientID = try await Self.clientIDCache.get(refresh: true) { try await self.loadClientID() }
             r = try await api(apiURL, clientID: clientID, extra: [])
         }
-        try Self.check(r, what: "SoundCloud 曲目")
-        guard let info = r.json, info.isObject else { throw VideoParseError(.unknown, "SoundCloud 接口返回的不是合法 JSON") }
+        try Self.check(r, what: "SoundCloud track")
+        guard let info = r.json, info.isObject else { throw VideoParseError(.unknown, "The SoundCloud API didn't return valid JSON") }
 
         let kind = info["kind"].string
         if kind == "playlist" || kind == "system-playlist" {
             return try await parseSet(info, clientID: clientID)
         }
-        if kind == "user" { throw VideoParseError(.unsupported, "这是 SoundCloud 用户主页，请复制单曲链接") }
-        guard kind == "track" || kind.isEmpty else { throw VideoParseError(.unsupported, "暂不支持该类型的 SoundCloud 链接") }
+        if kind == "user" { throw VideoParseError(.unsupported, "This is a SoundCloud user page; copy a track link") }
+        guard kind == "track" || kind.isEmpty else { throw VideoParseError(.unsupported, "This type of SoundCloud link isn't supported yet") }
 
         let transcoding = try Self.pickTranscoding(info)
         var extra: [(String, String)] = []
@@ -55,9 +55,9 @@ struct SoundCloudParser: VideoParser {
         let secret = info["secret_token"].string.nilIfBlank ?? Self.secretToken(in: link.id)
         if !secret.isEmpty { extra.append(("secret_token", secret)) }
         let streamResponse = try await api(transcoding.url, clientID: clientID, extra: extra)
-        try Self.check(streamResponse, what: "SoundCloud 音频地址")
+        try Self.check(streamResponse, what: "SoundCloud audio URL")
         let streamURL = streamResponse.json?["url"].string ?? ""
-        guard !streamURL.isEmpty else { throw VideoParseError(.unknown, "SoundCloud 没有返回音频地址") }
+        guard !streamURL.isEmpty else { throw VideoParseError(.unknown, "SoundCloud returned no audio URL") }
 
         let title = info["title"].string
         let trackID = info["id"].string
@@ -73,13 +73,13 @@ struct SoundCloudParser: VideoParser {
                                 url: info["permalink_url"].string, medias: [media])
     }
 
-    /// 歌单 / 专辑：响应里只有前几首是完整曲目，其余只有 id，按 50 个一批用 `/tracks?ids=` 补全
+    /// Playlists / albums: only the first few tracks in the response are complete, the rest only have ids; fill them in batches of 50 via `/tracks?ids=`
     private func parseSet(_ info: JSON, clientID: String) async throws -> VideoParseResult {
         let missing = Self.stubTrackIDs(info)
         let playlistID = info["id"].string
         let secret = info["secret_token"].string
         var fetched: [String: JSON] = [:]
-        // 进度按曲目算：响应里已完整的 + 已补全的 / 歌单曲目总数
+        // Progress by track: complete in the response + filled in / total tracks in the playlist
         let total = info["tracks"].array.count
         let complete = total - missing.count
         CollectionProgress.report(fetched: complete, total: total)
@@ -101,14 +101,14 @@ struct SoundCloudParser: VideoParser {
             CollectionProgress.report(fetched: complete + fetched.count, total: total)
         }
         let entries = Self.setEntries(info, fetched: fetched, resolvedOnly: stopped)
-        guard !entries.isEmpty else { throw VideoParseError(.unsupported, "这个 SoundCloud 歌单/专辑里没有曲目") }
+        guard !entries.isEmpty else { throw VideoParseError(.unsupported, "This SoundCloud playlist/album has no tracks") }
         let title = info["title"].string
         let user = info["user"]
-        return VideoParseResult(platform: platform, title: title.isEmpty ? "SoundCloud 歌单 \(playlistID)" : title,
+        return VideoParseResult(platform: platform, title: title.isEmpty ? "SoundCloud playlist \(playlistID)" : title,
                                 author: user["username"].string, avatar: user["avatar_url"].string,
                                 cover: Self.artwork(info), text: info["description"].string,
                                 timestamp: Self.parseTime(info["created_at"].string), url: info["permalink_url"].string,
-                                notice: stopped ? "已停止加载，列出了已获取的 \(entries.count) 首曲目" : "", entries: entries)
+                                notice: stopped ? "Loading stopped; listed the \(entries.count) tracks fetched so far" : "", entries: entries)
     }
 
     private func api(_ url: String, clientID: String, extra: [(String, String)]) async throws -> HTTPResponse {
@@ -119,10 +119,10 @@ struct SoundCloudParser: VideoParser {
         return try await OverseasHTTP.send(.get(url + sep + joined, headers: headers.sortedPairs), site: "SoundCloud")
     }
 
-    /// 首页 hydration → 站点 JS（倒序，client_id 一般在最后几个包里）
+    /// Home page hydration → site JS (reversed; client_id is usually in the last few bundles)
     private func loadClientID() async throws -> String {
         let home = try await OverseasHTTP.send(.get("https://soundcloud.com/", headers: headers.sortedPairs), site: "SoundCloud")
-        try Self.check(home, what: "SoundCloud 首页")
+        try Self.check(home, what: "SoundCloud home page")
         let html = home.text
         if let id = Self.clientID(inHydration: html) { return id }
         for src in Self.scriptURLs(in: html).reversed() {
@@ -130,10 +130,10 @@ struct SoundCloudParser: VideoParser {
                   r.isSuccess else { continue }
             if let id = Self.clientID(inScript: r.text) { return id }
         }
-        throw VideoParseError(.unknown, "无法获取 SoundCloud 的 client_id，请稍后重试")
+        throw VideoParseError(.unknown, "Couldn't get SoundCloud's client_id; try again later")
     }
 
-    // MARK: client_id 缓存
+    // MARK: client_id cache
 
     final class ClientIDCache: @unchecked Sendable {
         private let lock = NSLock()
@@ -161,9 +161,9 @@ struct SoundCloudParser: VideoParser {
 
     static let clientIDCache = ClientIDCache()
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 曲目接口地址：页面路径走 resolve，api 链接直接用曲目 ID
+    /// Track API URL: page paths go through resolve, api links use the track ID directly
     static func infoURL(kind: String, id: String) -> String {
         guard !id.isEmpty else { return "" }
         if kind == "api" {
@@ -172,12 +172,12 @@ struct SoundCloudParser: VideoParser {
         return apiBase + "resolve?url=" + ("https://soundcloud.com/" + id).urlQueryEncoded
     }
 
-    /// 私密曲目分享链接里的 `s-xxxx` 段
+    /// The `s-xxxx` segment in private track share links
     static func secretToken(in path: String) -> String {
         Rx(#"(?:^|/)(s-[A-Za-z0-9]+)$"#).first(in: path) ?? ""
     }
 
-    /// 歌单里缺 permalink_url / title 的曲目 id（只有 id 的占位）
+    /// Ids of playlist tracks missing permalink_url / title (id-only placeholders)
     static func stubTrackIDs(_ info: JSON) -> [String] {
         info["tracks"].array.filter { $0["permalink_url"].string.isEmpty || $0["title"].string.isEmpty }
             .map { $0["id"].string }.filter { !$0.isEmpty }
@@ -194,8 +194,8 @@ struct SoundCloudParser: VideoParser {
         return out
     }
 
-    /// 歌单曲目 → 条目（补全过的优先）；没有页面地址时用 api-v2 曲目地址（链接规则 kind "api" 能识别）。
-    /// resolvedOnly：用户提前停止时只列出已拿到完整信息的曲目
+    /// Playlist tracks → entries (filled-in ones preferred); without a page URL use the api-v2 track URL (the link rule kind "api" recognizes it).
+    /// resolvedOnly: when the user stops early, only list tracks with complete info
     static func setEntries(_ info: JSON, fetched: [String: JSON], resolvedOnly: Bool = false) -> [VideoEntry] {
         let secret = info["secret_token"].string
         var out: [VideoEntry] = []
@@ -227,7 +227,7 @@ struct SoundCloudParser: VideoParser {
             ?? Rx(#"client_id=([0-9a-zA-Z]{32})"#).first(in: js)
     }
 
-    /// 页面里的 `<script src="…">`，只要 SoundCloud 自家 CDN（sndcdn.com）上的
+    /// `<script src="…">` in the page, only those on SoundCloud's own CDN (sndcdn.com)
     static func scriptURLs(in html: String) -> [String] {
         Rx(#"<script[^>]+src="([^"]+)""#).allMatches(in: html).map { $0[1] }
             .map { VideoHTTP.absolutize(base: "https://soundcloud.com/", $0) }
@@ -252,7 +252,7 @@ struct SoundCloudParser: VideoParser {
         }
     }
 
-    /// 渐进式 mp3 优先；否则 HLS（aac → mp3 → opus）；跳过 DRM（ctr-/cbc-）、损坏的 abr 与 30 秒试听
+    /// Progressive mp3 first; otherwise HLS (aac → mp3 → opus); skip DRM (ctr-/cbc-), broken abr and 30-second previews
     static func pickTranscoding(_ info: JSON) throws -> Transcoding {
         let all = transcodings(info)
         let usable = all.filter { t in
@@ -271,15 +271,15 @@ struct SoundCloudParser: VideoParser {
 
         let policy = info["policy"].string
         if !usable.isEmpty || policy == "SNIP" {
-            throw VideoParseError(.unsupported, "这首曲目只能试听 30 秒（SoundCloud Go+ 会员专享），无法下载完整音频")
+            throw VideoParseError(.unsupported, "This track only has a 30-second preview (SoundCloud Go+ exclusive); the full audio can't be downloaded")
         }
         if policy == "BLOCK" {
-            throw VideoParseError(.unsupported, "这首 SoundCloud 曲目在当前地区不可收听")
+            throw VideoParseError(.unsupported, "This SoundCloud track isn't available in your region")
         }
         if all.contains(where: { $0.protocolName.hasPrefix("ctr-") || $0.protocolName.hasPrefix("cbc-") }) {
-            throw VideoParseError(.unsupported, "这首 SoundCloud 曲目只提供加密（DRM）音频，无法下载")
+            throw VideoParseError(.unsupported, "This SoundCloud track only offers encrypted (DRM) audio and can't be downloaded")
         }
-        throw VideoParseError(.unsupported, "这首 SoundCloud 曲目没有可下载的音频")
+        throw VideoParseError(.unsupported, "This SoundCloud track has no downloadable audio")
     }
 
     static func fileExtension(_ t: Transcoding) -> String {
@@ -295,17 +295,17 @@ struct SoundCloudParser: VideoParser {
         }
     }
 
-    /// `mp3_1_0` / `aac_160k` / `opus_0_0` → 「MP3」「AAC 160k」……
+    /// `mp3_1_0` / `aac_160k` / `opus_0_0` → "MP3", "AAC 160k"…
     static func qualityLabel(_ t: Transcoding) -> String {
         let parts = t.preset.split(separator: "_").map(String.init)
         let codec = (parts.first ?? "").uppercased()
         let rate = parts.first(where: { $0.hasSuffix("k") && Int($0.dropLast()) != nil }) ?? ""
         var label = rate.isEmpty ? codec : "\(codec) \(rate)"
-        if t.isHLS { label += "（HLS）" }
+        if t.isHLS { label += " (HLS)" }
         return label
     }
 
-    /// 封面：artwork_url（没有用头像）换成 t500x500 大图
+    /// Cover: artwork_url (avatar if missing) swapped for the t500x500 large image
     static func artwork(_ info: JSON) -> String {
         let raw = info["artwork_url"].string.nilIfBlank ?? info["user"]["avatar_url"].string
         guard !raw.isEmpty else { return "" }
@@ -325,10 +325,10 @@ struct SoundCloudParser: VideoParser {
     static func check(_ r: HTTPResponse, what: String) throws {
         if r.isSuccess { return }
         switch r.status {
-        case 404, 410: throw VideoParseError(.notFound, "\(what)不存在或已删除（HTTP \(r.status)）")
-        case 401, 403: throw VideoParseError(.unknown, "\(what)拒绝访问（HTTP \(r.status)），可能是私密曲目或地区限制")
-        case 429: throw VideoParseError(.blocked, "SoundCloud 请求过于频繁（HTTP 429），请稍后重试")
-        default: throw VideoParseError(.unknown, "\(what)请求失败（HTTP \(r.status)）")
+        case 404, 410: throw VideoParseError(.notFound, "\(what) doesn't exist or was deleted (HTTP \(r.status))")
+        case 401, 403: throw VideoParseError(.unknown, "\(what) access denied (HTTP \(r.status)); possibly a private track or region restriction")
+        case 429: throw VideoParseError(.blocked, "Too many requests to SoundCloud (HTTP 429); try again later")
+        default: throw VideoParseError(.unknown, "\(what) request failed (HTTP \(r.status))")
         }
     }
 }

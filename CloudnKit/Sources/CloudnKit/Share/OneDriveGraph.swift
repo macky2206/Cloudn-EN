@@ -1,18 +1,18 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// OneDrive「我的网盘」：微软账号 OAuth 登录后走 Microsoft Graph（/me/drive）。
-// 浏览、下载、新建、重命名、移动、删除、容量、上传（小文件直传，大文件分片会话），
-// 分享可选谁能访问（任何人 / 组织内）、查看或编辑、有效期、密码，并能列出 / 取消已有链接。
+// OneDrive "My Drive": after Microsoft account OAuth login, uses Microsoft Graph (/me/drive).
+// Browse, download, create folders, rename, move, delete, quota, upload (small files directly, large files via chunked sessions);
+// sharing can choose who can access (anyone / organization), view or edit, expiry, password, and can list / revoke existing links.
 import Foundation
 
 extension OneDriveResolver {
     static let graph = "https://graph.microsoft.com/v1.0"
     static let graphFields = "id,name,size,folder,file,lastModifiedDateTime,parentReference,@microsoft.graph.downloadUrl"
-    /// 小于这个大小直接 PUT 内容，否则走上传会话
+    /// Below this size PUT the content directly, otherwise use an upload session
     static let simpleUploadLimit: Int64 = 4 << 20
-    /// 上传会话的分片：必须是 320 KiB 的整数倍
+    /// Upload session chunks: must be a multiple of 320 KiB
     static let uploadChunk: Int64 = 320 * 1024 * 32
 
-    /// 当前账号的盘信息（按访问令牌缓存，切换账号自然失效）
+    /// Current account's drive info (cached by access token, naturally invalidated when switching accounts)
     actor GraphState {
         private var token = ""
         private var info: DriveInfo?
@@ -28,20 +28,20 @@ extension OneDriveResolver {
         var isPersonal: Bool { driveType == "personal" }
     }
 
-    // MARK: 登录态
+    // MARK: Login state
 
-    /// 当前账号的访问令牌；没登录返回 nil。快过期（或 rejected 刚被拒绝）时续期并回写，并发续期合并成一次
+    /// Current account's access token; nil if not signed in. Renews and writes back when about to expire (or just rejected); concurrent renewals are merged into one
     func graphToken(rejecting rejected: String? = nil) async throws -> String? {
         try await OAuthCredential.accessToken(.onedrive, provider: .microsoft, credentials: credentials, client: client, rejecting: rejected)
     }
 
-    /// 登录态检测：走续期流程（新令牌会回写）
+    /// Login state check: goes through the renewal flow (new token is written back)
     public func checkLogin() async -> Bool {
         guard let token = try? await graphToken() else { return false }
         return (try? await graphRequest("GET", "/me?$select=id", token: token)) != nil
     }
 
-    /// 账号显示名（校验登录时用）
+    /// Account display name (for login validation)
     public static func accountName(_ cred: OAuthCredential, client: HTTPClient = .shared) async -> String? {
         var token = cred.accessToken
         if !cred.isFresh {
@@ -52,13 +52,13 @@ extension OneDriveResolver {
         guard let r = try? await client.send(.get(graph + "/me?$select=displayName,userPrincipalName,mail",
                                                   headers: [("Authorization", "Bearer " + token)])),
               r.isSuccess, let json = r.json else { return nil }
-        return json.string("displayName", "userPrincipalName", "mail").nilIfBlank ?? "OneDrive 用户"
+        return json.string("displayName", "userPrincipalName", "mail").nilIfBlank ?? "OneDrive user"
     }
 
-    /// 分享在匿名方式下打不开时，用自己的账号访问
+    /// When a share can't be opened anonymously, access it with your own account
     func graphShareContext() async throws -> Context {
         guard let token = try await graphToken() else { throw SharePlatform.onedrive.loginRequired }
-        // 拿到的令牌只保证还有 5 分钟以上有效：上下文 4 分钟后重建（重建只读钥匙串，快过期时才续期），免得长时间浏览后 401
+        // The token is only guaranteed valid for 5+ more minutes: rebuild the context after 4 minutes (rebuilding only reads the keychain, renewing only near expiry), to avoid 401 after long browsing
         var context = Context(api: Self.graph, auth: [("Authorization", "Bearer " + token), ("Prefer", "redeemSharingLinkIfNecessary")],
                               expiresAt: Date().addingTimeInterval(4 * 60), root: nil)
         context.fields = Self.graphFields
@@ -66,7 +66,7 @@ extension OneDriveResolver {
         return context
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
     @discardableResult
     func graphRequest(_ method: String, _ path: String, body: Any? = nil, token: String? = nil) async throws -> JSON {
@@ -99,16 +99,16 @@ extension OneDriveResolver {
         let code = error["code"].string
         let message = error["message"].string
         switch (r.status, code) {
-        case (401, _): return CloudnError("OneDrive 登录已失效，请到「我的」页重新登录", code: 401)
-        case (_, "nameAlreadyExists"): return CloudnError("已有同名的文件或文件夹")
-        case (_, "itemNotFound"): return CloudnError("文件不存在或已被删除")
-        case (_, "quotaLimitReached"), (_, "insufficientStorage"): return CloudnError("OneDrive 空间不足")
-        case (_, "activityLimitReached"), (429, _): return CloudnError("OneDrive 请求太频繁，请稍后再试")
-        case (_, "accessDenied"), (403, _): return CloudnError("OneDrive 拒绝了这个操作（没有权限）", code: 403)
-        case (_, "notAllowed"): return CloudnError("OneDrive 不允许这个操作")
+        case (401, _): return CloudnError("OneDrive login expired; sign in again on the \"Me\" tab", code: 401)
+        case (_, "nameAlreadyExists"): return CloudnError("A file or folder with the same name already exists")
+        case (_, "itemNotFound"): return CloudnError("The file doesn't exist or was deleted")
+        case (_, "quotaLimitReached"), (_, "insufficientStorage"): return CloudnError("Not enough OneDrive space")
+        case (_, "activityLimitReached"), (429, _): return CloudnError("Too many requests to OneDrive; try again later")
+        case (_, "accessDenied"), (403, _): return CloudnError("OneDrive refused this operation (no permission)", code: 403)
+        case (_, "notAllowed"): return CloudnError("OneDrive doesn't allow this operation")
         default:
-            if r.status >= 500 { return CloudnError("OneDrive 暂时不可用（HTTP \(r.status)），请稍后重试") }
-            return CloudnError("OneDrive：\(message.nilIfBlank ?? "请求失败（HTTP \(r.status)）")")
+            if r.status >= 500 { return CloudnError("OneDrive is temporarily unavailable (HTTP \(r.status)); try again later") }
+            return CloudnError("OneDrive: \(message.nilIfBlank ?? "Request failed (HTTP \(r.status))")")
         }
     }
 
@@ -122,7 +122,7 @@ extension OneDriveResolver {
         return info
     }
 
-    /// 某个文件夹的接口路径（空串为根目录）
+    /// API path of a folder (empty string for the root)
     static func itemPath(_ id: String) -> String { id.isEmpty ? "/me/drive/root" : "/me/drive/items/\(id)" }
 
     static func parseGraphItem(_ j: JSON, parent: String) -> ShareFile {
@@ -131,7 +131,7 @@ extension OneDriveResolver {
     }
 }
 
-// MARK: - 我的网盘
+// MARK: - My Drive
 
 extension OneDriveResolver: DriveManager {
     public var driveRootId: String { "" }
@@ -151,17 +151,17 @@ extension OneDriveResolver: DriveManager {
     }
 
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹无法直接下载") }
-        // 个人版带 $select 时常常不返回直链字段：取完整条目；还没有就请求 /content，读 302 跳转里的预授权地址
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
+        // The personal edition often omits the direct link field with $select: fetch the full item; if still missing, request /content and read the pre-authorized URL from the 302 redirect
         let json = try await graphRequest("GET", Self.itemPath(file.fid))
         var url = json["@microsoft.graph.downloadUrl"].string
         if url.isEmpty { url = try await contentRedirect(file.fid) }
-        guard !url.isEmpty else { throw CloudnError("OneDrive 没有返回下载地址") }
+        guard !url.isEmpty else { throw CloudnError("OneDrive returned no download URL") }
         let size = json["size"].int64 > 0 ? json["size"].int64 : file.size
         return DownloadLink(fileName: file.name, url: url, size: size, headers: ["User-Agent": Self.ua])
     }
 
-    /// GET /content 不跟随跳转，Location 就是免授权的下载地址
+    /// GET /content without following redirects; Location is the auth-free download URL
     private func contentRedirect(_ id: String) async throws -> String {
         guard let token = try await graphToken() else { throw SharePlatform.onedrive.loginRequired }
         let r = try await client.send(HTTPRequest(url: Self.graph + Self.itemPath(id) + "/content",
@@ -187,7 +187,7 @@ extension OneDriveResolver: DriveManager {
         }
     }
 
-    /// 删除进 OneDrive 回收站
+    /// Delete into the OneDrive recycle bin
     public func delete(_ files: [ShareFile]) async throws {
         for file in files { try await graphRequest("DELETE", Self.itemPath(file.fid)) }
     }
@@ -199,14 +199,14 @@ extension OneDriveResolver: DriveManager {
         return DriveQuota(used: json["quota"]["used"].int64, total: total)
     }
 
-    // MARK: 分享
+    // MARK: Sharing
 
     public var shareExpiryOptions: [ShareExpiry] { ShareExpiry.standard }
     public var shareAudienceOptions: [ShareAudience] { ShareAudience.allCases }
     public var shareRoleOptions: [ShareRole] { ShareRole.allCases }
     public var supportsSharePassword: Bool { true }
     public var shareOptionsNote: String {
-        "「仅组织内的人」只适用于工作或学校账号。个人版设有效期、密码需要 Microsoft 365 订阅，没有订阅时 OneDrive 会拒绝。"
+        "\"People in your organization\" only applies to work or school accounts. Setting expiry or a password on the personal edition requires a Microsoft 365 subscription; without one, OneDrive refuses."
     }
     public var supportsShareManagement: Bool { true }
 
@@ -214,11 +214,11 @@ extension OneDriveResolver: DriveManager {
         try await createShare(files, options: ShareOptions(expiry: expiry))
     }
 
-    /// 每个文件各建一个链接；多个文件时一行一个
+    /// One link per file; one per line for multiple files
     public func createShare(_ files: [ShareFile], options: ShareOptions) async throws -> DriveShareLink {
-        guard !files.isEmpty else { throw CloudnError("请选择要分享的文件") }
+        guard !files.isEmpty else { throw CloudnError("Select files to share") }
         let info = try await driveInfo()
-        if options.audience == .organization, info.isPersonal { throw CloudnError("个人版 OneDrive 没有「组织」，请选择「知道链接的任何人」") }
+        if options.audience == .organization, info.isPersonal { throw CloudnError("Personal OneDrive has no \"organization\"; choose \"Anyone with the link\"") }
         var urls: [String] = []
         let restricted = info.isPersonal && (!options.password.isEmpty || !options.expiry.isForever)
         for file in files {
@@ -226,10 +226,10 @@ extension OneDriveResolver: DriveManager {
             do {
                 json = try await graphRequest("POST", Self.itemPath(file.fid) + "/createLink", body: Self.linkBody(options, now: Date()))
             } catch let e as CloudnError where restricted && e.code == 403 {
-                throw CloudnError("个人版 OneDrive 设置密码或有效期需要 Microsoft 365 订阅")
+                throw CloudnError("Setting a password or expiry on personal OneDrive requires a Microsoft 365 subscription")
             }
             let url = json["link"]["webUrl"].string
-            guard !url.isEmpty else { throw CloudnError("OneDrive 创建分享失败") }
+            guard !url.isEmpty else { throw CloudnError("OneDrive failed to create the share") }
             urls.append(url)
         }
         return DriveShareLink(url: urls.joined(separator: "\n"), pwd: options.password)
@@ -259,7 +259,7 @@ extension OneDriveResolver: DriveManager {
         switch link["scope"].string {
         case "anonymous": audience = ShareAudience.anyone.label
         case "organization": audience = ShareAudience.organization.label
-        default: audience = "指定的人"
+        default: audience = "Specific people"
         }
         let role = link["type"].string == "edit" || p["roles"].array.contains { $0.string == "write" } ? ShareRole.edit.label : ShareRole.view.label
         let expires = p["expirationDateTime"].string.isEmpty ? "" : ISO8601DateFormatter.listText(p["expirationDateTime"].string)
@@ -271,7 +271,7 @@ extension OneDriveResolver: DriveManager {
     }
 }
 
-// MARK: - 上传
+// MARK: - Upload
 
 extension OneDriveResolver: DriveUploader {
     public var uploadSizeLimit: Int64? { 250 << 30 }
@@ -294,11 +294,11 @@ extension OneDriveResolver: DriveUploader {
         let session = try await graphRequest("POST", base + "/createUploadSession",
                                              body: ["item": ["@microsoft.graph.conflictBehavior": "rename"]], token: token)
         let uploadURL = session["uploadUrl"].string
-        guard !uploadURL.isEmpty else { throw CloudnError("OneDrive 创建上传会话失败") }
+        guard !uploadURL.isEmpty else { throw CloudnError("OneDrive failed to create the upload session") }
         var offset: Int64 = 0
         while offset < size {
             let length = min(Self.uploadChunk, size - offset)
-            // 上传会话地址自带授权，不能再带 Authorization
+            // The upload session URL carries its own authorization; Authorization mustn't be added
             let r = try await client.upload(HTTPRequest(url: uploadURL, method: "PUT",
                                                         headers: [("Content-Range", "bytes \(offset)-\(offset + length - 1)/\(size)")]),
                                             body: .file(file, offset: offset, length: length)) { [offset] done in

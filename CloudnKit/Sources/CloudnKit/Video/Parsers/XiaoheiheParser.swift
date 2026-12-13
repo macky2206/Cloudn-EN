@@ -1,13 +1,13 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 xiaoheihe 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) xiaoheihe parser.
 import Foundation
 
-/// 小黑盒：帖子数据来自 api.xiaoheihe.cn/bbs/app/link/tree（query 里带 hkey/_time/nonce 签名）。
-/// ParseHub 还会先向第三方数美设备指纹服务换一个 x_xhh_tokenid Cookie —— 我们不访问第三方主机：
-/// 1. 先只带签名、不带 tokenid 直接请求接口；
-/// 2. 接口不放行（lack_token / 验证码 / 非 JSON）时，用隐藏浏览器打开官方帖子页，
-///    让页面自己跑完指纹与签名流程，在文档开始前钩住页面发出的 link/tree 响应取数；
-///    钩不到再从渲染后的 DOM 里取图片 / 视频。
+/// Xiaoheihe: post data comes from api.xiaoheihe.cn/bbs/app/link/tree (with hkey/_time/nonce signature in the query).
+/// ParseHub also first exchanges an x_xhh_tokenid cookie from a third-party Shumei device fingerprint service; we don't contact third-party hosts:
+/// 1. Request the API directly with only the signature, without tokenid;
+/// 2. When the API refuses (lack_token / captcha / non-JSON), open the official post page in a hidden browser,
+///    letting the page run its own fingerprint and signing flow, and hook the link/tree response it sends before document start;
+///    if not hooked, take images / videos from the rendered DOM.
 struct XiaoheiheParser: VideoParser {
     let platform = VideoPlatform.xiaoheihe
     let extractor: WebPageExtractor?
@@ -19,7 +19,7 @@ struct XiaoheiheParser: VideoParser {
     static let apiURL = "https://api.xiaoheihe.cn/bbs/app/link/tree"
     static let apiPath = "/bbs/app/link/tree"
 
-    /// 映射后的帖子（纯数据，便于离线测试）
+    /// Mapped post (plain data, for offline tests)
     struct Post {
         var title = ""
         var text = ""
@@ -37,10 +37,10 @@ struct XiaoheiheParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id.isEmpty ? (Self.linkID(from: link.url) ?? "") : link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法识别小黑盒帖子链接") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize the Xiaoheihe post link") }
         let pageURL = "https://www.xiaoheihe.cn/app/bbs/link/\(id)"
 
-        // 1. 纯接口（不带设备指纹）
+        // 1. Plain API (without device fingerprint)
         var apiError: VideoParseError?
         var linkJSON: JSON?
         do {
@@ -49,14 +49,14 @@ struct XiaoheiheParser: VideoParser {
             apiError = e
         }
         if let linkJSON {
-            // 接口放行了：有没有媒体以接口为准，不再开浏览器
+            // The API let it through: whether there's media is decided by the API; no browser
             if let post = Self.post(fromLink: linkJSON), !(post.videos.isEmpty && post.images.isEmpty) {
                 return build(id: id, pageURL: pageURL, post: post, notice: "")
             }
-            throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频")
+            throw VideoParseError(.unsupported, "This content has no downloadable images or videos")
         }
 
-        // 2. 隐藏浏览器跑官方页面
+        // 2. Hidden browser runs the official page
         if let extractor,
            let text = await extractor.extract(url: pageURL, userAgent: VideoHTTP.uaChrome, cookie: cookie,
                                               documentStartScripts: [Self.hookJS], readyScript: Self.readyJS,
@@ -67,13 +67,13 @@ struct XiaoheiheParser: VideoParser {
                 return build(id: id, pageURL: pageURL, post: post, notice: "")
             }
             if let post = Self.post(fromDOM: payload["dom"]) {
-                return build(id: id, pageURL: pageURL, post: post, notice: "接口数据未取到，媒体取自网页画面，可能不全或非原图")
+                return build(id: id, pageURL: pageURL, post: post, notice: "API data unavailable; media taken from the web page display, may be incomplete or not originals")
             }
         }
-        throw apiError ?? VideoParseError(.unknown, "小黑盒解析失败，请稍后重试")
+        throw apiError ?? VideoParseError(.unknown, "Xiaoheihe parse failed; try again later")
     }
 
-    // MARK: 接口
+    // MARK: API
 
     private func fetchAPI(_ id: String, cookie: String) async throws -> JSON {
         let now = Int64(Date().timeIntervalSince1970)
@@ -87,11 +87,11 @@ struct XiaoheiheParser: VideoParser {
         ]
         if !cookie.isEmpty { headers["Cookie"] = cookie }
         let r = try await VideoHTTP.send(.get(url, headers: headers.sortedPairs))
-        try VideoHTTP.requireSuccess(r, "小黑盒帖子接口")
-        guard let body = r.json, body.isObject else { throw VideoParseError(.blocked, "小黑盒接口返回了非 JSON 响应（可能触发了风控）") }
+        try VideoHTTP.requireSuccess(r, "Xiaoheihe post API")
+        guard let body = r.json, body.isObject else { throw VideoParseError(.blocked, "The Xiaoheihe API returned a non-JSON response (risk control may have triggered)") }
         try Self.checkStatus(body)
         let link = body["result"]["link"]
-        guard link.isObject else { throw VideoParseError(.notFound, "小黑盒没有返回该帖子的数据（可能已删除）") }
+        guard link.isObject else { throw VideoParseError(.notFound, "Xiaoheihe returned no data for this post (it may be deleted)") }
         return link
     }
 
@@ -104,26 +104,26 @@ struct XiaoheiheParser: VideoParser {
         ]
     }
 
-    /// 接口 status → 错误
+    /// API status → error
     static func checkStatus(_ body: JSON) throws {
         let status = body["status"].string
         let msg = body["msg"].string
         switch status {
         case "ok": return
         case "login", "relogin":
-            throw VideoParseError(.unknown, "该帖子需要登录小黑盒后才能查看" + (msg.isEmpty ? "" : "（\(msg)）"))
+            throw VideoParseError(.unknown, "This post requires signing in to Xiaoheihe to view" + (msg.isEmpty ? "" : " (\(msg))"))
         case "show_captcha":
-            throw VideoParseError(.blocked, "小黑盒要求过验证码，请稍后重试")
+            throw VideoParseError(.blocked, "Xiaoheihe requires a captcha; try again later")
         case "lack_token":
-            throw VideoParseError(.blocked, "小黑盒要求设备令牌" + (msg.isEmpty ? "" : "（\(msg)）"))
+            throw VideoParseError(.blocked, "Xiaoheihe requires a device token" + (msg.isEmpty ? "" : " (\(msg))"))
         case "failed":
-            throw VideoParseError(.notFound, msg.isEmpty ? "小黑盒帖子不存在或已删除" : "小黑盒：\(msg)")
+            throw VideoParseError(.notFound, msg.isEmpty ? "The Xiaoheihe post doesn't exist or was deleted" : "Xiaoheihe: \(msg)")
         default:
-            throw VideoParseError(.unknown, "小黑盒接口返回异常状态：\(status.isEmpty ? "未知" : status)")
+            throw VideoParseError(.unknown, "The Xiaoheihe API returned an unexpected status: \(status.isEmpty ? "unknown" : status)")
         }
     }
 
-    // MARK: 签名（ParseHub XiaoHeiHeSign，method_key = "g" → 时间偏移 +1）
+    // MARK: Signing (ParseHub XiaoHeiHeSign, method_key = "g" → time offset +1)
 
     static let charTable: [Character] = Array("AB45STUVWZEFGJ6CH01D237IXYPQRKLMN89")
 
@@ -147,7 +147,7 @@ struct XiaoheiheParser: VideoParser {
         return prefix + suffix
     }
 
-    /// 每个字符按码点取模映射到（截掉末尾 cut 位的）字符表
+    /// Each character mapped by code point modulo onto the alphabet (with the last cut characters removed)
     static func mapChars(_ text: String, cut: Int) -> String {
         let table = Array(charTable.dropLast(cut))
         var out = ""
@@ -176,7 +176,7 @@ struct XiaoheiheParser: VideoParser {
     private static func mul12(_ e: Int) -> Int { mul6(mul3(xtime(e))) }
     private static func mul14(_ e: Int) -> Int { mul12(e) ^ mul6(e) ^ mul3(e) }
 
-    /// AES InvMixColumns 风格的列变换；超出 4 个的元素原样追加
+    /// AES InvMixColumns-style column transform; elements beyond 4 are appended as-is
     static func mixColumns(_ input: [Int]) -> [Int] {
         var e = input
         while e.count < 4 { e.append(0) }
@@ -189,21 +189,21 @@ struct XiaoheiheParser: VideoParser {
         return out
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// link_id：?link_id=xxx 或 /link/xxx
+    /// link_id: ?link_id=xxx or /link/xxx
     static func linkID(from url: String) -> String? {
         if let v = Rx(#"[?&]link_id=([A-Za-z0-9]+)"#).first(in: url) { return v }
         return Rx(#"/link/([A-Za-z0-9]+)"#).first(in: url)
     }
 
-    /// 缩略图地址 → 原图：去掉 query，`/thumb.ext` → `.ext`
+    /// Thumbnail URL → original: drop the query, `/thumb.ext` → `.ext`
     static func originalImageURL(_ url: String) -> String {
         let path = url.substringBefore("?")
         return Rx(#"/thumb\.(\w+)$"#).replacing(in: path, with: ".$1")
     }
 
-    /// 接口 result.link → 帖子
+    /// API result.link → post
     static func post(fromLink link: JSON) -> Post? {
         guard link.isObject else { return nil }
         var post = Post()
@@ -224,7 +224,7 @@ struct XiaoheiheParser: VideoParser {
         }
         post.text = body(of: textList)
         var images: [String] = []
-        // 文章：正文 HTML 里内嵌的图片（data-original 才是原图）
+        // Articles: images embedded in the body HTML (data-original is the original)
         if let first = textList.first, first["type"].string == "html" {
             for tag in DomesticHTML.openTags("img", in: first["text"].string) {
                 let src = DomesticHTML.attribute("data-original", in: tag) ?? DomesticHTML.attribute("src", in: tag) ?? ""
@@ -243,14 +243,14 @@ struct XiaoheiheParser: VideoParser {
         return post
     }
 
-    /// 文本列表第一项是正文（html 或纯文本）
+    /// The first item of the text list is the body (html or plain text)
     private static func body(of textList: [JSON]) -> String {
         guard let first = textList.first else { return "" }
         let text = first["text"].string
         return first["type"].string == "html" ? DomesticHTML.text(text) : text.trimmed
     }
 
-    /// 网页兜底：DOM 里取到的图片 / 视频
+    /// Web fallback: images / videos taken from the DOM
     static func post(fromDOM dom: JSON) -> Post? {
         var post = Post()
         post.title = dom["title"].string.replacingOccurrences(of: " - 小黑盒", with: "").trimmed
@@ -272,12 +272,12 @@ struct XiaoheiheParser: VideoParser {
             let hls = url.contains(".m3u8")
             medias.append(VideoMedia(url: url, kind: .video, fileName: name, isHLS: hls, headers: mediaHeaders))
         }
-        // 视频帖只要视频；图文 / 文章取全部图片（含 GIF）
+        // Video posts only take the video; image posts / articles take all images (including GIFs)
         if post.videos.isEmpty {
             for (i, url) in post.images.enumerated() {
                 let ext = DomesticHTML.imageExtension(url)
                 let name = post.images.count == 1 ? "\(base).\(ext)" : "\(base)_\(i + 1).\(ext)"
-                medias.append(VideoMedia(url: url, kind: .image, fileName: name, headers: mediaHeaders, quality: "原图"))
+                medias.append(VideoMedia(url: url, kind: .image, fileName: name, headers: mediaHeaders, quality: "Original"))
             }
         }
         return VideoParseResult(platform: platform, title: title, author: post.author, avatar: post.avatar,
@@ -285,9 +285,9 @@ struct XiaoheiheParser: VideoParser {
                                 medias: medias, notice: notice)
     }
 
-    // MARK: 隐藏浏览器脚本
+    // MARK: Hidden browser script
 
-    /// 文档开始前注入：页面自己请求到的帖子接口响应（result.link 存在的那个）存到 window.__cloudnXhhLink
+    /// Injected before document start: the post API response the page requests itself (the one with result.link) is stored in window.__cloudnXhhLink
     static let hookJS = #"""
     (function () {
       try {
@@ -334,7 +334,7 @@ struct XiaoheiheParser: VideoParser {
     })();
     """#
 
-    /// 钩到接口响应即就绪；否则页面加载完 12 秒后用 DOM 兜底
+    /// Ready once the API response is hooked; otherwise fall back to the DOM 12 seconds after the page loads
     static let readyJS = #"""
     (function () {
       if (typeof window.__cloudnXhhLink === 'string' && window.__cloudnXhhLink.length > 0) return true;

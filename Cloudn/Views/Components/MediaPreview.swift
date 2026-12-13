@@ -10,7 +10,7 @@ struct MediaPreviewItem: Identifiable {
     let headers: [String: String]
     let title: String
     let kind: Kind
-    /// 图集：同一组图片，预览时左右滑动切换（为空表示只有这一张）
+    /// Gallery: the same group of images, swiped left/right while previewing (empty means just this one)
     var gallery: [GalleryImage] = []
 
     struct GalleryImage: Identifiable, Equatable {
@@ -21,15 +21,15 @@ struct MediaPreviewItem: Identifiable {
     }
 }
 
-/// 在线预览：视频/音频用 AVPlayer（逐请求带上直链要求的请求头），图片可缩放
+/// Online preview: video/audio via AVPlayer (each request carries the headers the direct link requires), images zoomable
 struct MediaPreviewView: View {
     let item: MediaPreviewItem
     @Environment(\.dismiss) private var dismiss
     @State private var player: AVPlayer?
     @State private var failure: String?
-    /// 下滑关闭：手指往下拖的距离
+    /// Swipe down to close: how far the finger has dragged down
     @State private var dragY: CGFloat = 0
-    /// 图集当前页
+    /// Current gallery page
     @State private var page = ""
     @State private var chromeVisible = true
     @State private var statusTask: Task<Void, Never>?
@@ -56,7 +56,7 @@ struct MediaPreviewView: View {
     }
 
     var body: some View {
-        // 操作栏浮在画面上（不挤压画面）：轻点切换，视频播放中 3 秒后自动隐藏
+        // The action bar floats over the picture (doesn't squeeze it): tap to toggle, auto-hides after 3 seconds of video playback
         ZStack(alignment: .top) {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -73,7 +73,7 @@ struct MediaPreviewView: View {
         }
         .preferredColorScheme(.dark)
         .presentationBackground(.clear)
-        // onAppear 可能不止一次（画中画回来等）：已有播放器就不重建，免得从头播放
+        // onAppear may fire more than once (returning from Picture in Picture, etc.): don't rebuild an existing player, or it would play from the start
         .onAppear {
             if page.isEmpty { page = item.url }
             if player == nil && failure == nil { startPlayer() }
@@ -91,7 +91,7 @@ struct MediaPreviewView: View {
         HStack(spacing: 10) {
             Button { dismiss() } label: { IconView(.close, size: 15) }
                 .buttonStyle(PreviewBarButtonStyle(dark: true))
-                .accessibilityLabel("关闭")
+                .accessibilityLabel("Close")
             Text(title)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
                 .foregroundStyle(.white)
@@ -102,7 +102,7 @@ struct MediaPreviewView: View {
             if item.kind == .video {
                 RotateButton()
             } else {
-                // 与左侧按钮等宽，标题保持居中
+                // Same width as the left button, keeping the title centered
                 Color.clear.frame(width: 38, height: 38)
             }
         }
@@ -124,26 +124,26 @@ struct MediaPreviewView: View {
             switch item.kind {
             case .video, .audio:
                 if let failure {
-                    // 直链过期、403 等：说清楚，给重试，而不是一块黑屏
+                    // Expired direct link, 403, etc.: explain it and offer retry instead of a black screen
                     VStack(spacing: 12) {
                         IconView(.warning, size: 26)
-                        Text("无法播放").font(.cardTitle)
+                        Text("Can't Play").font(.cardTitle)
                         Text(failure).font(.footnote).opacity(0.7).multilineTextAlignment(.center)
-                        Button("重试") { startPlayer() }
+                        Button("Retry") { startPlayer() }
                             .buttonStyle(PillButtonStyle(kind: .secondary, height: 38))
                             .padding(.top, 4)
                     }
                     .foregroundStyle(.white)
                     .padding(32)
                 } else if let player {
-                    // 系统播放控件让出顶栏的高度；画面铺满全屏
+                    // The system playback controls make room for the top bar; the video fills the screen
                     PlayerController(player: player, drag: dismissDrag, topInset: chromeVisible ? 56 : 0,
                                      onTap: { chromeVisible.toggle() })
                         .ignoresSafeArea()
                 }
             case .image:
                 if pages.count > 1 {
-                    // 图集：左右滑动翻页，每页可单独缩放；放大后先在图内平移，到边缘再翻页
+                    // Gallery: swipe left/right to page, each page zooms independently; when zoomed, pan within the image first, then page at the edge
                     TabView(selection: $page) {
                         ForEach(pages) { image in
                             ZoomableImageFile(source: .remote(image.url, headers: image.headers),
@@ -169,7 +169,7 @@ struct MediaPreviewView: View {
         guard let playerItem = p.currentItem else { return }
         player = p
         statusTask?.cancel()
-        // 盯一会儿播放状态：失败时换成说明 + 重试
+        // Watch the playback status for a while: on failure, switch to an explanation + retry
         statusTask = Task { @MainActor in
             for _ in 0..<60 {
                 try? await Task.sleep(for: .milliseconds(500))
@@ -177,7 +177,7 @@ struct MediaPreviewView: View {
                 switch playerItem.status {
                 case .readyToPlay: return
                 case .failed:
-                    failure = playerItem.error?.localizedDescription ?? "链接可能已过期，请回到上一页重新获取"
+                    failure = playerItem.error?.localizedDescription ?? "The link may have expired; go back and fetch it again"
                     return
                 default: continue
                 }

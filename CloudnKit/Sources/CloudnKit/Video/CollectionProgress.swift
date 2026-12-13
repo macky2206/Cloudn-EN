@@ -1,15 +1,15 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 批量解析（抖音 / 快手主页、YouTube 播放列表、SoundCloud 歌单…）的实时进度。
-/// 翻页可能要几十秒：调用方用 `CollectionProgress.$current.withValue(reporter) { … }` 包住解析，
-/// 各平台的翻页循环每拿到一页就报一次「已获取多少个（接口给了就带上总数）」，不用改解析器签名。
-/// 界面从 `updates` 读进度（只留最新一条，消费慢了自动合并）；也可以 `requestStop()` 让循环提前收手、用已拿到的部分。
+/// Live progress for batch resolving (Douyin / Kuaishou profiles, YouTube playlists, SoundCloud playlists…).
+/// Paging can take tens of seconds: the caller wraps parsing in `CollectionProgress.$current.withValue(reporter) { … }`,
+/// and each platform's paging loop reports "how many fetched (with the total if the API gives one)" per page, without changing parser signatures.
+/// The UI reads progress from `updates` (only the latest is kept, merged automatically when consumed slowly); it can also `requestStop()` to make loops stop early and use what's been fetched.
 public final class CollectionProgress: @unchecked Sendable {
     public struct Snapshot: Sendable, Equatable {
-        /// 已获取的条目数（去重后）
+        /// Number of items fetched (after dedupe)
         public let fetched: Int
-        /// 总数：接口报告了才有
+        /// Total: only when the API reports it
         public let total: Int?
 
         public init(fetched: Int, total: Int? = nil) {
@@ -18,10 +18,10 @@ public final class CollectionProgress: @unchecked Sendable {
         }
     }
 
-    /// 当前解析任务的进度接收方；没有人关心进度时为 nil，报告即空操作
+    /// Progress receiver for the current resolve task; nil when nobody cares about progress, making reports no-ops
     @TaskLocal public static var current: CollectionProgress?
 
-    /// 进度更新流：只缓存最新一条，单个消费者。`finish()` 后结束
+    /// Progress update stream: caches only the latest, single consumer. Ends after `finish()`
     public let updates: AsyncStream<Snapshot>
     private let continuation: AsyncStream<Snapshot>.Continuation
     private let lock = NSLock()
@@ -34,14 +34,14 @@ public final class CollectionProgress: @unchecked Sendable {
 
     deinit { continuation.finish() }
 
-    /// 最近一次报告的进度
+    /// The most recently reported progress
     public var latest: Snapshot? {
         lock.lock()
         defer { lock.unlock() }
         return last
     }
 
-    /// 用户要求提前停止（翻页循环看到后不再取下一页，用已拿到的部分出结果）
+    /// The user asked to stop early (paging loops see this, stop fetching the next page and produce results from what they have)
     public var isStopRequested: Bool {
         lock.lock()
         defer { lock.unlock() }
@@ -54,7 +54,7 @@ public final class CollectionProgress: @unchecked Sendable {
         lock.unlock()
     }
 
-    /// 报告进度。已获取数只增不减（换一种取法重来时不倒退）；总数缺省沿用上次的；没有变化不发
+    /// Report progress. Fetched count only increases (doesn't go back when restarting with a different method); a missing total keeps the last one; no change, no emit
     public func report(fetched: Int, total: Int? = nil) {
         lock.lock()
         let count = max(fetched, last?.fetched ?? 0, 0)
@@ -66,25 +66,25 @@ public final class CollectionProgress: @unchecked Sendable {
         if changed { continuation.yield(snapshot) }
     }
 
-    /// 解析结束：结束更新流（之后的报告仍记录在 latest，但不再发出）
+    /// Resolving finished: end the update stream (later reports are still recorded in latest but no longer emitted)
     public func finish() {
         continuation.finish()
     }
 
-    // MARK: 给翻页循环用的便捷入口（读当前任务的接收方）
+    // MARK: Convenience entry points for paging loops (read the current task's receiver)
 
-    /// 向当前任务的接收方报告进度；没有接收方时什么也不做
+    /// Report progress to the current task's receiver; does nothing without a receiver
     public static func report(fetched: Int, total: Int? = nil) {
         current?.report(fetched: fetched, total: total)
     }
 
-    /// 当前任务的用户是否要求提前停止
+    /// Whether the current task's user asked to stop early
     public static var isStopRequested: Bool {
         current?.isStopRequested ?? false
     }
 
-    /// 隐藏浏览器里进度脚本（`ProfileCollectionJS.progressScript`）的返回值：
-    /// 数字即已获取数；或 `{"fetched":N,"total":M}` 形式的 JSON 文本 / 字典。认不出就忽略
+    /// Return value of the progress script in the hidden browser (`ProfileCollectionJS.progressScript`):
+    /// a number is the fetched count; or JSON text / a dictionary of the form `{"fetched":N,"total":M}`. Ignored if unrecognized
     public static func report(scriptValue value: Any?) {
         guard let progress = current, let snapshot = snapshot(fromScriptValue: value) else { return }
         progress.report(fetched: snapshot.fetched, total: snapshot.total)

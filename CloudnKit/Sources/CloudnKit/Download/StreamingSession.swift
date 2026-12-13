@@ -4,14 +4,14 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// 基于 URLSessionDataDelegate 的流式下载：边收边写盘，不把整个文件放进内存。
+/// Streaming download built on URLSessionDataDelegate: writes to disk as data arrives, never holding the whole file in memory.
 final class StreamingSession: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     struct Response {
         let status: Int
         let headers: [String: String]
     }
 
-    /// onResponse 返回 false 时取消该请求
+    /// Cancel the request when onResponse returns false
     final class Handler {
         let onResponse: (Response) -> Bool
         let onData: (Data) throws -> Void
@@ -29,9 +29,9 @@ final class StreamingSession: NSObject, URLSessionDataDelegate, @unchecked Senda
 
     private var sessions: ProxyAwareSession!
     private let lock = NSLock()
-    /// 按任务对象区分：改代理后新旧两个会话的任务编号会重复
+    /// Keyed by task object: after a proxy change, task identifiers from the old and new sessions can collide
     private var handlers: [ObjectIdentifier: Handler] = [:]
-    /// 已被取消的请求：取消后仍可能有排队的数据回调，一律丢弃，免得和下一轮重复写同一段
+    /// Requests already cancelled: queued data callbacks may still arrive after cancellation; drop them all so they don't write the same range as the next round
     private var cancelled: Set<ObjectIdentifier> = []
     private let limiter: RateLimiter?
 
@@ -49,7 +49,7 @@ final class StreamingSession: NSObject, URLSessionDataDelegate, @unchecked Senda
         }
     }
 
-    /// 发起请求并在完成（或失败/取消）时返回
+    /// Start the request and return when it completes (or fails / is cancelled)
     func run(_ request: URLRequest, onResponse: @escaping (Response) -> Bool, onData: @escaping (Data) throws -> Void) async throws {
         let box = TaskBox()
         try await withTaskCancellationHandler {
@@ -74,7 +74,7 @@ final class StreamingSession: NSObject, URLSessionDataDelegate, @unchecked Senda
         }
     }
 
-    /// 仍在进行（没被取消、没出错）的请求对应的回调
+    /// Callbacks for requests still in progress (not cancelled, no error)
     private func handler(for task: URLSessionTask) -> Handler? {
         lock.lock()
         defer { lock.unlock() }
@@ -100,7 +100,7 @@ final class StreamingSession: NSObject, URLSessionDataDelegate, @unchecked Senda
         }
     }
 
-    /// 跳到别的主机时去掉 Authorization：GitHub 私有附件会 302 到已签名的存储地址，再带 Token 会被拒（只允许一种鉴权）
+    /// Drop Authorization when redirected to another host: GitHub private assets 302 to a signed storage URL, which rejects a token as well (only one auth method allowed)
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(Self.strippingAuthorizationAcrossHosts(request, from: task.originalRequest))
@@ -117,7 +117,7 @@ final class StreamingSession: NSObject, URLSessionDataDelegate, @unchecked Senda
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let h = handler(for: dataTask) else { return }
         limiter?.throttle(data.count)
-        // 限速等待期间可能已被取消
+        // May have been cancelled while waiting on the speed limit
         guard handler(for: dataTask) != nil else { return }
         do {
             try h.onData(data)
@@ -140,8 +140,8 @@ final class StreamingSession: NSObject, URLSessionDataDelegate, @unchecked Senda
 
 }
 
-/// 取消回调里要拿到的 URLSessionTask
-/// 续体里写入、取消回调（在别的线程）里读取：读写都要加锁，否则是数据竞争（强引用读写交错可能直接崩）
+/// The URLSessionTask the cancellation handler needs
+/// Written inside the continuation, read in the cancellation handler (on another thread): both need the lock, or it's a data race (interleaved strong-reference reads/writes can crash outright)
 final class TaskBox: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: URLSessionTask?
@@ -155,14 +155,14 @@ final class TaskBox: @unchecked Sendable {
 extension HTTPClient {
     private static let prefixStreamer = StreamingSession()
 
-    /// 只取前 limit 字节：带 Range 请求，服务端忽略 Range 时也会在取够之后主动断开，不会把整个文件读进内存。
-    /// partial 为 true 表示文件比 limit 长（只拿到了开头）
+    /// Fetch only the first limit bytes: requests with Range, and if the server ignores Range it disconnects once enough has arrived, never reading the whole file into memory.
+    /// partial is true when the file is longer than limit (only the start was fetched)
     public static func fetchPrefix(_ url: String, headers: [(String, String)], limit: Int) async throws -> (status: Int, data: Data, partial: Bool) {
         let r = try await fetchPrefixResponse(url, headers: headers, limit: limit)
         return (r.status, r.data, r.partial)
     }
 
-    /// 同 fetchPrefix，另外带回响应头（探测大小时读 Content-Range / Content-Length）
+    /// Same as fetchPrefix, also returning response headers (read Content-Range / Content-Length when probing size)
     public static func fetchPrefixResponse(_ url: String, headers: [(String, String)], limit: Int,
                                            timeout: TimeInterval = 60) async throws -> PrefixResponse {
         guard let u = URL(string: url) else { throw HTTPError.invalidURL(url) }
@@ -179,7 +179,7 @@ extension HTTPClient {
                 if buffer.append(data) >= limit { throw PrefixBuffer.Enough() }
             })
         } catch is PrefixBuffer.Enough {
-            // 取够了
+            // Got enough
         }
         let (status, responseHeaders, data) = buffer.snapshot()
         return PrefixResponse(status: status, headers: responseHeaders, data: data.prefix(limit),
@@ -187,12 +187,12 @@ extension HTTPClient {
     }
 }
 
-/// fetchPrefixResponse 的结果：响应头的键已转小写
+/// Result of fetchPrefixResponse: response header keys are lowercased
 public struct PrefixResponse: Sendable {
     public let status: Int
     public let headers: [String: String]
     public let data: Data
-    /// 文件比 limit 长（只拿到了开头）
+    /// The file is longer than limit (only the start was fetched)
     public let partial: Bool
 
     public var isSuccess: Bool { (200..<300).contains(status) }

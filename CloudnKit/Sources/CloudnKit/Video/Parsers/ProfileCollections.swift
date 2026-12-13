@@ -1,27 +1,27 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 抖音 / 快手主页批量：隐藏浏览器里钩作品列表接口 + 自动下滑翻页的共用脚本。
+// Douyin / Kuaishou profile batches: shared scripts for hooking the post-list API in a hidden browser + auto-scrolling to page.
 import Foundation
 
-/// 主页作品列表的分页接口（抖音 aweme/post 要 a_bogus 签名，快手 GraphQL 常要验证）都交给页面自己发：
-/// 文档开始前钩住 XHR / fetch，把命中接口的响应交给平台各自的 JS 处理函数累积到 window.__cloudnProfile，
-/// 同时定时把页面滚到底触发下一页；readyScript 在「没有更多 / 到上限 / 超时 / 长时间无新页」时放行。
+/// The profile post-list paging APIs (Douyin's aweme/post needs an a_bogus signature, Kuaishou's GraphQL often requires verification) are left to the page itself:
+/// hook XHR / fetch before the document starts, pass responses from matching APIs to each platform's JS handler to accumulate into window.__cloudnProfile,
+/// while periodically scrolling the page to the bottom to trigger the next page; readyScript lets it through on "no more / limit reached / timeout / no new page for a long time".
 enum ProfileCollectionJS {
-    /// 最多收集的作品数
+    /// Maximum number of posts collected
     static let maxItems = 300
-    /// 整体时间预算（毫秒，从文档开始算）
+    /// Overall time budget (milliseconds, from document start)
     static let budgetMs = 40_000
-    /// 已有数据后连续这么久没有新页就收手（毫秒）
+    /// Stop after this long with no new page once there's data (milliseconds)
     static let stallMs = 10_000
-    /// 一页都没拿到时最多等多久（毫秒）
+    /// Maximum wait when not a single page has arrived (milliseconds)
     static let firstPageMs = 25_000
-    /// 交给 WebPageExtractor 的超时（秒），要比 budgetMs 宽松
+    /// Timeout passed to WebPageExtractor (seconds); must be looser than budgetMs
     static let extractorTimeout: TimeInterval = 60
 
     /// - Parameters:
-    ///   - urlMarker: 请求 URL 里包含该串才处理
-    ///   - handler: JS 函数体，可用变量 `S`（状态）、`root`（已解析的响应 JSON），往 S.list 推精简后的条目，
-    ///     并维护 S.hasMore / S.nickname；返回 true 表示这是一页有效数据
-    ///   - cardSelector: 作品卡片的 CSS 选择器，用来把最后一张卡片滚进视野（滚动容器不一定是 window）
+    ///   - urlMarker: only handle requests whose URL contains this string
+    ///   - handler: JS function body with variables `S` (state) and `root` (parsed response JSON); pushes trimmed entries to S.list,
+    ///     and maintains S.hasMore / S.nickname; returns true if this was a valid page of data
+    ///   - cardSelector: CSS selector for post cards, used to scroll the last card into view (the scroll container isn't necessarily window)
     static func hookScript(urlMarker: String, handler: String, cardSelector: String) -> String {
         """
         (function () {
@@ -113,7 +113,7 @@ enum ProfileCollectionJS {
     })()
     """
 
-    /// 进度：已收集的作品数（交给 CollectionProgress.report(scriptValue:)，见 WebPageExtractor 带 progressScript 的 extract）
+    /// Progress: number of posts collected (passed to CollectionProgress.report(scriptValue:); see WebPageExtractor's extract with progressScript)
     static let progressScript = """
     (function () {
       var S = window.__cloudnProfile;
@@ -121,12 +121,12 @@ enum ProfileCollectionJS {
     })()
     """
 
-    /// 用户提前停止时结果里的说明
+    /// Note in the result when the user stopped early
     static func stoppedNotice(_ count: Int) -> String {
-        "已停止加载，列出了已获取的 \(count) 个作品"
+        "Stopped loading; listing the \(count) posts fetched"
     }
 
-    /// JS 字符串字面量（单引号，转义反斜杠 / 引号 / 换行）
+    /// JS string literal (single-quoted, escaping backslashes / quotes / newlines)
     static func jsString(_ s: String) -> String {
         var out = "'"
         for ch in s {

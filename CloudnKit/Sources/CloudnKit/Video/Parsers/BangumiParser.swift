@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 bangumi 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) bangumi parser.
 import Foundation
 
-/// Bangumi 番组计划：条目讨论 / 小组话题 / 日志，走 `next.bgm.tv/p1` 接口。
-/// 正文是 BBCode：`[img]地址[/img]` 与 `[photo]相册路径[/photo]` 即图片；日志另有附带相册（/photos）。
+/// Bangumi: subject discussions / group topics / blogs, via the `next.bgm.tv/p1` API.
+/// The body is BBCode: `[img]url[/img]` and `[photo]album path[/photo]` are images; blogs also have attached albums (/photos).
 struct BangumiParser: VideoParser {
     let platform = VideoPlatform.bangumi
 
@@ -14,7 +14,7 @@ struct BangumiParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "不支持的 Bangumi 链接") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Unsupported Bangumi link") }
 
         var title = ""
         var author = ""
@@ -34,7 +34,7 @@ struct BangumiParser: VideoParser {
             avatar = Self.avatar(user)
             timestamp = blog["createdAt"].int64
             images = Self.bbcodeImages(content)
-            // 附带相册拿不到不致命
+            // Failing to get the attached album isn't fatal
             if let photos = try? await getJSON("\(Self.apiBase)/blogs/\(id)/photos?limit=100") {
                 images = Self.merge(images, Self.photoURLs(photos))
             }
@@ -51,10 +51,10 @@ struct BangumiParser: VideoParser {
             images = Self.bbcodeImages(content)
             pageURL = "https://bgm.tv/\(link.kind)/topic/\(id)"
         default:
-            throw VideoParseError(.unsupported, "暂不支持该类型的 Bangumi 链接（支持条目讨论、小组话题、日志）")
+            throw VideoParseError(.unsupported, "This type of Bangumi link isn't supported yet (supported: subject discussions, group topics, blogs)")
         }
 
-        guard !images.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !images.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         let base = FileNames.base(title, fallback: "bangumi_\(id)")
         let mediaHeaders = ["User-Agent": VideoHTTP.uaChrome, "Referer": "https://bgm.tv/"]
         var medias: [VideoMedia] = []
@@ -73,22 +73,22 @@ struct BangumiParser: VideoParser {
         if !r.isSuccess {
             let message = json["message"].string
             switch r.status {
-            case 404: throw VideoParseError(.notFound, "Bangumi 内容不存在或已删除")
+            case 404: throw VideoParseError(.notFound, "The Bangumi content doesn't exist or was deleted")
             case 401, 403:
                 let reason = message.isEmpty ? "HTTP \(r.status)" : message
-                throw VideoParseError(.unknown, "该 Bangumi 内容需要登录才能查看（\(reason)），暂不支持")
+                throw VideoParseError(.unknown, "This Bangumi content requires login to view (\(reason)), which isn't supported yet")
             default:
                 let reason = message.isEmpty ? "HTTP \(r.status)" : message
-                throw VideoParseError(.unknown, "Bangumi 解析失败：\(reason)")
+                throw VideoParseError(.unknown, "Bangumi parsing failed: \(reason)")
             }
         }
-        guard json.isObject else { throw VideoParseError(.unknown, "Bangumi 接口返回的不是合法 JSON") }
+        guard json.isObject else { throw VideoParseError(.unknown, "The Bangumi API didn't return valid JSON") }
         return json
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 正文 BBCode 里的图片，按出现顺序去重：[img]地址[/img]（可带 =宽,高）与 [photo]相册路径[/photo]
+    /// Images in the body BBCode, deduped in order of appearance: [img]url[/img] (optionally =width,height) and [photo]album path[/photo]
     static func bbcodeImages(_ content: String) -> [String] {
         let rx = Rx(#"\[(img|photo)(?:=[^\]]*)?\]\s*(.*?)\s*\[/\1\]"#, ignoreCase: true, dotAll: true)
         var result: [String] = []
@@ -106,7 +106,7 @@ struct BangumiParser: VideoParser {
         return result
     }
 
-    /// 日志相册：data[].target 是相对路径
+    /// Blog album: data[].target is a relative path
     static func photoURLs(_ photos: JSON) -> [String] {
         photos["data"].array.compactMap { (p: JSON) -> String? in
             let target = p["target"].string
@@ -132,7 +132,7 @@ struct BangumiParser: VideoParser {
         return a.string
     }
 
-    /// BBCode → 纯文本：去掉图片块与其余标签
+    /// BBCode → plain text: remove image blocks and other tags
     static func plainText(_ content: String) -> String {
         var s = content.replacingOccurrences(of: "\r\n", with: "\n")
         s = Rx(#"\[(img|photo)(?:=[^\]]*)?\].*?\[/\1\]"#, ignoreCase: true, dotAll: true).replacing(in: s, with: "")

@@ -4,15 +4,15 @@ import Foundation
 import Network
 #endif
 
-/// 与一个 peer 的 TCP 字节流
+/// TCP byte stream with one peer
 public protocol PeerStream: AnyObject, Sendable {
     func send(_ data: Data) async throws
-    /// 读满 n 字节；超时或连接断开抛错
+    /// Read exactly n bytes; throws on timeout or disconnect
     func receive(exactly n: Int, timeout: TimeInterval) async throws -> Data
     func close()
 }
 
-/// BT 用到的网络能力：连 peer（TCP）、一问一答的 UDP（UDP tracker、DHT）。测试里换成内存实现
+/// Network capabilities BT needs: connecting to peers (TCP) and request/response UDP (UDP trackers, DHT). Replaced with an in-memory implementation in tests
 public protocol TorrentNetwork: Sendable {
     func connect(_ address: PeerAddress, timeout: TimeInterval) async throws -> PeerStream
     func udpRequest(_ address: PeerAddress, payload: Data, timeout: TimeInterval) async throws -> Data
@@ -20,7 +20,7 @@ public protocol TorrentNetwork: Sendable {
 
 enum TorrentTimeout {
     struct Expired: Error, LocalizedError {
-        var errorDescription: String? { "连接超时" }
+        var errorDescription: String? { "Connection timed out" }
     }
 
     static func run<T: Sendable>(_ seconds: TimeInterval, _ body: @escaping @Sendable () async throws -> T) async throws -> T {
@@ -38,14 +38,14 @@ enum TorrentTimeout {
 }
 
 #if canImport(Network)
-/// Network.framework 实现（会按需唤醒蜂窝网络，与系统 VPN / 代理设置一致）
+/// Network.framework implementation (wakes cellular as needed, consistent with system VPN / proxy settings)
 public struct SystemTorrentNetwork: TorrentNetwork {
     public init() {}
 
     private static let queue = DispatchQueue(label: "cloudn.torrent.net", attributes: .concurrent)
 
     public func connect(_ address: PeerAddress, timeout: TimeInterval) async throws -> PeerStream {
-        guard let port = NWEndpoint.Port(rawValue: address.port) else { throw TransferError("peer 端口无效") }
+        guard let port = NWEndpoint.Port(rawValue: address.port) else { throw TransferError("Invalid peer port") }
         let tcp = NWProtocolTCP.Options()
         tcp.connectionTimeout = Int(max(1, timeout))
         tcp.noDelay = true
@@ -61,11 +61,11 @@ public struct SystemTorrentNetwork: TorrentNetwork {
     }
 
     public func udpRequest(_ address: PeerAddress, payload: Data, timeout: TimeInterval) async throws -> Data {
-        guard let port = NWEndpoint.Port(rawValue: address.port) else { throw TransferError("端口无效") }
+        guard let port = NWEndpoint.Port(rawValue: address.port) else { throw TransferError("Invalid port") }
         let conn = NWConnection(host: NWEndpoint.Host(address.host), port: port, using: .udp)
         defer { conn.cancel() }
         return try await TorrentTimeout.run(timeout) {
-            // 超时 / 取消时要让续体结束：取消连接会触发 .cancelled
+            // On timeout / cancellation the continuation must finish: cancelling the connection triggers .cancelled
             try await withTaskCancellationHandler { try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
                 let once = OnceFlag()
                 conn.stateUpdateHandler = { state in
@@ -76,7 +76,7 @@ public struct SystemTorrentNetwork: TorrentNetwork {
                         })
                         conn.receiveMessage { data, _, _, error in
                             guard once.claim() else { return }
-                            if let data, !data.isEmpty { cont.resume(returning: data) } else { cont.resume(throwing: error ?? TransferError("UDP 无响应")) }
+                            if let data, !data.isEmpty { cont.resume(returning: data) } else { cont.resume(throwing: error ?? TransferError("No UDP response")) }
                         }
                     case .failed(let error):
                         if once.claim() { cont.resume(throwing: error) }
@@ -114,8 +114,8 @@ final class NWPeerStream: PeerStream, @unchecked Sendable {
         } } onCancel: { [conn] in conn.cancel() }
     }
 
-    /// 对方不读（接收窗口满）时 send 的回调可能一直不来：限时，并在取消时断开连接让回调带错误返回，
-    /// 否则这个 peer 的任务永远结束不了，暂停 / 取消 BT 下载会一直卡住
+    /// When the other side doesn't read (receive window full), send's callback may never come: time-limit it, and on cancellation close the connection so the callback returns with an error,
+    /// otherwise this peer's task never finishes and pausing / cancelling the BT download hangs forever
     func send(_ data: Data) async throws {
         try await TorrentTimeout.run(60) { [conn] in
             try await withTaskCancellationHandler {
@@ -153,7 +153,7 @@ final class NWPeerStream: PeerStream, @unchecked Sendable {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
                 conn.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, complete, error in
                     if let data, !data.isEmpty { cont.resume(returning: data) } else if let error { cont.resume(throwing: error) } else if complete {
-                        cont.resume(throwing: TransferError("peer 断开了连接"))
+                        cont.resume(throwing: TransferError("Peer closed the connection"))
                     } else {
                         cont.resume(returning: Data())
                     }
@@ -167,7 +167,7 @@ final class NWPeerStream: PeerStream, @unchecked Sendable {
     func close() { conn.cancel() }
 }
 
-/// 回调只放行第一次
+/// Let the callback through only the first time
 final class OnceFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var done = false
@@ -181,14 +181,14 @@ final class OnceFlag: @unchecked Sendable {
 }
 #endif
 
-/// 没有 Network.framework 的平台（Linux 测试）：BT 下载不可用
+/// Platforms without Network.framework (Linux tests): BT downloads unavailable
 public struct UnavailableTorrentNetwork: TorrentNetwork {
     public init() {}
     public func connect(_ address: PeerAddress, timeout: TimeInterval) async throws -> PeerStream {
-        throw TransferError("当前平台不支持 BT 下载")
+        throw TransferError("BT downloads aren't supported on this platform")
     }
     public func udpRequest(_ address: PeerAddress, payload: Data, timeout: TimeInterval) async throws -> Data {
-        throw TransferError("当前平台不支持 BT 下载")
+        throw TransferError("BT downloads aren't supported on this platform")
     }
 }
 

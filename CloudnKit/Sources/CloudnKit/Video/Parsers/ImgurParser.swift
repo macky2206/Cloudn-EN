@@ -1,10 +1,10 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 imgur 解析。
+// Based on yt-dlp's (Unlicense) imgur parser.
 import Foundation
 
-/// Imgur：公开接口 api.imgur.com/post/v1/{media|albums}/<id>（网页版自带的 client_id）。
-/// 单图 / 单视频 / 相册 / 画廊帖都取原始文件（图片原图、gifv 对应的 mp4）。
-/// i.imgur.com 的直链要带 `Accept: */*`，否则会被重定向到网页。
+/// Imgur: the public API api.imgur.com/post/v1/{media|albums}/<id> (with the website's own client_id).
+/// Single images / single videos / albums / gallery posts all take the original files (original images, mp4 for gifv).
+/// i.imgur.com direct links need `Accept: */*`, otherwise they redirect to the web page.
 struct ImgurParser: VideoParser {
     let platform = VideoPlatform.imgur
 
@@ -26,13 +26,13 @@ struct ImgurParser: VideoParser {
             kind = detected.kind
             id = detected.id
         }
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 Imgur 图片或相册 ID") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize an Imgur image or album ID in the link") }
         let data: JSON
         switch kind {
         case "album":
             data = try await fetch("albums", id: id)
         case "gallery":
-            // 画廊帖可能只是一张图：相册接口 404 时退回单媒体接口
+            // A gallery post may be a single image: fall back to the single-media API when the album API returns 404
             do {
                 data = try await fetch("albums", id: id)
             } catch let e as VideoParseError where e.kind == .notFound {
@@ -42,7 +42,7 @@ struct ImgurParser: VideoParser {
             data = try await fetch("media", id: id)
         }
         let items = Self.items(data)
-        if items.isEmpty { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        if items.isEmpty { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         return build(data: data, id: id, items: items, link: link)
     }
 
@@ -53,12 +53,12 @@ struct ImgurParser: VideoParser {
         let r = try await OverseasHTTP.send(.get(url, headers: headers), site: "Imgur")
         switch r.status {
         case 200: break
-        case 404: throw VideoParseError(.notFound, "Imgur 内容不存在或已删除（HTTP 404）")
-        case 403: throw VideoParseError(.blocked, "Imgur 拒绝了请求（HTTP 403），所在地区可能无法访问 Imgur")
-        case 429: throw VideoParseError(.blocked, "Imgur 请求过于频繁（HTTP 429），请稍后重试")
-        default: throw VideoParseError(.unknown, "Imgur 接口请求失败（HTTP \(r.status)）")
+        case 404: throw VideoParseError(.notFound, "The Imgur content doesn't exist or was deleted (HTTP 404)")
+        case 403: throw VideoParseError(.blocked, "Imgur rejected the request (HTTP 403); Imgur may be inaccessible from your region")
+        case 429: throw VideoParseError(.blocked, "Too many requests to Imgur (HTTP 429); try again later")
+        default: throw VideoParseError(.unknown, "Imgur API request failed (HTTP \(r.status))")
         }
-        guard let json = r.json, json.isObject else { throw VideoParseError(.unknown, "Imgur 接口返回的不是合法 JSON") }
+        guard let json = r.json, json.isObject else { throw VideoParseError(.unknown, "The Imgur API didn't return valid JSON") }
         return json
     }
 
@@ -84,9 +84,9 @@ struct ImgurParser: VideoParser {
                                 text: text, timestamp: Self.parseTime(data["created_at"].string), url: url, medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// 链接 → (album|gallery|media, id)；供 Reddit 等转交时使用
+    /// Link → (album|gallery|media, id); used when handed over from Reddit and others
     static func detect(_ url: String) -> (kind: String, id: String)? {
         if let id = albumRx.first(in: url) { return ("album", id) }
         if let id = galleryRx.first(in: url) { return ("gallery", id) }
@@ -94,7 +94,7 @@ struct ImgurParser: VideoParser {
         return nil
     }
 
-    /// 接口 media[] → 下载项（视频 / gifv 为 mp4，图片为原图）
+    /// API media[] → download items (mp4 for video / gifv, originals for images)
     static func items(_ data: JSON) -> [Item] {
         var out: [Item] = []
         for m in data["media"].array {
@@ -115,7 +115,7 @@ struct ImgurParser: VideoParser {
         return out
     }
 
-    /// ISO 8601（可带毫秒）→ 秒
+    /// ISO 8601 (optionally with milliseconds) → seconds
     static func parseTime(_ s: String) -> Int64 {
         guard !s.isEmpty else { return 0 }
         let f = ISO8601DateFormatter()

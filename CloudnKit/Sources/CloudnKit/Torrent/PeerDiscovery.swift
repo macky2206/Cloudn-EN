@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// tracker 公告（HTTP / UDP）
+/// Tracker announce (HTTP / UDP)
 enum TrackerClient {
     struct Announce {
         var infoHash: [UInt8]
@@ -9,16 +9,16 @@ enum TrackerClient {
         var port: UInt16 = 6881
         var downloaded: Int64 = 0
         var left: Int64 = 0
-        var event: Int32 = 2 // UDP：0 无 / 1 完成 / 2 开始 / 3 停止
+        var event: Int32 = 2 // UDP: 0 none / 1 completed / 2 started / 3 stopped
     }
 
     static func announce(_ tracker: String, _ a: Announce, network: TorrentNetwork, client: HTTPClient) async throws -> [PeerAddress] {
         let lower = tracker.lowercased()
         if lower.hasPrefix("udp://") {
-            guard let address = udpAddress(tracker) else { throw TransferError("tracker 地址无效") }
+            guard let address = udpAddress(tracker) else { throw TransferError("Invalid tracker address") }
             return try await announceUDP(address, a, network: network)
         }
-        guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else { throw TransferError("不支持的 tracker") }
+        guard lower.hasPrefix("http://") || lower.hasPrefix("https://") else { throw TransferError("Unsupported tracker") }
         var request = HTTPRequest.get(httpURL(tracker, a), headers: [("User-Agent", "Cloudn/1.0")])
         request.timeout = 15
         let r = try await client.send(request)
@@ -33,7 +33,7 @@ enum TrackerClient {
             "&downloaded=\(a.downloaded)&left=\(a.left)&compact=1&numwant=200\(event)"
     }
 
-    /// 原始字节逐个百分号编码（只保留不需要编码的字符）
+    /// Percent-encode raw bytes one by one (keeping only characters that need no encoding)
     static func percent(_ bytes: [UInt8]) -> String {
         bytes.map { b -> String in
             let c = Character(UnicodeScalar(b))
@@ -44,7 +44,7 @@ enum TrackerClient {
 
     static func parseHTTPResponse(_ body: Data) throws -> [PeerAddress] {
         let v = try Bencode.decode(body)
-        if let reason = v["failure reason"]?.string { throw TransferError("tracker：\(reason)") }
+        if let reason = v["failure reason"]?.string { throw TransferError("tracker: \(reason)") }
         var peers: [PeerAddress] = []
         if let compact = v["peers"]?.data {
             peers += PeerAddress.compact(compact)
@@ -62,7 +62,7 @@ enum TrackerClient {
         return PeerAddress(host: host, port: UInt16(port))
     }
 
-    /// BEP 15：先 connect 拿 connection_id，再 announce
+    /// BEP 15: connect first to get a connection_id, then announce
     static func announceUDP(_ address: PeerAddress, _ a: Announce, network: TorrentNetwork) async throws -> [PeerAddress] {
         let tid1 = UInt32.random(in: 0...UInt32.max)
         let connectResp = [UInt8](try await network.udpRequest(address, payload: udpConnect(tid1), timeout: 8))
@@ -77,7 +77,7 @@ enum TrackerClient {
     }
 
     static func parseUDPConnect(_ b: [UInt8], transaction: UInt32) throws -> UInt64 {
-        guard b.count >= 16, PeerWire.readBE32(b, 0) == 0, PeerWire.readBE32(b, 4) == transaction else { throw TransferError("UDP tracker 连接失败") }
+        guard b.count >= 16, PeerWire.readBE32(b, 0) == 0, PeerWire.readBE32(b, 4) == transaction else { throw TransferError("UDP tracker connection failed") }
         return PeerWire.readBE64(b, 8)
     }
 
@@ -91,15 +91,15 @@ enum TrackerClient {
     }
 
     static func parseUDPAnnounce(_ b: [UInt8], transaction: UInt32) throws -> [PeerAddress] {
-        guard b.count >= 8, PeerWire.readBE32(b, 4) == transaction else { throw TransferError("UDP tracker 响应无效") }
+        guard b.count >= 8, PeerWire.readBE32(b, 4) == transaction else { throw TransferError("Invalid UDP tracker response") }
         let action = PeerWire.readBE32(b, 0)
-        if action == 3 { throw TransferError("tracker：\(String(decoding: b[8...], as: UTF8.self))") }
-        guard action == 1, b.count >= 20 else { throw TransferError("UDP tracker 响应无效") }
+        if action == 3 { throw TransferError("tracker: \(String(decoding: b[8...], as: UTF8.self))") }
+        guard action == 1, b.count >= 20 else { throw TransferError("Invalid UDP tracker response") }
         return PeerAddress.compact(Data(b[20...]))
     }
 }
 
-/// DHT（BEP 5）：只做 get_peers 迭代查找，不对外提供节点服务
+/// DHT (BEP 5): only iterative get_peers lookups, no node service offered
 actor DHTLookup {
     struct Node: Hashable {
         let id: [UInt8]
@@ -113,7 +113,7 @@ actor DHTLookup {
     private let network: TorrentNetwork
     private let target: [UInt8]
     private let nodeId: [UInt8]
-    /// 上一轮查到的近邻，下一次查找从这里继续（不必每次都从引导节点开始）
+    /// Neighbors found last round; the next lookup continues from here (no need to start from bootstrap nodes every time)
     private var known: [Node] = []
 
     init(network: TorrentNetwork, infoHash: [UInt8]) {
@@ -122,8 +122,8 @@ actor DHTLookup {
         nodeId = (0..<20).map { _ in UInt8.random(in: 0...255) }
     }
 
-    /// 一次迭代查找：每轮并发问 8 个离目标最近、还没问过的节点；查到的 peer 边找边回调
-    /// 返回本次有回应的节点数（诊断用）
+    /// One iterative lookup: each round asks 8 not-yet-asked nodes closest to the target in parallel; peers are reported as they're found
+    /// Returns the number of nodes that responded this time (for diagnostics)
     @discardableResult
     func findPeers(rounds: Int = 12, onPeers: @escaping @Sendable ([PeerAddress]) async -> Void) async -> Int {
         var responded = 0
@@ -183,7 +183,7 @@ actor DHTLookup {
 
     static func parseResponse(_ data: Data) throws -> DHTResponse {
         let v = try Bencode.decode(data)
-        guard v["y"]?.string == "r", let r = v["r"] else { throw TransferError("DHT 响应无效") }
+        guard v["y"]?.string == "r", let r = v["r"] else { throw TransferError("Invalid DHT response") }
         var out = DHTResponse()
         for value in r["values"]?.list ?? [] {
             if let d = value.data { out.peers += PeerAddress.compact(d) }
@@ -200,7 +200,7 @@ actor DHTLookup {
         return out
     }
 
-    /// XOR 距离比较：a 是否比 b 更接近 target
+    /// XOR distance comparison: whether a is closer to target than b
     static func closer(_ a: [UInt8], than b: [UInt8], to target: [UInt8]) -> Bool {
         for i in 0..<min(20, min(a.count, b.count)) {
             let da = a[i] ^ target[i], db = b[i] ^ target[i]

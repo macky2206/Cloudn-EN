@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 xinpianchang 与 parse-video（MIT，wujunwei928/parse-video）的 xinpianchang 解析。
+// Based on yt-dlp's (Unlicense) xinpianchang and parse-video's (MIT, wujunwei928/parse-video) xinpianchang parsers.
 import Foundation
 
-/// 新片场：作品页 www.xinpianchang.com/a{id} 的 `__NEXT_DATA__` → props.pageProps.detail.video（vid + appKey），
-/// 再请求 `mod-api.xinpianchang.com/mod/api/v2/media/{vid}?appKey=…` 取 resource：
-/// progressive（整段 mp4，取最高清；不带 Range 头会 403）优先，其次 hls。
-/// 接口失败时退回页面内嵌的 detail.video.content.progressive。
+/// Xinpianchang: the post page www.xinpianchang.com/a{id}'s `__NEXT_DATA__` → props.pageProps.detail.video (vid + appKey),
+/// then request `mod-api.xinpianchang.com/mod/api/v2/media/{vid}?appKey=…` for resource:
+/// progressive (whole mp4, highest quality; 403 without a Range header) first, then hls.
+/// If the API fails, fall back to detail.video.content.progressive embedded in the page.
 struct XinpianchangParser: VideoParser {
     let platform = VideoPlatform.xinpianchang
 
@@ -18,11 +18,11 @@ struct XinpianchangParser: VideoParser {
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let id = link.id
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法识别新片场链接") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Unrecognized Xinpianchang link") }
         let pageURL = "https://www.xinpianchang.com/\(id)"
-        let html = try await VideoHTTP.getText(pageURL, headers: pageHeaders, what: "新片场作品页")
+        let html = try await VideoHTTP.getText(pageURL, headers: pageHeaders, what: "Xinpianchang post page")
         guard let detail = Self.detail(fromHTML: html) else {
-            throw VideoParseError(.notFound, "新片场页面里没有作品数据（作品可能已删除或设为私密）")
+            throw VideoParseError(.notFound, "No post data in the Xinpianchang page (the post may have been deleted or made private)")
         }
         let video = detail["video"]
         var resource = JSON(nil)
@@ -30,18 +30,18 @@ struct XinpianchangParser: VideoParser {
         let vid = video["vid"].string
         if !vid.isEmpty {
             let api = "https://mod-api.xinpianchang.com/mod/api/v2/media/\(vid)?appKey=\(video["appKey"].string.urlQueryEncoded)"
-            if let payload = try? await VideoHTTP.getJSON(api, headers: pageHeaders, what: "新片场视频") {
+            if let payload = try? await VideoHTTP.getJSON(api, headers: pageHeaders, what: "Xinpianchang video") {
                 data = payload["data"]
                 resource = data["resource"]
             }
         }
         var variants = Self.variants(resource)
         if variants.isEmpty { variants = Self.variants(video["content"]) }
-        guard !variants.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !variants.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
 
         let title = detail["title"].string.nilIfBlank ?? data["title"].string
         let base = FileNames.base(title, fallback: "xinpianchang_\(id)")
-        // m3u8 不能带 Range 头
+        // m3u8 must not have a Range header
         var hlsHeaders = mediaHeaders
         hlsHeaders.removeValue(forKey: "Range")
         let medias = DomesticVariant.medias(variants.map { v in
@@ -56,7 +56,7 @@ struct XinpianchangParser: VideoParser {
                                 cover: cover, text: text, url: pageURL, medias: medias)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func detail(fromHTML html: String) -> JSON? {
         let rx = Rx(#"<script[^>]*\bid\s*=\s*["']__NEXT_DATA__["'][^>]*>(.*?)</script>"#, ignoreCase: true, dotAll: true)
@@ -65,7 +65,7 @@ struct XinpianchangParser: VideoParser {
         return detail.isObject ? detail : nil
     }
 
-    /// 各档：默认档同 bestResource；整段 mp4 有多档时其余按高度、文件大小降序列出
+    /// Each quality: the default matches bestResource; when the whole mp4 has several qualities, the rest are listed by height then file size, descending
     static func variants(_ resource: JSON) -> [DomesticVariant] {
         guard let best = bestResource(resource) else { return [] }
         if best.isHLS { return [DomesticVariant(url: best.url, label: best.quality, isHLS: true)] }
@@ -83,7 +83,7 @@ struct XinpianchangParser: VideoParser {
         return DomesticVariant.normalized([first] + rest.map(variant))
     }
 
-    /// progressive 取最高（高度、文件大小），没有则用 hls
+    /// progressive takes the highest (height, file size), otherwise use hls
     static func bestResource(_ resource: JSON) -> (url: String, isHLS: Bool, quality: String)? {
         var best: JSON?
         for p in resource["progressive"].array where !p["url"].string.isEmpty {

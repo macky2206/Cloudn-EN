@@ -1,26 +1,26 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 Bob Jenkins 的 ISAAC64（公有领域）与公开的视频号加密方案（WechatSphDecrypt：首 128KB 与 ISAAC64 密钥流异或）。
+// Based on Bob Jenkins' ISAAC64 (public domain) and the public WeChat Channels encryption scheme (WechatSphDecrypt: the first 128KB XORed with an ISAAC64 keystream).
 import Foundation
 
-/// 微信视频号加密视频的解密。
+/// Decryption of encrypted WeChat Channels videos.
 ///
-/// 客户端内（带 `decodeKey` 的）视频文件只加密开头 `limit` 字节（固定 131072 = 128KB）：
-/// 以 decodeKey（十进制 UInt64）作 ISAAC64 种子 seed[0]、其余为 0 做 randinit，
-/// 按标准 ISAAC64 从 255 号往 0 号倒序取数，每个 UInt64 按大端展开成 8 字节密钥流，与文件逐字节异或。
-/// 异或是对称的：同一函数既加密也解密。
+/// In-client video files (with a `decodeKey`) only encrypt the first `limit` bytes (fixed at 131072 = 128KB):
+/// randinit ISAAC64 with decodeKey (decimal UInt64) as seed[0] and the rest 0,
+/// draw numbers from index 255 down to 0 as in standard ISAAC64, expand each UInt64 big-endian into 8 keystream bytes, and XOR with the file byte by byte.
+/// XOR is symmetric: the same function encrypts and decrypts.
 ///
-/// 注意：经腾讯元宝 + finder-preview 拿到的分享直链（WxChannelsParser 的来源）是网页可直接播放的明文流，
-/// 不需要解密；这里只为可能出现的 decodeKey 备用。
+/// Note: share direct links obtained via Tencent Yuanbao + finder-preview (WxChannelsParser's source) are plaintext streams playable in a browser
+/// and need no decryption; this is only a fallback for a decodeKey that may appear.
 public enum WxChannelsCrypto {
-    /// 视频号加密区长度
+    /// Length of the WeChat Channels encrypted region
     public static let defaultLimit = 131072
 
-    /// 解析 decodeKey（十进制字符串，可能超出 Int64 范围）
+    /// Parse decodeKey (decimal string, may exceed Int64 range)
     public static func parseKey(_ text: String) -> UInt64? {
         UInt64(text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
-    /// 密钥流前 count 字节
+    /// First count bytes of the keystream
     public static func keystream(key: UInt64, count: Int) -> [UInt8] {
         guard count > 0 else { return [] }
         var rng = WxChannelsISAAC64(seed: key)
@@ -38,7 +38,7 @@ public enum WxChannelsCrypto {
         return out
     }
 
-    /// 原地解密：data 是文件里从 offset 开始的一段（整文件时 offset = 0），只处理文件位置 < limit 的字节
+    /// Decrypt in place: data is a slice of the file starting at offset (offset = 0 for the whole file); only bytes at file positions < limit are processed
     public static func decrypt(_ data: inout Data, key: UInt64, limit: Int = defaultLimit, offset: Int = 0) {
         guard !data.isEmpty, limit > 0, offset >= 0, offset < limit else { return }
         let end = min(limit, offset + data.count)
@@ -51,7 +51,7 @@ public enum WxChannelsCrypto {
         }
     }
 
-    /// decodeKey 为字符串时的便捷版本；key 不是合法的十进制 UInt64 时不动数据并返回 false
+    /// Convenience version taking decodeKey as a string; if key isn't a valid decimal UInt64, data is left alone and false is returned
     @discardableResult
     public static func decrypt(_ data: inout Data, key: String, limit: Int = defaultLimit, offset: Int = 0) -> Bool {
         guard let k = parseKey(key) else { return false }
@@ -60,7 +60,7 @@ public enum WxChannelsCrypto {
     }
 }
 
-/// 标准 ISAAC64（RANDSIZL = 8），只把 randrsl[0] 设为种子
+/// Standard ISAAC64 (RANDSIZL = 8), with only randrsl[0] set to the seed
 struct WxChannelsISAAC64 {
     private var rsl = [UInt64](repeating: 0, count: 256)
     private var mm = [UInt64](repeating: 0, count: 256)
@@ -87,7 +87,7 @@ struct WxChannelsISAAC64 {
         cnt = 255
     }
 
-    /// 倒序消费 rsl[255] … rsl[0]，用完再生成一轮
+    /// Consume rsl[255] … rsl[0] in reverse, generating a new round when used up
     mutating func next() -> UInt64 {
         let r = rsl[cnt]
         if cnt == 0 {

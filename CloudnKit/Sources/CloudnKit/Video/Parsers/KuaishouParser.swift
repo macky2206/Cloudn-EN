@@ -1,12 +1,12 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 YunX（AGPL-3.0）的 KuaishouParser。
+// Based on YunX's (AGPL-3.0) KuaishouParser.
 import Foundation
 
-/// 快手：移动端作品页 SSR 的 window.INIT_STATE（作品 id → 作品数据），视频 + 图集。
-/// UA 必须是 iPhone + Referer v.kuaishou.com，桌面 UA 拿到的是没有 INIT_STATE 的 SPA 页。
+/// Kuaishou: the mobile post page's SSR window.INIT_STATE (post id → post data), video + gallery.
+/// The UA must be iPhone + Referer v.kuaishou.com; a desktop UA gets the SPA page without INIT_STATE.
 struct KuaishouParser: VideoParser {
     let platform = VideoPlatform.kuaishou
-    /// 主页批量的回退路线（GraphQL 直连被要求验证时用页面自己的请求）；单作品解析用不到
+    /// Fallback route for profile batches (uses the page's own requests when direct GraphQL is asked to verify); not used for single posts
     let extractor: WebPageExtractor?
 
     init(extractor: WebPageExtractor? = nil) {
@@ -17,16 +17,16 @@ struct KuaishouParser: VideoParser {
         if link.kind == "profile" { return try await parseProfile(link.id, cookie: cookie) }
         var headers = ["User-Agent": VideoHTTP.uaIPhone, "Referer": "https://v.kuaishou.com/"]
         if !cookie.isEmpty { headers["Cookie"] = cookie }
-        // 入口页（短链 / short-video / f/码）先跟随一次重定向到真正的作品页
+        // Entry pages (short link / short-video / f/code) first follow one redirect to the real post page
         let first = (try? await VideoHTTP.expandRedirect(link.url, headers: headers)) ?? nil
         let pageURL = (first ?? link.url).replacingOccurrences(of: "/fw/long-video/", with: "/fw/photo/")
-        // 分享的是主页（短链展开后落到 /fw/user/ 或 /profile/）
+        // A profile was shared (the short link expands to /fw/user/ or /profile/)
         if let profileID = Self.profileID(in: pageURL) { return try await parseProfile(profileID, cookie: cookie) }
-        let html = try await VideoHTTP.getText(pageURL, headers: headers, what: "快手作品页")
+        let html = try await VideoHTTP.getText(pageURL, headers: headers, what: "Kuaishou post page")
         guard let initText = VideoHTTP.extractInlineJSON(html, key: "window.INIT_STATE"), let state = JSON(text: initText) else {
-            throw VideoParseError(.unknown, "快手页面里没有作品数据（作品可能已删除或页面改版）")
+            throw VideoParseError(.unknown, "No post data in the Kuaishou page (the post may have been deleted or the page redesigned)")
         }
-        guard let photo = Self.findPhoto(state) else { throw VideoParseError(.unknown, "快手页面里没有作品数据") }
+        guard let photo = Self.findPhoto(state) else { throw VideoParseError(.unknown, "No post data in the Kuaishou page") }
 
         let id = link.id.isEmpty ? (Rx(#"/photo/([A-Za-z\d]+)"#).first(in: pageURL) ?? "") : link.id
         let title = photo["caption"].string
@@ -45,7 +45,7 @@ struct KuaishouParser: VideoParser {
             timestamp: photo["timestamp"].int64 / 1000, url: link.url, medias: medias)
     }
 
-    /// 取第一个含 photo 的 value（JSON 对象无序，优先挑带视频/图集的那条）
+    /// Take the first value containing photo (JSON objects are unordered, so prefer the one with video/gallery)
     static func findPhoto(_ state: JSON) -> JSON? {
         let photos = state.keys.sorted().map { state[$0]["photo"] }.filter { $0.isObject }
         return photos.first(where: { !$0["mainMvUrls"].array.isEmpty || $0["ext_params"]["atlas"].isObject }) ?? photos.first
@@ -55,7 +55,7 @@ struct KuaishouParser: VideoParser {
         nodes.map { $0["url"].string }.first(where: { !$0.isEmpty })
     }
 
-    /// manifest / manifestH265 里的一档（adaptationSet[].representation[]，与 AcFun 的 ksPlayJson 同构）
+    /// One quality from manifest / manifestH265 (adaptationSet[].representation[], same shape as AcFun's ksPlayJson)
     struct Rendition: Equatable {
         let url: String
         let label: String
@@ -65,7 +65,7 @@ struct KuaishouParser: VideoParser {
         let size: Int64
     }
 
-    /// 作品数据里各档清晰度：短边高的在前，同分辨率 H.264 在前、码率高的在前
+    /// Qualities in the post data: higher short side first; at the same resolution H.264 first, then higher bitrate first
     static func renditions(_ photo: JSON) -> [Rendition] {
         var out: [Rendition] = []
         for (key, hevc) in [("manifest", false), ("manifestH265", true)] {
@@ -92,8 +92,8 @@ struct KuaishouParser: VideoParser {
         }
     }
 
-    /// 视频的各档：默认仍是 mainMvUrls 的首个地址（与以前一致），manifest 里的其余各档排在后面；
-    /// 同一文件换了 CDN 域名或签名参数也算重复（按路径比）
+    /// Video qualities: the default is still the first mainMvUrls address (as before), with the other manifest qualities after it;
+    /// the same file with a different CDN domain or signature parameters also counts as a duplicate (compared by path)
     static func videoVariants(_ photo: JSON, main: String) -> [DomesticVariant] {
         let reps = renditions(photo)
         let mainKey = pathKey(main)
@@ -103,7 +103,7 @@ struct KuaishouParser: VideoParser {
         for r in reps where seen.insert(pathKey(r.url)).inserted {
             others.append(DomesticVariant(url: r.url, label: r.label, size: r.size))
         }
-        let defaultLabel = matched?.label ?? (others.isEmpty ? "" : "默认")
+        let defaultLabel = matched?.label ?? (others.isEmpty ? "" : "Default")
         return [DomesticVariant(url: main, label: defaultLabel, size: matched?.size ?? -1)] + others
     }
 

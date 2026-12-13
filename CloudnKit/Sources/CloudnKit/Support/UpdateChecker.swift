@@ -1,51 +1,51 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// 新版本信息（来自 GitHub Releases）
+/// New version info (from GitHub Releases)
 public struct AppRelease: Equatable, Sendable, Identifiable {
     public var id: String { tag }
-    /// 纯数字版本号（1.3.0）
+    /// Numeric version (1.3.0)
     public let version: String
-    /// 完整标签（去掉 v 前缀，保留 -beta.1 之类的后缀）：「忽略此版本」按它记，预发布版与正式版不会互相挡住
+    /// Full tag (v prefix removed, suffixes like -beta.1 kept): "Ignore This Version" records this, so prereleases and releases don't block each other
     public let tag: String
     public let name: String
     public let notes: String
     public let pageURL: String
-    /// 未签名 IPA 的下载地址（没有附件为空）
+    /// Download URL of the unsigned IPA (empty if there's no asset)
     public let ipaURL: String
     public let publishedAt: String
-    /// 预发布版（测试版）
+    /// Prerelease (beta)
     public let isPrerelease: Bool
-    /// IPA 附件大小（字节）；没有附件为 0
+    /// IPA asset size (bytes); 0 if there's no asset
     public var ipaSize: Int64 = 0
 }
 
-/// 检查更新：读取 GitHub 仓库的最新正式版，与当前版本号比较
+/// Check for updates: read the GitHub repo's latest release and compare with the current version
 public enum UpdateChecker {
     public static let repository = "mengangs/Cloudn"
 
-    /// 有更新返回新版本，已是最新返回 nil。includePrerelease 为 true 时预发布版也算
+    /// Returns the new version if there's an update, nil if already up to date. When includePrerelease is true, prereleases count too
     public static func check(current: String, includePrerelease: Bool = false, client: HTTPClient = .shared,
                              apiBase: String = "https://api.github.com") async throws -> AppRelease? {
         let headers = [("Accept", "application/vnd.github+json"), ("User-Agent", "Cloudn-iOS")]
-        // releases/latest 只返回最新正式版；要包含预发布版就取列表自己挑
+        // releases/latest only returns the latest stable release; to include prereleases, fetch the list and pick
         let path = includePrerelease ? "releases?per_page=20" : "releases/latest"
         let r = try await client.send(.get("\(apiBase)/repos/\(repository)/\(path)", headers: headers))
-        if r.status == 404 { return nil }   // 还没有发布过正式版
-        guard r.isSuccess, let json = r.json else { throw CloudnError("检查更新失败（HTTP \(r.status)）") }
+        if r.status == 404 { return nil }   // no stable release published yet
+        guard r.isSuccess, let json = r.json else { throw CloudnError("Failed to check for updates (HTTP \(r.status))") }
         let release: AppRelease?
         if json.isArray {
             release = newest(json.array.filter { !$0["draft"].bool }.map(parse), includePrerelease: includePrerelease)
         } else if json.isObject {
             release = parse(json)
         } else {
-            throw CloudnError("检查更新失败：响应格式异常")
+            throw CloudnError("Failed to check for updates: unexpected response format")
         }
         guard let release, isNewer(release.version, than: current) else { return nil }
         return release
     }
 
-    /// 版本号最大的一个（不含预发布版时先过滤掉）
+    /// The one with the highest version (prereleases filtered out first when excluded)
     static func newest(_ releases: [AppRelease], includePrerelease: Bool) -> AppRelease? {
         releases.filter { includePrerelease || !$0.isPrerelease }
             .filter { !$0.version.isEmpty }
@@ -63,15 +63,15 @@ public enum UpdateChecker {
                           isPrerelease: json["prerelease"].bool, ipaSize: asset?["size"].int64 ?? 0)
     }
 
-    /// 去掉 v 前缀与 -beta 之类的后缀
+    /// Remove the v prefix and suffixes like -beta
     static func normalize(_ tag: String) -> String {
         var s = tag.trimmed
         if s.first == "v" || s.first == "V" { s.removeFirst() }
         return String(s.prefix { $0.isNumber || $0 == "." })
     }
 
-    /// 按数字段逐段比较（1.10.0 > 1.9.3，缺的段按 0）；数字相同时正式版高于预发布版，
-    /// 两个预发布版按后缀里的数字比较（1.3.0-beta.2 > 1.3.0-beta.1）
+    /// Compare numeric components one by one (1.10.0 > 1.9.3, missing components count as 0); with equal numbers, a release beats a prerelease,
+    /// and two prereleases compare by the number in the suffix (1.3.0-beta.2 > 1.3.0-beta.1)
     public static func isNewer(_ candidate: String, than current: String) -> Bool {
         let a = normalize(candidate).split(separator: ".").map { Int($0) ?? 0 }
         let b = normalize(current).split(separator: ".").map { Int($0) ?? 0 }
@@ -92,7 +92,7 @@ public enum UpdateChecker {
         }
     }
 
-    /// 版本号后面的预发布后缀（-beta.1），没有为空串
+    /// The prerelease suffix after the version (-beta.1), empty if none
     static func suffix(_ tag: String) -> String {
         var s = tag.trimmed
         if s.first == "v" || s.first == "V" { s.removeFirst() }

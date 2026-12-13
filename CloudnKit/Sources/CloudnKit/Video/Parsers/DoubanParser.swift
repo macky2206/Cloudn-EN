@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 douban 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) douban parser.
 import Foundation
 
-/// 豆瓣小组话题：移动版内部接口 `m.douban.com/rexxar/api/v2/group/topic/{id}`（必须带 UA，否则 418）。
-/// 视频取 video_info.video_url；图片取 photos[].image.large（缺失退回 normal），动图取等效的 mp4。
-/// 图床有防盗链：下载必须带 Referer `https://www.douban.com/`。
-/// 分享短链 douc.cc / doubanapp/dispatch 在解析器内自行展开（kind = "share"）。
+/// Douban group topics: the mobile internal API `m.douban.com/rexxar/api/v2/group/topic/{id}` (UA required, otherwise 418).
+/// Video from video_info.video_url; images from photos[].image.large (falling back to normal), animated images take the equivalent mp4.
+/// The image host has hotlink protection: downloads must carry Referer `https://www.douban.com/`.
+/// Short share links douc.cc / doubanapp/dispatch are expanded inside the parser (kind = "share").
 struct DoubanParser: VideoParser {
     let platform = VideoPlatform.douban
 
@@ -17,7 +17,7 @@ struct DoubanParser: VideoParser {
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         var id = link.id
         if link.kind == "share" {
-            // douc.cc 短码：用捕获到的短码重建（分享文案里链接后常紧跟中文）
+            // douc.cc short code: rebuild from the captured code (links in share messages are often followed directly by Chinese text)
             let start = (link.url.contains("douc.cc") && !link.id.isEmpty) ? "https://douc.cc/\(link.id)" : link.url
             id = try await resolveShare(start)
         }
@@ -26,7 +26,7 @@ struct DoubanParser: VideoParser {
         if !cookie.isEmpty { headers.append(("Cookie", cookie)) }
         let r = try await VideoHTTP.send(.get("https://m.douban.com/rexxar/api/v2/group/topic/\(id)", headers: headers))
         guard r.status == 200 else { throw Self.apiError(status: r.status, body: r.json) }
-        guard let data = r.json, data.isObject else { throw VideoParseError(.unknown, "豆瓣话题返回的不是合法 JSON") }
+        guard let data = r.json, data.isObject else { throw VideoParseError(.unknown, "The Douban topic didn't return valid JSON") }
         return try build(data, id: id)
     }
 
@@ -41,9 +41,9 @@ struct DoubanParser: VideoParser {
         for (i, photo) in Self.photos(data).enumerated() {
             let name = "\(base)_\(i + 1).\(photo.ext)"
             medias.append(VideoMedia(url: photo.url, kind: photo.animated ? .video : .image, fileName: name,
-                                     headers: mediaHeaders, quality: photo.animated ? "动图" : "大图"))
+                                     headers: mediaHeaders, quality: photo.animated ? "Animated" : "Large"))
         }
-        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        guard !medias.isEmpty else { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         let author = data["author"]
         let cover = data["video_info"]["cover_url"].string.nilIfBlank ?? (medias.first(where: { $0.kind == .image })?.url ?? "")
         return VideoParseResult(platform: platform, title: title, author: author["name"].string, avatar: author["avatar"].string,
@@ -59,12 +59,12 @@ struct DoubanParser: VideoParser {
             current = next
         }
         if let id = Self.topicID(in: current) { return id }
-        throw VideoParseError(.unsupported, "暂不支持该豆瓣链接，目前仅支持小组话题")
+        throw VideoParseError(.unsupported, "This Douban link isn't supported yet; only group topics are supported")
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
-    /// /group/topic/<id> 与 /topic/<id> 同一套 ID；dispatch 链接的 uri 参数里也可能直接带着
+    /// /group/topic/<id> and /topic/<id> share the same IDs; dispatch links may also carry it directly in the uri parameter
     static func topicID(in url: String) -> String? {
         if let id = Rx(#"douban\.com/(?:group/)?topic/(\d+)"#, ignoreCase: true).first(in: url) { return id }
         let decoded = url.removingPercentEncoding ?? url
@@ -76,11 +76,11 @@ struct DoubanParser: VideoParser {
         let msg = body?["msg"].string ?? ""
         let detail: String
         if !localized.isEmpty {
-            detail = "豆瓣：\(localized)"
+            detail = "Douban: \(localized)"
         } else if !msg.isEmpty {
-            detail = "获取豆瓣话题失败：\(msg)"
+            detail = "Failed to get Douban topic: \(msg)"
         } else {
-            detail = "获取豆瓣话题失败（HTTP \(status)）"
+            detail = "Failed to get Douban topic (HTTP \(status))"
         }
         switch status {
         case 404, 410: return VideoParseError(.notFound, detail)
@@ -95,7 +95,7 @@ struct DoubanParser: VideoParser {
         let animated: Bool
     }
 
-    /// 动图的 large 是体积极大的原始 GIF，改取豆瓣同时给的 mp4
+    /// An animated image's large is a huge original GIF, so take the mp4 Douban also provides
     static func photos(_ data: JSON) -> [Photo] {
         var result: [Photo] = []
         for photo in data["photos"].array {

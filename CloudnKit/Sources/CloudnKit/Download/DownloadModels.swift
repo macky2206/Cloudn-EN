@@ -228,6 +228,13 @@ public struct DownloadItem: Codable, Identifiable, Sendable, Hashable {
 
     public var displayName: String { request.fileName }
 
+    /// An unfinished task for the same file (same name and folder): a new link for it can continue this task instead of adding a second copy
+    public func isUnfinishedCopy(of other: DownloadRequest) -> Bool {
+        if case .torrent = other.kind { return false }
+        return status != .completed && !other.url.isEmpty
+            && request.fileName == other.fileName && request.folder == other.folder
+    }
+
     /// 0...1; nil when total size is unknown
     public var fraction: Double? {
         if status == .completed { return 1 }

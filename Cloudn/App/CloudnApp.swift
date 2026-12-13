@@ -57,6 +57,16 @@ struct RootView: View {
                              set: { model.availableUpdate = $0 })) {
             UpdateSheet(release: $0).presentationDetents([.medium, .large])
         }
+        .alert("Already in Downloads", isPresented: Binding(get: { !model.downloads.duplicates.isEmpty }, set: { _ in })) {
+            Button("Update Link") { model.downloads.resolveDuplicates(updateLink: true) }
+            Button("Download Again") { model.downloads.resolveDuplicates(updateLink: false, downloadAgain: true) }
+            Button("Cancel", role: .cancel) { model.downloads.resolveDuplicates(updateLink: false) }
+        } message: {
+            let list = model.downloads.duplicates
+            Text(list.count == 1
+                 ? "\"\(list[0].existing.displayName)\" is already in the list and not finished. Continue it with the new link, keeping what's downloaded?"
+                 : "\(list.count) files are already in the list and not finished. Continue them with the new links, keeping what's downloaded?")
+        }
     }
 }
 

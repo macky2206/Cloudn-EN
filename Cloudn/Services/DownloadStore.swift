@@ -98,7 +98,32 @@ final class DownloadStore {
         return platform.rawValue + "|" + id
     }
 
+    /// New downloads whose file is already in the list unfinished: the user picks between updating that task's link and downloading a second copy
+    private(set) var duplicates: [(existing: DownloadItem, request: DownloadRequest)] = []
+
     func enqueue(_ request: DownloadRequest) {
+        if let existing = items.first(where: { $0.isUnfinishedCopy(of: request) }) {
+            duplicates.append((existing, request))
+            return
+        }
+        add(request)
+    }
+
+    /// Answer for all pending duplicates at once (a batch can raise several): update links, download again, or drop them (both false)
+    func resolveDuplicates(updateLink: Bool, downloadAgain: Bool = false) {
+        let pending = duplicates
+        duplicates = []
+        for (existing, request) in pending {
+            if updateLink {
+                background.cancel(itemId: existing.id)
+                Task { await engine.replaceLink(existing.id, url: request.url, headers: request.headers, kind: request.kind) }
+            } else if downloadAgain {
+                add(request)
+            }
+        }
+    }
+
+    private func add(_ request: DownloadRequest) {
         // Only request notification permission when "Download complete notifications" is on (the permission prompt also briefly makes the app inactive)
         if UserDefaults.standard.bool(forKey: "notifyOnFinish") { Notifier.requestAuthorizationIfNeeded() }
         Task { await engine.enqueue(request) }

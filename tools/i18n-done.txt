@@ -77,6 +77,7 @@ CloudnKit/Sources/CloudnKit/Share/C139.swift
 CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift
 CloudnKit/Sources/CloudnKit/Share/CtFile.swift
 CloudnKit/Sources/CloudnKit/Share/DriveManager.swift
+CloudnKit/Sources/CloudnKit/Share/Dropbox.swift
 CloudnKit/Sources/CloudnKit/Share/GoogleDrive.swift
 CloudnKit/Sources/CloudnKit/Share/GoogleDriveAPI.swift
 CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift
@@ -87,6 +88,7 @@ CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift
 CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift
+CloudnKit/Sources/CloudnKit/Share/QuarkFamily.swift
 CloudnKit/Sources/CloudnKit/Share/QuarkKouling.swift
 CloudnKit/Sources/CloudnKit/Share/QuarkOffline.swift
 CloudnKit/Sources/CloudnKit/Share/ShareLinkParser.swift
@@ -178,6 +180,7 @@ CloudnKit/Sources/CloudnKit/Video/Parsers/XiaoheiheParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/XiaohongshuParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/XinpianchangParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeCollections.swift
+CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeParser.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSignature.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSolverScripts.swift
 CloudnKit/Sources/CloudnKit/Video/Parsers/ZhihuParser.swift

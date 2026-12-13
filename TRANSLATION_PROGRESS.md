@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**214 / 302 files done · 4968 / 8744 source lines (56.8%)**
+**217 / 302 files done · 5230 / 8744 source lines (59.8%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -101,7 +101,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/Cloud189Drive.swift` | 46 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/CtFile.swift` | 27 | 2 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/DriveManager.swift` | 54 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/Dropbox.swift` | 89 | 89 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/Dropbox.swift` | 89 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/GoogleDrive.swift` | 37 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/GoogleDriveAPI.swift` | 54 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/GuangYa.swift` | 90 | 90 | ⬜ todo |
@@ -117,7 +117,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/PasswordLogin.swift` | 94 | 94 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/PikPak.swift` | 95 | 95 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift` | 38 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/QuarkFamily.swift` | 86 | 86 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/QuarkFamily.swift` | 86 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/QuarkKouling.swift` | 45 | 4 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/QuarkOffline.swift` | 49 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/ShareLinkParser.swift` | 10 | 3 | ✅ done |
@@ -210,7 +210,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/XiaohongshuParser.swift` | 39 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/XinpianchangParser.swift` | 14 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeCollections.swift` | 37 | 1 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeParser.swift` | 87 | 87 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeParser.swift` | 87 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSignature.swift` | 25 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/YouTubeSolverScripts.swift` | 11 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Video/Parsers/ZhihuParser.swift` | 58 | 4 | ✅ done |

@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 夸克 / UC 网盘分享解析。两者是同一套 clouddrive 接口，只在域名、pr 参数、UA 与少量字段上不同。
-// 协议细节参考 YunX（AGPL-3.0）的 QuarkApi / UCApi 及其仓库层实现。
-// 我的网盘管理参考 YunX（AGPL-3.0）的 QuarkApi / UCApi 云盘接口与 QuarkCloudViewModel / UCCoudViewModel。
+// Quark / UC Drive share parsing. Both use the same clouddrive API, differing only in domains, the pr parameter, UA and a few fields.
+// Protocol details based on YunX's (AGPL-3.0) QuarkApi / UCApi and their repository layer.
+// My Drive management based on YunX's (AGPL-3.0) QuarkApi / UCApi drive APIs and QuarkCloudViewModel / UCCoudViewModel.
 import Foundation
 
 public struct QuarkFamilyConfig: Sendable {
@@ -11,9 +11,9 @@ public struct QuarkFamilyConfig: Sendable {
     let account: AccountKind
     let apiBase: String
     let prQuery: String
-    /// 登录态接口与下载用 UA
+    /// UA for logged-in APIs and downloads
     let apiUA: String
-    /// 游客取链 / 游客下载用 UA（UC 的游客链路风控更严，需客户端 UA + Sec-Ch-Ua）
+    /// UA for guest link fetching / guest downloads (UC's guest path has stricter risk control and needs the client UA + Sec-Ch-Ua)
     let guestUA: String
     let guestSecChUa: String?
     let webOrigin: String
@@ -21,9 +21,9 @@ public struct QuarkFamilyConfig: Sendable {
     let listing: Listing
     let pageSize: Int
     let downloadURL: String
-    /// 登录态下载是否需要带 Origin
+    /// Whether logged-in downloads need Origin
     let downloadOrigin: Bool
-    /// 免转存取链失败时能否回退「转存到临时目录再取链」
+    /// Whether to fall back to "save to a temp folder, then fetch the link" when save-free link fetching fails
     let transferFallback: Bool
     let accountInfoURL: String
 
@@ -65,9 +65,9 @@ public struct QuarkFamilyConfig: Sendable {
         accountInfoURL: "https://drive.uc.cn/account/info"
     )
 
-    /// 登录页（WebView 登录用）
+    /// Login page (for WebView login)
     public var loginURL: String { platform == .quark ? "https://pan.quark.cn/?fr=pc&platform=pc" : "https://drive.uc.cn/" }
-    /// 登录页 WebView UA（PC 版页面）
+    /// Login page WebView UA (desktop page)
     public var loginUserAgent: String {
         platform == .quark
             ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 QuarkPC/6.0.8.649"
@@ -82,8 +82,8 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
     let client: HTTPClient
     private let state = State()
 
-    static let tempDirName = "Cloudn临时转存"
-    /// __puus 约 3 小时过期，提前到 90 分钟主动续期
+    static let tempDirName = "Cloudn temp saves"
+    /// __puus expires in about 3 hours; renew proactively at 90 minutes
     static let refreshInterval: TimeInterval = 90 * 60
     static let trackedCookies: Set<String> = ["__puus", "__pus"]
 
@@ -128,12 +128,12 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         return c
     }
 
-    /// 关键 Cookie 字段缺失即视为未登录
+    /// Missing key cookie fields means not signed in
     public static func isValidCookie(_ cookie: String) -> Bool {
         cookie.contains("__pus=")
     }
 
-    // MARK: 会话与列表
+    // MARK: Session and listing
 
     public func openSession(_ share: ParsedShare, pwd: String?) async throws -> ShareSession {
         let cookie = await loginCookie()
@@ -141,9 +141,9 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         for (k, v) in config.tokenExtra { body[k] = v }
         let data = try await callData(.postJSON(url("/1/clouddrive/share/sharepage/token"), body, headers: apiHeaders(cookie)), cookie: cookie)
         let stoken = data["stoken"].string
-        guard !stoken.isEmpty else { throw CloudnError("未获取到分享凭证") }
+        guard !stoken.isEmpty else { throw CloudnError("Couldn't get the share token") }
         let title = data["title"].string
-        return ShareSession(platform: platform, shareId: share.shareId, stoken: stoken, title: title.isEmpty ? config.platform.displayName + "分享" : title)
+        return ShareSession(platform: platform, shareId: share.shareId, stoken: stoken, title: title.isEmpty ? config.platform.displayName + " share" : title)
     }
 
     public func list(_ session: ShareSession, dirId: String) async throws -> [ShareFile] {
@@ -169,7 +169,7 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
             req = .get(url("/1/clouddrive/share/sharepage/detail", q),
                        headers: apiHeaders(cookie) + [("Origin", config.webOrigin), ("Referer", config.referer)])
         case .transferShareDetail:
-            // UC 必须用 transfer_share/detail（带 stoken）：返回的 share_fid_token 与 stoken 绑定，取链才能过校验
+            // UC must use transfer_share/detail (with stoken): the returned share_fid_token is bound to stoken, so link fetching passes verification
             let q = "&entry=ft&pwd_id=\(session.shareId)&pdir_fid=\(dirId)&fetch_file_list=1&passcode=" +
                 "&_page=\(page)&_size=\(config.pageSize)&_fetch_total=1&_fetch_task=1&_fetch_share=1&_sort=" +
                 "&stoken=\(session.stoken.urlQueryEncoded)"
@@ -191,14 +191,14 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         }
     }
 
-    // MARK: 取直链
+    // MARK: Fetching direct links
 
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
         guard let cookie = await freshCookie() else { return try await guestLink(session, file: file) }
 
         if config.platform == .uc, FileNames.kind(of: file.name) == .video,
            let preview = try? await ucVideoPreview(session, file: file, cookie: cookie) {
-            // UC 非会员下载视频会被换成宣传片；分享态 video_preview 给的是原画直链
+            // UC replaces videos with a promo for non-members; the share-state video_preview gives the original-quality direct link
             return preview
         }
         if !options.directFirst && config.transferFallback {
@@ -208,12 +208,12 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
             return try await shareLinkWithoutSave(session, file: file, cookie: cookie)
         } catch {
             guard config.transferFallback else { throw error }
-            // 个别分享类型服务端要求先转存再取链
+            // Some share types require saving before fetching the link
             return try await transferAndLink(session, file: file, cookie: cookie)
         }
     }
 
-    /// 登录态免转存取链：分享凭证直接换直链，不在用户网盘留临时目录
+    /// Logged-in save-free link fetching: the share token is exchanged directly for a direct link, leaving no temp folder in the user's drive
     private func shareLinkWithoutSave(_ session: ShareSession, file: ShareFile, cookie: String) async throws -> DownloadLink {
         var body: [String: Any] = ["fids": [file.fid], "fids_token": [file.token], "pwd_id": session.shareId, "stoken": session.stoken]
         if config.platform == .quark {
@@ -225,13 +225,13 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         let current = await freshCookieNoRefresh() ?? cookie
         return try parseLink(r, file: file, headers: loginDownloadHeaders(current)) { code, message in
             switch code {
-            case 31001: return "\(self.config.platform.displayName)登录态已失效，请到「我的」页重新登录"
+            case 31001: return "\(self.config.platform.displayName) login expired; sign in again on the \"Me\" tab"
             default: return message
             }
         }
     }
 
-    /// 游客取链：同一个 download 端点，不带账号 Cookie；服务端随响应下发游客态 __pugs，下载必须带上它
+    /// Guest link fetching: the same download endpoint without the account cookie; the server issues a guest __pugs with the response, which downloads must carry
     private func guestLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
         var body: [String: Any] = ["fids": [file.fid], "fids_token": [file.token], "pwd_id": session.shareId, "stoken": session.stoken]
         if config.platform == .quark {
@@ -243,7 +243,7 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         if let sec = config.guestSecChUa { headers.append(("Sec-Ch-Ua", sec)) }
         if !cached.isEmpty { headers.append(("Cookie", cached)) }
         let r = try await client.send(.postJSON(config.downloadURL, body, headers: headers))
-        // 直链与同一次响应下发的 __pugs 绑定，优先用本次的值
+        // The direct link is bound to the __pugs issued in the same response, so prefer this one
         let pugs = r.cookie("__pugs").map { "__pugs=\($0)" } ?? cached
         if !pugs.isEmpty { await state.setPugs(pugs) }
         var dl: [String: String] = ["User-Agent": config.guestUA, "Referer": config.referer]
@@ -253,11 +253,11 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         return try parseLink(r, file: file, headers: dl) { code, message in
             switch code {
             case 23018: return self.config.platform == .quark
-                ? "该文件超出游客可下载的大小上限（夸克约 50MB），请先登录夸克网盘"
-                : "该文件超出游客可下载的大小上限，请先登录\(name)"
-            case 31001: return "该分享需要登录\(name)后才能下载"
-            case 14001: return "分享已失效或提取码有误，请重新解析"
-            case 41020: return "文件令牌已过期，请重新解析分享"
+                ? "This file exceeds the guest download size limit (about 50MB for Quark); sign in to Quark Drive first"
+                : "This file exceeds the guest download size limit; sign in to \(name) first"
+            case 31001: return "This share requires signing in to \(name) to download"
+            case 14001: return "The share expired or the access code is wrong; resolve again"
+            case 41020: return "The file token expired; resolve the share again"
             default: return message
             }
         }
@@ -276,7 +276,7 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
                             headers: loginDownloadHeaders(cookie))
     }
 
-    /// 夸克兜底：转存到「Cloudn临时转存/tr_<唯一>」→ 取直链；唯一子目录绕开转存去重（否则会拿到已删 fid）
+    /// Quark fallback: save to "Cloudn temp saves/tr_<unique>" → fetch the direct link; the unique subfolder avoids save deduplication (which would return a deleted fid)
     private func transferAndLink(_ session: ShareSession, file: ShareFile, cookie: String) async throws -> DownloadLink {
         let base = try await ensureTempDir(cookie: cookie)
         let subName = "tr_\(Int(Date().timeIntervalSince1970 * 1000))_\(Int.random(in: 0..<1_000_000))"
@@ -296,7 +296,7 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         return try await createFolder(Self.tempDirName, parent: "0", cookie: cookie)
     }
 
-    /// 个人网盘某目录下的子文件夹（file/sort 分页）
+    /// Subfolders of a folder in the personal drive (paged via file/sort)
     private func personalFolders(_ parent: String, cookie: String) async throws -> [ShareFile] {
         var all: [ShareFile] = []
         for page in 1...50 {
@@ -314,7 +314,7 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         return all
     }
 
-    /// sharepage/save + 轮询任务；同一批文件必须来自同一个父目录。返回转存后的第一个 fid
+    /// sharepage/save + poll the task; one batch of files must come from the same parent folder. Returns the first saved fid
     private func saveShare(_ session: ShareSession, files: [ShareFile], parent: String, to target: String,
                            cookie: String, attempts: Int) async throws -> String {
         let save = try await callData(.postJSON(url("/1/clouddrive/share/sharepage/save"), [
@@ -322,9 +322,9 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
             "to_pdir_fid": target, "fid_list": files.map(\.fid), "fid_token_list": files.map(\.token), "scene": "link"
         ], headers: apiHeaders(cookie)), cookie: cookie)
         let taskId = save["task_id"].string
-        guard !taskId.isEmpty else { throw CloudnError("转存失败") }
+        guard !taskId.isEmpty else { throw CloudnError("Save failed") }
         guard let savedFid = try await pollSaveTask(taskId, cookie: cookie, attempts: attempts) else {
-            throw CloudnError("转存仍在进行，请稍后到\(config.platform.displayName)里查看")
+            throw CloudnError("The save is still in progress; check \(config.platform.displayName) later")
         }
         return savedFid
     }
@@ -334,7 +334,7 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
             "pdir_fid": parent, "file_name": name, "dir_path": "", "dir_init_lock": false
         ], headers: apiHeaders(cookie)), cookie: cookie)
         let fid = data["fid"].string
-        guard !fid.isEmpty else { throw CloudnError("创建临时目录失败") }
+        guard !fid.isEmpty else { throw CloudnError("Failed to create the temp folder") }
         return fid
     }
 
@@ -352,7 +352,7 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         return nil
     }
 
-    /// 下载完成后删除临时转存子目录（连同其中文件）；失败不影响下载结果
+    /// Delete the temporary save subfolder (with its files) after the download finishes; failure doesn't affect the download
     public func cleanup(token: String) async {
         guard !token.isEmpty, let cookie = await loginCookie() else { return }
         _ = try? await client.send(.postJSON(url("/1/clouddrive/file/delete", "&uc_param_str="), [
@@ -360,17 +360,17 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         ], headers: apiHeaders(cookie)))
     }
 
-    // MARK: 账号
+    // MARK: Account
 
-    /// 校验 Cookie 并返回昵称；无效返回 nil
+    /// Validate the cookie and return the nickname; nil if invalid
     public func fetchNickname(cookie: String) async -> String? {
         guard let r = try? await client.send(.get(config.accountInfoURL, headers: [("Cookie", cookie), ("User-Agent", config.apiUA)])),
               r.isSuccess, let json = r.json, json["success"].bool else { return nil }
         let name = json["data"]["nickname"].string
-        return name.isEmpty ? "\(config.platform.displayName)用户" : name
+        return name.isEmpty ? "\(config.platform.displayName) user" : name
     }
 
-    /// 返回 __puus 未过期的 Cookie：超过刷新间隔就剥掉 __puus 请求 /config，让服务端重新下发；并发请求合并为一次
+    /// Returns a cookie whose __puus hasn't expired: past the refresh interval, strip __puus and request /config so the server issues a new one; concurrent requests are merged into one
     func freshCookie() async -> String? {
         guard let cookie = await loginCookie() else { return nil }
         await state.refreshIfNeeded(interval: Self.refreshInterval) { [self] in
@@ -387,14 +387,14 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
 
     private func freshCookieNoRefresh() async -> String? { await loginCookie() }
 
-    /// 响应若续期了 __puus/__pus，合并后回写账号
+    /// If the response renewed __puus/__pus, merge and write back to the account
     private func absorbCookies(_ r: HTTPResponse, cookie: String?) async {
         guard let cookie, !r.cookies.isEmpty else { return }
         let merged = CookieUtil.merge(cookie, with: r.cookies, tracked: Self.trackedCookies)
         if merged != cookie { await credentials.updateCookie(merged, replacing: cookie, for: config.account) }
     }
 
-    // MARK: 请求构造与响应解析
+    // MARK: Request construction and response parsing
 
     private func apiHeaders(_ cookie: String?) -> [(String, String)] {
         var h: [(String, String)] = [("User-Agent", config.apiUA)]
@@ -408,36 +408,36 @@ public final class QuarkFamilyResolver: ShareResolver, @unchecked Sendable {
         return h
     }
 
-    /// 通用响应：status == 200 才算成功，返回 data；失败透传服务端 message（如「提取码错误」）
+    /// Common response: only status == 200 counts as success, returning data; on failure the server message is passed through (like 「提取码错误」, wrong access code)
     private func callData(_ req: HTTPRequest, cookie: String?) async throws -> JSON {
         let r = try await client.send(req)
         await absorbCookies(r, cookie: cookie)
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
         guard json["status"].int == 200 else {
             let msg = json["message"].string
-            throw CloudnError(msg.isEmpty ? "请求失败（HTTP \(r.status)）" : msg, code: json["code"].int)
+            throw CloudnError(msg.isEmpty ? "Request failed (HTTP \(r.status))" : msg, code: json["code"].int)
         }
         return json["data"]
     }
 
     private func parseLink(_ r: HTTPResponse, file: ShareFile, headers: [String: String],
                            message: (Int, String) -> String) throws -> DownloadLink {
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
         let code = json["code"].int
         if json["status"].int != 200 && code != 0 {
             let m = json["message"].string
-            throw CloudnError(message(code, m.isEmpty ? "获取下载链接失败" : m), code: code)
+            throw CloudnError(message(code, m.isEmpty ? "Failed to get the download link" : m), code: code)
         }
         let item = json["data"][0]
         let link = item["download_url"].string
-        guard !link.isEmpty else { throw CloudnError("未返回下载链接") }
+        guard !link.isEmpty else { throw CloudnError("No download link returned") }
         let name = item.string("file_name", "filename")
         return DownloadLink(fileName: name.isEmpty ? file.name : name, url: link,
                             size: item["size"].int64 > 0 ? item["size"].int64 : file.size, headers: headers)
     }
 }
 
-// MARK: - 转存到我的网盘
+// MARK: - Save to My Drive
 
 extension QuarkFamilyResolver: ShareSaver {
     public var rootFolderId: String { "0" }
@@ -449,7 +449,7 @@ extension QuarkFamilyResolver: ShareSaver {
 
     public func save(_ session: ShareSession, files: [ShareFile], to folderId: String) async throws {
         guard let cookie = await freshCookie() else { throw config.platform.loginRequired }
-        // 同一次 save 只能是同一个父目录下的条目
+        // One save can only contain entries from the same parent folder
         for (parent, group) in Dictionary(grouping: files, by: \.parentId) {
             for start in stride(from: 0, to: group.count, by: 100) {
                 let batch = Array(group[start..<min(start + 100, group.count)])
@@ -459,16 +459,16 @@ extension QuarkFamilyResolver: ShareSaver {
     }
 }
 
-// MARK: - 我的网盘管理
+// MARK: - My Drive management
 
 extension QuarkFamilyConfig {
-    /// UC 云盘页（列表 / 容量 / 个人盘下载兜底）用 uc-cloud-drive 客户端 UA；夸克沿用 apiUA
+    /// UC drive pages (list / quota / personal drive download fallback) use the uc-cloud-drive client UA; Quark keeps apiUA
     var driveUA: String {
         platform == .uc
             ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) uc-cloud-drive/1.6.1 Chrome/100.0.4896.160 Electron/18.3.5.16-b62cf9c50d Safari/537.36 Channel/ucpan_other_ch"
             : apiUA
     }
-    /// 夸克文件管理接口带 uc_param_str，UC 不带
+    /// Quark's file management APIs carry uc_param_str; UC's don't
     var manageExtra: String { platform == .quark ? "&uc_param_str=" : "" }
 }
 
@@ -492,18 +492,18 @@ extension QuarkFamilyResolver: DriveManager {
     }
 
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹不能直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         guard let cookie = await freshCookie() else { throw config.platform.loginRequired }
         if config.platform == .uc, FileNames.kind(of: file.name) == .video,
            let preview = try? await ucVideoLinkViaShare(file, cookie: cookie) {
-            // UC 非会员下载视频会被换成宣传片：自动建 1 天分享，走分享态 video_preview 拿原画直链
+            // UC replaces videos with a promo for non-members: automatically create a 1-day share and use the share-state video_preview for the original-quality direct link
             return preview
         }
         do {
             return try await personalLink(file, cookie: cookie)
         } catch {
             guard config.platform == .uc else { throw error }
-            // UC 回退个人云盘通道
+            // UC falls back to the personal drive channel
             return try await ucCloudLink(file, cookie: cookie)
         }
     }
@@ -535,15 +535,15 @@ extension QuarkFamilyResolver: DriveManager {
         _ = try await waitTask(data["task_id"].string, cookie: cookie, attempts: 10)
     }
 
-    /// 无提取码的分享
+    /// Share without an access code
     public func createShare(_ files: [ShareFile], expiry: ShareExpiry) async throws -> DriveShareLink {
-        guard !files.isEmpty else { throw CloudnError("请选择要分享的文件") }
+        guard !files.isEmpty else { throw CloudnError("Select files to share") }
         let expiredType = try Self.expiredType(expiry)
         guard let cookie = await freshCookie() else { throw config.platform.loginRequired }
         let shareId = try await createShareId(files, expiredType: expiredType, cookie: cookie)
         let info = try await shareInfo(shareId, cookie: cookie)
         let link = info["share_url"].string
-        guard !link.isEmpty else { throw CloudnError("未返回分享链接") }
+        guard !link.isEmpty else { throw CloudnError("No share link returned") }
         return DriveShareLink(url: link, pwd: info["passcode"].string)
     }
 
@@ -557,9 +557,9 @@ extension QuarkFamilyResolver: DriveManager {
         return Self.parseQuota(json)
     }
 
-    // MARK: 管理辅助
+    // MARK: Management helpers
 
-    /// file/sort 查询串（夸克另带 uc_param_str / fetch_all_file / fetch_risk_file_name）
+    /// file/sort query string (Quark also carries uc_param_str / fetch_all_file / fetch_risk_file_name)
     static func driveListQuery(_ config: QuarkFamilyConfig, parent: String, page: Int) -> String {
         if config.platform == .quark {
             return "&uc_param_str=&pdir_fid=\(parent.urlQueryEncoded)&_page=\(page)&_size=100&_fetch_total=1" +
@@ -578,20 +578,20 @@ extension QuarkFamilyResolver: DriveManager {
         }
     }
 
-    /// /1/clouddrive/share 请求体；url_type 1=无提取码，expired_type 1永久/2一天/3七天/4三十天
-    /// expired_type：1 永久、2 一天、3 七天、4 三十天
+    /// /1/clouddrive/share request body; url_type 1 = no access code, expired_type 1 never / 2 one day / 3 seven days / 4 thirty days
+    /// expired_type: 1 never, 2 one day, 3 seven days, 4 thirty days
     static func expiredType(_ expiry: ShareExpiry) throws -> Int {
         switch expiry.days {
         case 0: return 1
         case 1: return 2
         case 7: return 3
         case 30: return 4
-        default: throw CloudnError("该网盘不支持「\(expiry.label)」的分享有效期")
+        default: throw CloudnError("This drive doesn't support a share expiry of \"\(expiry.label)\"")
         }
     }
 
     static func shareCreateBody(_ platform: SharePlatform, fids: [String], title: String, expiredType: Int) -> [String: Any] {
-        var body: [String: Any] = ["fid_list": fids, "title": title.nilIfBlank ?? "分享文件", "url_type": 1, "expired_type": expiredType]
+        var body: [String: Any] = ["fid_list": fids, "title": title.nilIfBlank ?? "Shared files", "url_type": 1, "expired_type": expiredType]
         if platform == .uc {
             body["public_search"] = 1
         } else {
@@ -601,10 +601,10 @@ extension QuarkFamilyResolver: DriveManager {
     }
 
     static func shareTitle(_ files: [ShareFile]) -> String {
-        files.count == 1 ? files[0].name : "分享 \(files.count) 个文件"
+        files.count == 1 ? files[0].name : "Share of \(files.count) files"
     }
 
-    /// /1/clouddrive/member：data.use_capacity / total_capacity
+    /// /1/clouddrive/member: data.use_capacity / total_capacity
     static func parseQuota(_ json: JSON) -> DriveQuota? {
         let data = json["data"]
         guard data.isObject, data.has("total_capacity") else { return nil }
@@ -615,7 +615,7 @@ extension QuarkFamilyResolver: DriveManager {
         [("Cookie", cookie), ("User-Agent", config.driveUA), ("Origin", config.webOrigin), ("Referer", config.referer)]
     }
 
-    /// 个人盘取链：download 接口只带 fids（夸克同转存兜底那一路；UC 为 entry=ft 高速通道）
+    /// Personal drive links: the download API with only fids (Quark: the same path as the save fallback; UC: the entry=ft high-speed channel)
     private func personalLink(_ file: ShareFile, cookie: String) async throws -> DownloadLink {
         let r = try await client.send(.postJSON(config.downloadURL, ["fids": [file.fid]], headers: apiHeaders(cookie)))
         await absorbCookies(r, cookie: cookie)
@@ -623,7 +623,7 @@ extension QuarkFamilyResolver: DriveManager {
         return try parseLink(r, file: file, headers: loginDownloadHeaders(current)) { _, m in m }
     }
 
-    /// UC 个人云盘下载通道（非 entry=ft）
+    /// UC personal drive download channel (not entry=ft)
     private func ucCloudLink(_ file: ShareFile, cookie: String) async throws -> DownloadLink {
         let r = try await client.send(.postJSON(url("/1/clouddrive/file/download", "&sys=win32&ve=1.6.1"), ["fids": [file.fid]], headers: [
             ("Cookie", cookie), ("User-Agent", config.driveUA), ("Origin", config.webOrigin), ("Referer", config.referer),
@@ -634,10 +634,10 @@ extension QuarkFamilyResolver: DriveManager {
         return try parseLink(r, file: file, headers: loginDownloadHeaders(current)) { _, m in m }
     }
 
-    /// UC 视频：建 1 天无提取码分享 → share/password 取 pwd_id → 分享解析 → video_preview 原画直链
+    /// UC video: create a 1-day share without an access code → share/password for pwd_id → parse the share → video_preview original-quality direct link
     private func ucVideoLinkViaShare(_ file: ShareFile, cookie: String) async throws -> DownloadLink? {
         let shareId = try await createShareId([file], expiredType: 2, cookie: cookie)
-        // share_id 是内部 id，分享解析要用对外的 pwd_id
+        // share_id is the internal id; share parsing needs the public pwd_id
         let info = try? await shareInfo(shareId, cookie: cookie)
         let pwdId = info?["pwd_id"].string.nilIfBlank ?? shareId
         let session = try await openSession(ParsedShare(shareId: pwdId, pwd: nil, platform: config.platform, url: ""), pwd: nil)
@@ -647,25 +647,25 @@ extension QuarkFamilyResolver: DriveManager {
         return DownloadLink(fileName: file.name, url: link.url, size: link.size, headers: link.headers)
     }
 
-    /// 创建分享是异步任务：拿 task_id 轮询到 share_id
+    /// Creating a share is an async task: poll task_id until share_id
     private func createShareId(_ files: [ShareFile], expiredType: Int, cookie: String) async throws -> String {
         let body = Self.shareCreateBody(config.platform, fids: files.map(\.fid), title: Self.shareTitle(files), expiredType: expiredType)
         let data = try await callData(.postJSON(url("/1/clouddrive/share", config.manageExtra), body, headers: apiHeaders(cookie)), cookie: cookie)
         let taskId = data["task_id"].string
-        guard !taskId.isEmpty else { throw CloudnError("创建分享失败") }
-        guard let task = try await waitTask(taskId, cookie: cookie, attempts: 15) else { throw CloudnError("创建分享超时，请稍后重试") }
+        guard !taskId.isEmpty else { throw CloudnError("Failed to create the share") }
+        guard let task = try await waitTask(taskId, cookie: cookie, attempts: 15) else { throw CloudnError("Creating the share timed out; try again later") }
         let shareId = task["share_id"].string
-        guard !shareId.isEmpty else { throw CloudnError("创建分享失败：未返回分享 id") }
+        guard !shareId.isEmpty else { throw CloudnError("Failed to create the share: no share id returned") }
         return shareId
     }
 
-    /// share/password：share_id → share_url / passcode / pwd_id
+    /// share/password: share_id → share_url / passcode / pwd_id
     private func shareInfo(_ shareId: String, cookie: String) async throws -> JSON {
         try await callData(.postJSON(url("/1/clouddrive/share/password", config.manageExtra), ["share_id": shareId],
                                      headers: apiHeaders(cookie)), cookie: cookie)
     }
 
-    /// 轮询 /1/clouddrive/task 直到完成，返回任务 data；超时返回 nil；task_id 为空直接返回 nil
+    /// Poll /1/clouddrive/task until done, returning the task data; nil on timeout; nil right away if task_id is empty
     private func waitTask(_ taskId: String, cookie: String, attempts: Int) async throws -> JSON? {
         guard !taskId.isEmpty else { return nil }
         for _ in 0..<attempts {
@@ -680,13 +680,13 @@ extension QuarkFamilyResolver: DriveManager {
     }
 }
 
-// MARK: - 上传到我的网盘（参考 OpenList drivers/quark_uc，AGPL-3.0）
+// MARK: - Upload to My Drive (based on OpenList drivers/quark_uc, AGPL-3.0)
 
 extension QuarkFamilyResolver: DriveUploader {
     static let ossUA = "aliyun-sdk-js/6.6.1 Chrome 98.0.4758.80 on Windows 10 64-bit"
     static let uploadMime = "application/octet-stream"
 
-    /// upload/pre → update/hash（秒传）→ 每片向服务端要 OSS 签名再 PUT → 合并（带回调）→ upload/finish
+    /// upload/pre → update/hash (instant upload) → for each chunk ask the server for an OSS signature, then PUT → merge (with callback) → upload/finish
     public func upload(_ file: URL, name: String, to folderId: String, progress: UploadProgress) async throws {
         guard let cookie = await freshCookie() else { throw config.platform.loginRequired }
         let size = FileChunks.size(of: file)
@@ -728,7 +728,7 @@ extension QuarkFamilyResolver: DriveUploader {
                                             body: .file(file, offset: part.offset, length: part.length)) { done in
                 progress(.uploading, Double(base + done) / Double(max(1, size)))
             }
-            guard r.isSuccess, let etag = r.header("ETag") else { throw CloudnError("上传分片失败（HTTP \(r.status)）") }
+            guard r.isSuccess, let etag = r.header("ETag") else { throw CloudnError("Chunk upload failed (HTTP \(r.status))") }
             etags.append(etag)
             sent += part.length
         }
@@ -747,11 +747,11 @@ extension QuarkFamilyResolver: DriveUploader {
                                                                  ("Content-Type", "application/xml"), ("Referer", config.referer),
                                                                  ("x-oss-callback", callback), ("x-oss-date", t), ("x-oss-user-agent", Self.ossUA)]),
                                            body: .data(Data(xml.utf8)))
-        guard done.isSuccess else { throw CloudnError("合并分片失败（HTTP \(done.status)）") }
+        guard done.isSuccess else { throw CloudnError("Merging chunks failed (HTTP \(done.status))") }
         _ = try await callRaw(.postJSON(url("/1/clouddrive/file/upload/finish"), ["obj_key": ticket.objectKey, "task_id": taskId],
                                         headers: headers), cookie: cookie)
         progress(.finishing, 1)
-        // 服务端异步落库，稍等再刷新列表
+        // The server stores asynchronously; wait a moment before refreshing the list
         try? await Task.sleep(nanoseconds: 1_000_000_000)
     }
 
@@ -767,24 +767,24 @@ extension QuarkFamilyResolver: DriveUploader {
         var objectURL: String { "https://\(bucket).\(host)/\(UploadUtil.encodePath(objectKey))" }
     }
 
-    /// 服务端签名：把要签的串交给 upload/auth，拿回 Authorization
+    /// Server-side signing: hand the string to sign to upload/auth and get Authorization back
     private func ossAuth(_ meta: String, ticket: OSSTicket, taskId: String, cookie: String, headers: [(String, String)]) async throws -> String {
         let json = try await callRaw(.postJSON(url("/1/clouddrive/file/upload/auth"),
                                                ["auth_info": ticket.authInfo, "auth_meta": meta, "task_id": taskId], headers: headers),
                                      cookie: cookie)
         let key = json["data"]["auth_key"].string
-        guard !key.isEmpty else { throw CloudnError("获取上传签名失败") }
+        guard !key.isEmpty else { throw CloudnError("Failed to get the upload signature") }
         return key
     }
 
-    /// 和 callData 一样校验 status，但返回整个响应（分片大小在顶层 metadata 里）
+    /// Checks status like callData but returns the whole response (the chunk size is in top-level metadata)
     private func callRaw(_ req: HTTPRequest, cookie: String) async throws -> JSON {
         let r = try await client.send(req)
         await absorbCookies(r, cookie: cookie)
-        guard let json = r.json, json.isObject else { throw CloudnError("响应解析失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the response (HTTP \(r.status))") }
         guard json["status"].int == 200 else {
             let msg = json["message"].string
-            throw CloudnError(msg.isEmpty ? "上传失败（HTTP \(r.status)）" : msg, code: json["code"].int)
+            throw CloudnError(msg.isEmpty ? "Upload failed (HTTP \(r.status))" : msg, code: json["code"].int)
         }
         return json
     }

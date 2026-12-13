@@ -4,32 +4,32 @@ import SwiftUI
 import UIKit
 import WebKit
 
-/// 网页里抓到的一条媒体地址
+/// One media URL caught in a web page
 struct SniffedMedia: Identifiable, Equatable {
     enum Kind { case hls, video, audio }
     let id = UUID()
     let url: String
     let kind: Kind
-    /// 发现它时所在的页面（下载时作 Referer）
+    /// The page it was found on (used as Referer when downloading)
     let page: String
     let title: String
-    /// 下载前探测到的大小 / 时长 / 清晰度
+    /// Size / duration / quality probed before download
     var info: MediaProbeResult?
     var probing = true
 
-    /// 列表里显示的一行说明：清晰度 · 大小 · 时长
+    /// One line of description shown in the list: quality · size · duration
     var detail: String {
-        guard let info else { return probing ? "正在获取大小…" : "大小未知" }
+        guard let info else { return probing ? "Getting size…" : "Size unknown" }
         var parts: [String] = []
         if info.height > 0 { parts.append("\(info.height)p") }
-        if let size = info.size { parts.append((info.estimated ? "约 " : "") + ByteFormat.string(size)) }
+        if let size = info.size { parts.append((info.estimated ? "~" : "") + ByteFormat.string(size)) }
         if let d = info.duration { parts.append(Self.clock(d)) }
-        return parts.isEmpty ? "大小未知" : parts.joined(separator: " · ")
+        return parts.isEmpty ? "Size unknown" : parts.joined(separator: " · ")
     }
 
     var isPreview: Bool { info?.looksLikePreview ?? false }
 
-    /// 排序用：时长优先，其次大小
+    /// For sorting: duration first, then size
     var weight: Double { (info?.duration ?? 0) * 1_000_000_000 + Double(info?.size ?? 0) }
 
     static func clock(_ seconds: Double) -> String {
@@ -40,9 +40,9 @@ struct SniffedMedia: Identifiable, Equatable {
 
     var label: String {
         switch kind {
-        case .hls: return "m3u8 视频流"
-        case .video: return "视频"
-        case .audio: return "音频"
+        case .hls: return "m3u8 stream"
+        case .video: return "Video"
+        case .audio: return "Audio"
         }
     }
 
@@ -55,14 +55,14 @@ struct SniffedMedia: Identifiable, Equatable {
     }
 }
 
-/// 网页嗅探：在应用内打开网页，页面播放 / 请求到的音视频地址都列出来，点一下就能下载。
-/// 适合没有专门适配的网站；用 MSE 分段播放（blob: 地址）的网站抓不到完整文件，
-/// 但可以「录制视频流」：边播放边把页面喂给播放器的数据存下来。
+/// Web sniffer: opens a web page in-app and lists the audio/video URLs the page plays / requests; tap one to download.
+/// Good for sites without dedicated support; sites using MSE segmented playback (blob: URLs) can't be caught as whole files,
+/// but you can "Record Stream": the data the page feeds to its player is saved while it plays.
 struct SnifferView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var browser: SnifferBrowser
-    /// 正在准备下载的地址（取 Cookie 要等一下）：连点不重复入队
+    /// URLs being prepared for download (fetching cookies takes a moment): double taps don't queue twice
     @State private var enqueuing = Set<String>()
 
     init(url: String) {
@@ -70,7 +70,7 @@ struct SnifferView: View {
     }
 
     #if DEBUG
-    /// 截图模式：用预先放好演示结果的浏览器
+    /// Screenshot mode: uses a browser preloaded with demo results
     init(browser: SnifferBrowser) {
         _browser = State(initialValue: browser)
     }
@@ -87,47 +87,47 @@ struct SnifferView: View {
                         bottomBar
                     }
                 }
-                .navigationTitle(browser.title.isEmpty ? "网页嗅探" : browser.title)
+                .navigationTitle(browser.title.isEmpty ? "Web Sniffer" : browser.title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭") { dismiss() }
+                        Button("Close") { dismiss() }
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
-                            Button { browser.retry() } label: { Label("刷新", glyph: .refresh) }
+                            Button { browser.retry() } label: { Label("Reload", glyph: .refresh) }
                             Button {
                                 Clipboard.copy(browser.currentURL)
-                                app.show("已复制网页地址")
-                            } label: { Label("复制网页地址", glyph: .link) }
+                                app.show("Page URL copied")
+                            } label: { Label("Copy Page URL", glyph: .link) }
                             if let url = URL(string: browser.currentURL) {
-                                Button { UIApplication.shared.open(url) } label: { Label("在 Safari 中打开", glyph: .share) }
+                                Button { UIApplication.shared.open(url) } label: { Label("Open in Safari", glyph: .share) }
                             }
                         } label: {
                             IconView(.more, size: 20).foregroundStyle(Color.ink)
                         }
-                        .accessibilityLabel("更多")
+                        .accessibilityLabel("More")
                     }
                 }
                 .sheet(isPresented: $browser.showingList) { mediaList.presentationDetents([.medium, .large]) }
                 .sheet(isPresented: $browser.showingRecorder) { recorderSheet.presentationDetents([.medium, .large]) }
         }
-        // 第一次发现媒体时轻提示一下（底部按钮由灰变亮）
+        // A light haptic the first time media is found (the bottom button goes from gray to lit)
         .sensoryFeedback(.success, trigger: browser.medias.isEmpty) { wasEmpty, isEmpty in wasEmpty && !isEmpty }
-        // 关掉嗅探页时还在录制：丢弃（正在保存的不受影响），并彻底停掉网页与后台探测
+        // Still recording when the sniffer closes: discard (saving in progress is unaffected), and fully stop the web page and background probing
         .onDisappear { browser.shutdown() }
     }
 
-    /// 网页没打开（断网、地址错误、证书问题）：说明原因并给重试，免得只看到一片空白
+    /// The page didn't open (offline, wrong address, certificate problem): explain why and offer retry, instead of a blank screen
     private func loadErrorCard(_ message: String) -> some View {
         ZStack {
             Color.paper.ignoresSafeArea()
-            EmptyStateCard(icon: .warning, title: "网页打开失败", detail: message, actionTitle: "重试") { browser.retry() }
+            EmptyStateCard(icon: .warning, title: "Couldn't Open Page", detail: message, actionTitle: "Retry") { browser.retry() }
                 .padding(.horizontal, 24)
         }
     }
 
-    // MARK: 录制 MSE 视频流
+    // MARK: Recording MSE streams
 
     private var recordBar: some View {
         Button { browser.showingRecorder = true } label: {
@@ -135,17 +135,17 @@ struct SnifferView: View {
                 Image(systemName: browser.recording ? "record.circle.fill" : "record.circle")
                     .foregroundStyle(browser.recording ? Color.red : Color.clayInk)
                 if browser.recording {
-                    Text("正在录制 · " + ByteFormat.string(browser.recordedBytes))
+                    Text("Recording · " + ByteFormat.string(browser.recordedBytes))
                         .font(.subheadline.weight(.medium))
                         .monospacedDigit()
                         .foregroundStyle(Color.ink)
                 } else {
-                    Text("检测到 MSE 视频流（可录制）")
+                    Text("MSE stream detected (recordable)")
                         .font(.subheadline)
                         .foregroundStyle(Color.ink)
                 }
                 Spacer(minLength: 8)
-                Text(browser.recording ? "停止录制" : "录制视频流")
+                Text(browser.recording ? "Stop Recording" : "Record Stream")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.clayInk)
             }
@@ -164,18 +164,18 @@ struct SnifferView: View {
                     recorderStatus
                 }
                 Section {
-                    tip("1", "点「开始录制」后回到网页，从头播放到结尾。已播过一段的，先刷新网页，否则开头录不到。")
-                    tip("2", "只录网页实际加载的内容，拖动跳过的部分录不到。")
-                    tip("3", "可用播放器倍速加快录制，中途尽量别切清晰度。")
-                    tip("4", "播完点「停止并保存」，视频会出现在下载列表。单次最多 2 GB。")
+                    tip("1", "Tap \"Start Recording\", go back to the page and play from start to finish. If part was already played, reload the page first, or the beginning won't be recorded.")
+                    tip("2", "Only what the page actually loads is recorded; parts skipped by seeking aren't.")
+                    tip("3", "You can speed up recording with the player's playback speed; avoid switching quality midway.")
+                    tip("4", "When it finishes, tap \"Stop & Save\" and the video appears in the download list. At most 2 GB per recording.")
                 } header: {
-                    Text("怎么录")
+                    Text("How to Record")
                 } footer: {
-                    Text("该网站分段播放（MSE），没有可直接下载的地址，只能边播边录。录制时可关闭此面板。")
+                    Text("This site plays in segments (MSE) with no directly downloadable URL, so it can only be recorded while playing. You can close this panel while recording.")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { recorderButtons }
-            .navigationTitle("录制视频流")
+            .navigationTitle("Record Stream")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -185,30 +185,30 @@ struct SnifferView: View {
             if browser.savingRecording {
                 HStack(spacing: 8) {
                     Spinner(size: 14)
-                    Text("正在保存…").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                    Text("Saving…").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
                 }
             } else if browser.recording {
                 HStack(spacing: 6) {
                     Image(systemName: "record.circle.fill").foregroundStyle(Color.red)
-                    Text("已录制 " + ByteFormat.string(browser.recordedBytes))
+                    Text("Recorded " + ByteFormat.string(browser.recordedBytes))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(Color.ink)
                     if browser.recordedTracks > 0 {
-                        Text("· \(browser.recordedTracks) 条轨道").font(.subheadline).foregroundStyle(Color.ink2)
+                        Text("· \(browser.recordedTracks) track" + (browser.recordedTracks == 1 ? "" : "s")).font(.subheadline).foregroundStyle(Color.ink2)
                     }
                 }
                 if browser.recordCapped {
-                    Text("已达到 2 GB 上限，后面的内容不再录制，请停止并保存。")
+                    Text("Reached the 2 GB limit; further content won't be recorded. Stop and save.")
                         .font(.footnote)
                         .foregroundStyle(Color.clayInk)
                 } else if browser.recordedBytes == 0 {
-                    Text("还没有数据：请在网页里播放视频。")
+                    Text("No data yet: play the video on the page.")
                         .font(.footnote)
                         .foregroundStyle(Color.ink2)
                 }
             } else {
-                Text("检测到 MSE 视频流").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
+                Text("MSE stream detected").font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
                 if !browser.mseSummary.isEmpty {
                     Text(browser.mseSummary).font(.monoSmall).foregroundStyle(Color.ink3).lineLimit(3)
                 }
@@ -227,21 +227,21 @@ struct SnifferView: View {
     private var recorderButtons: some View {
         HStack(spacing: 12) {
             if browser.recording {
-                Button("放弃") {
+                Button("Discard") {
                     browser.cancelRecording()
-                    app.show("已放弃录制")
+                    app.show("Recording discarded")
                 }
                 .buttonStyle(PillButtonStyle(kind: .secondary, height: 44))
-                // 宽度放在标签里，胶囊才会撑满（放在按钮外面撑不开）
-                Button { saveRecording() } label: { Text("停止并保存").frame(maxWidth: .infinity) }
+                // Width goes on the label so the capsule fills (on the outside it can't stretch)
+                Button { saveRecording() } label: { Text("Stop & Save").frame(maxWidth: .infinity) }
                     .buttonStyle(PillButtonStyle(kind: .primary, height: 44))
             } else {
                 Button {
                     browser.startRecording()
                     browser.showingRecorder = false
-                    app.show("开始录制：请在网页里播放视频")
+                    app.show("Recording started: play the video on the page")
                 } label: {
-                    Text("开始录制").frame(maxWidth: .infinity)
+                    Text("Start Recording").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PillButtonStyle(kind: .primary, height: 44))
                 .disabled(browser.savingRecording)
@@ -254,7 +254,7 @@ struct SnifferView: View {
 
     private func saveRecording() {
         Task {
-            // 连点「停止并保存」：第一次已经停下了，后面的不再报「当前没有在录制」
+            // Double-tapping "Stop & Save": the first already stopped it, later ones don't report "not recording"
             guard browser.recording else { return }
             do {
                 let message = try await browser.stopRecording(into: app.downloads)
@@ -270,15 +270,15 @@ struct SnifferView: View {
         HStack(spacing: 18) {
             Button { browser.webView.goBack() } label: { Image(systemName: "chevron.left") }
                 .disabled(!browser.canGoBack)
-                .accessibilityLabel("后退")
+                .accessibilityLabel("Back")
             Button { browser.webView.goForward() } label: { Image(systemName: "chevron.right") }
                 .disabled(!browser.canGoForward)
-                .accessibilityLabel("前进")
+                .accessibilityLabel("Forward")
             Spacer()
             Button { browser.showingList = true } label: {
                 HStack(spacing: 6) {
                     if browser.loading { Spinner(size: 14) }
-                    Text(browser.medias.isEmpty ? (browser.loading ? "正在查找视频…" : "播放后自动抓取") : "发现 \(browser.medias.count) 个媒体")
+                    Text(browser.medias.isEmpty ? (browser.loading ? "Looking for videos…" : "Caught automatically after playing") : "Found \(browser.medias.count) media")
                 }
             }
             .buttonStyle(PillButtonStyle(kind: browser.medias.isEmpty ? .secondary : .primary, height: 36))
@@ -297,37 +297,37 @@ struct SnifferView: View {
         return NavigationStack {
             List {
                 Section {
-                    // 最长的那条通常是正片：标「推荐」
+                    // The longest is usually the main video: mark it "Recommended"
                     ForEach(main) { mediaRow($0, recommended: sorted.count > 1 && $0.id == main.first?.id) }
                 } footer: {
-                    Text("按时长排序，最长的通常是正片。没找到就先在网页里点播放。")
+                    Text("Sorted by duration; the longest is usually the main video. If nothing's found, tap play on the page first.")
                 }
                 if !previews.isEmpty {
                     Section {
                         ForEach(previews) { mediaRow($0, recommended: false) }
                     } header: {
-                        Text("可能是预览片段或广告")
+                        Text("Possibly previews or ads")
                     } footer: {
-                        Text("不到 30 秒或很小的视频，多半是预览或广告。")
+                        Text("Videos under 30 seconds or very small are most likely previews or ads.")
                     }
                 }
             }
-            .navigationTitle("发现的媒体")
+            .navigationTitle("Found Media")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
 
-    /// 一条媒体：点整行或行尾的下载键加入下载；加入后行尾显示进度 / 已下载，面板不收起，还能接着下别的
+    /// One media item: tap the row or the trailing download button to add it; once added the trailing shows progress / downloaded, and the panel stays open for more
     private func mediaRow(_ media: SniffedMedia, recommended: Bool) -> some View {
         HStack(spacing: 10) {
             Button { download(media) } label: {
                 HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 3) {
-                        // 名称和「推荐」一行，规格单独一行：各行对齐，规格不会被标签挤得折行
+                        // Name and "Recommended" on one line, specs on their own: rows align and specs don't wrap because of the badge
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(media.label).font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
                             if recommended {
-                                Text("推荐")
+                                Text("Recommended")
                                     .font(.caption2.weight(.semibold))
                                     .foregroundStyle(Color.clayInk)
                                     .padding(.horizontal, 6)
@@ -350,14 +350,14 @@ struct SnifferView: View {
         .contextMenu {
             Button {
                 Clipboard.copy(media.url)
-                app.show("已复制地址")
-            } label: { Label("复制地址", glyph: .link) }
+                app.show("URL copied")
+            } label: { Label("Copy URL", glyph: .link) }
         }
     }
 
     private func download(_ media: SniffedMedia) {
         if app.downloads.items.contains(where: { $0.request.url == media.url && $0.status != .failed }) {
-            app.show("已在下载列表中")
+            app.show("Already in the download list")
             return
         }
         guard enqueuing.insert(media.url).inserted else { return }
@@ -368,20 +368,20 @@ struct SnifferView: View {
             let request: DownloadRequest
             switch media.kind {
             case .hls:
-                request = DownloadRequest(url: media.url, headers: headers, fileName: base + ".mp4", kind: .hls, source: "网页嗅探")
+                request = DownloadRequest(url: media.url, headers: headers, fileName: base + ".mp4", kind: .hls, source: "Web Sniffer")
             case .video, .audio:
                 let ext = URL(string: media.url)?.pathExtension.lowercased() ?? ""
                 let fallback = media.kind == .audio ? "m4a" : "mp4"
                 let name = base + "." + (ext.isEmpty || ext.count > 5 ? fallback : ext)
-                request = DownloadRequest(url: media.url, headers: headers, fileName: name, kind: .file, source: "网页嗅探")
+                request = DownloadRequest(url: media.url, headers: headers, fileName: name, kind: .file, source: "Web Sniffer")
             }
             app.downloads.enqueue(request)
-            app.show("已加入下载")
+            app.show("Added to downloads")
         }
     }
 }
 
-/// 浏览器状态 + WKWebView（页面脚本把发现的媒体地址发回来）
+/// Browser state + WKWebView (the page script sends found media URLs back)
 @MainActor
 @Observable
 final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
@@ -392,13 +392,13 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     private(set) var loading = false
-    /// 页面没能打开时的原因（显示出错卡片）；开始新的导航时清掉
+    /// Why the page couldn't open (shows an error card); cleared when a new navigation starts
     private(set) var loadError: String?
-    /// 有没有页面成功显示过：之后的导航失败（点了坏链接）不盖住已显示的页面
+    /// Whether a page has ever displayed successfully: later navigation failures (a bad link) don't cover the shown page
     @ObservationIgnored private var committed = false
     var showingList = false
     @ObservationIgnored private var seen = Set<String>()
-    /// 等待探测的媒体与正在探测的数量：页面一下子请求几十个地址时，同时最多探测 maxProbes 个
+    /// Media waiting to be probed and the number probing: when the page requests dozens of URLs at once, at most maxProbes are probed at a time
     @ObservationIgnored private var probeQueue: [SniffedMedia] = []
     @ObservationIgnored private var activeProbes = 0
     @ObservationIgnored private var probeTasks: [UUID: Task<Void, Never>] = [:]
@@ -406,7 +406,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     @ObservationIgnored private var isShutDown = false
     private static let maxProbes = 4
 
-    /// 页面里出现过的 MSE 轨道：SourceBuffer 编号 → MIME
+    /// MSE tracks seen on the page: SourceBuffer number → MIME
     private(set) var mseTracks: [String: String] = [:]
     private(set) var recording = false
     private(set) var savingRecording = false
@@ -415,29 +415,29 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     private(set) var recordCapped = false
     var showingRecorder = false
     @ObservationIgnored private var recorder: MSERecorder?
-    /// 每次开始录制加一；页面脚本只在编号非 0 时回传数据
+    /// Incremented on each recording start; the page script only sends data back when the number is non-zero
     @ObservationIgnored private var recordSession = 0
-    /// 每个 SourceBuffer 所在的框架（开始 / 停止录制要通知到 iframe 里）
+    /// The frame each SourceBuffer lives in (start / stop recording must reach iframes)
     @ObservationIgnored private var mseFrames: [String: WKFrameInfo] = [:]
     @ObservationIgnored private var recordPage = ""
 
     var mseDetected: Bool { !mseTracks.isEmpty }
 
-    /// 检测到的轨道格式（去掉 codecs 参数、去重）
+    /// Detected track formats (codecs param removed, deduplicated)
     var mseSummary: String {
         var kinds: [String] = []
         for mime in mseTracks.values {
             let base = mime.split(separator: ";").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? mime
-            let name = base.isEmpty ? "未知格式" : base
+            let name = base.isEmpty ? "Unknown format" : base
             if !kinds.contains(name) { kinds.append(name) }
         }
-        return kinds.sorted().joined(separator: "、")
+        return kinds.sorted().joined(separator: ", ")
     }
 
     init(url: String) {
         currentURL = url
         let config = WKWebViewConfiguration()
-        // 用默认数据存储：在这里登录过的网站下次还在，下载时也能带上它的 Cookie
+        // Use the default data store: sites signed into here stay signed in, and downloads can carry their cookies
         config.websiteDataStore = .default()
         config.websiteDataStore.useAppProxy()
         config.allowsInlineMediaPlayback = true
@@ -456,18 +456,18 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         sourceScanTask = Task { [weak self] in await self?.scanSource(url) }
     }
 
-    /// 页面源码里直接写着的音视频地址（og:video、<video> 标签、脚本里的 .m3u8 / .mp4）：和页面加载同时进行，
-    /// 找到的不用等播放就先列出来；找不到、不是网页或请求失败都不影响页面里的嗅探
+    /// Audio/video URLs written directly in the page source (og:video, <video> tags, .m3u8 / .mp4 in scripts): done alongside page loading,
+    /// so found ones are listed without waiting for playback; not found, not a web page or a failed request doesn't affect in-page sniffing
     private func scanSource(_ url: String) async {
         guard let r = try? await HTTPClient.fetchPrefixResponse(url, headers: [("User-Agent", VideoHTTP.uaIPhone)], limit: 1_500_000, timeout: 15),
               r.isSuccess, (r.header("Content-Type") ?? "text/html").lowercased().contains("html") else { return }
         let scan = PageMediaScanner.scan(html: String(decoding: r.data, as: UTF8.self), baseURL: url)
         guard !scan.urls.isEmpty else { return }
-        Log.info("网页嗅探：页面源码里找到 \(scan.urls.count) 个媒体地址")
+        Log.info("Web sniffer: found \(scan.urls.count) media URLs in the page source")
         for media in scan.urls { add(url: media, page: url, title: scan.title) }
     }
 
-    /// 下载时的请求头：页面 UA、页面地址作 Referer、该站点的 Cookie
+    /// Request headers for downloading: the page UA, the page URL as Referer, and the site's cookies
     func headers(for media: SniffedMedia) async -> [String: String] {
         var headers = ["Referer": media.page]
         if let ua = try? await webView.evaluateJavaScript("navigator.userAgent") as? String { headers["User-Agent"] = ua }
@@ -501,7 +501,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         pumpProbes()
     }
 
-    /// 从队列里取出等待的媒体开始探测，保持同时进行的不超过 maxProbes 个
+    /// Take waiting media off the queue to probe, keeping at most maxProbes in progress
     private func pumpProbes() {
         while !isShutDown, activeProbes < Self.maxProbes, !probeQueue.isEmpty {
             let media = probeQueue.removeFirst()
@@ -517,7 +517,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         }
     }
 
-    /// 后台探测大小 / 时长，结果回填到列表
+    /// Probe size / duration in the background and fill the results into the list
     private func probe(_ media: SniffedMedia) async {
         let headers = await headers(for: media)
         let info = await MediaProbe.probe(media.url, headers: headers, isHLS: media.kind == .hls)
@@ -526,9 +526,9 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         medias[i].probing = false
     }
 
-    // MARK: MSE 录制
+    // MARK: MSE recording
 
-    /// 页面脚本的消息：sb = 新的 SourceBuffer（或换了格式），data = 录制中追加的一片数据（base64）
+    /// Page script messages: sb = new SourceBuffer (or changed format), data = a chunk of data appended during recording (base64)
     private func handleMSE(_ body: [String: Any], frame: WKFrameInfo) {
         guard let type = body["type"] as? String, let id = body["sb"] as? String else { return }
         let mime = body["mime"] as? String ?? ""
@@ -538,7 +538,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
             mseFrames[id] = frame
             if recording {
                 recorder?.setMime(mime, track: id)
-                // 录制中新出现的 SourceBuffer（换了视频 / 新的 iframe）：让它也开始回传
+                // A new SourceBuffer appeared during recording (video changed / new iframe): have it send data back too
                 if !recordCapped { setRecordFlag(recordSession, frames: [frame]) }
             }
         case "data":
@@ -550,7 +550,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         }
     }
 
-    /// 通知页面（主框架 + 有 MSE 的 iframe）开始 / 停止回传数据；0 = 停止
+    /// Tell the page (main frame + iframes with MSE) to start / stop sending data back; 0 = stop
     private func setRecordFlag(_ session: Int, frames: [WKFrameInfo]? = nil) {
         let js = "window.__cloudnSetRecord && window.__cloudnSetRecord(\(session));"
         guard let frames else {
@@ -592,7 +592,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         }
     }
 
-    /// 放弃录制（没在录制时什么都不做）
+    /// Discard the recording (does nothing when not recording)
     func cancelRecording() {
         guard recording else { return }
         setRecordFlag(0)
@@ -604,7 +604,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         recordCapped = false
     }
 
-    /// 退出嗅探页时彻底释放 WKWebView、脚本处理器与后台探测任务
+    /// Fully release the WKWebView, script handlers and background probe tasks when leaving the sniffer
     func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
@@ -624,9 +624,9 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         webView.loadHTMLString("", baseURL: nil)
     }
 
-    /// 停止录制并存入下载列表，返回给用户看的结果说明
+    /// Stop recording and save it into the download list, returning a result description for the user
     func stopRecording(into downloads: DownloadStore) async throws -> String {
-        guard recording, let recorder else { throw CloudnError("当前没有在录制") }
+        guard recording, let recorder else { throw CloudnError("Not currently recording") }
         setRecordFlag(0)
         recording = false
         savingRecording = true
@@ -635,7 +635,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
             recordedBytes = 0
             recordedTracks = 0
             recordCapped = false
-            // 保存成功的文件已移入下载目录，剩下的临时文件一并删除
+            // Successfully saved files were moved into the downloads folder; delete the remaining temp files
             recorder.discard()
             if self.recorder === recorder { self.recorder = nil }
         }
@@ -646,7 +646,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         return outcome.message
     }
 
-    /// 刷新；页面一次都没打开成功时 webView 没有地址，reload 什么也不做，改为重新载入原地址
+    /// Reload; if the page never opened successfully, the webView has no URL and reload does nothing, so load the original URL again
     func retry() {
         loadError = nil
         if committed {
@@ -666,7 +666,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         loading = true
         loadError = nil
-        // 换页面了：旧页面的 MSE 轨道作废（录制中保留，结束后再清）
+        // Page changed: the old page's MSE tracks are void (kept while recording, cleared afterwards)
         if !recording && !mseTracks.isEmpty {
             mseTracks = [:]
             mseFrames = [:]
@@ -692,14 +692,14 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         loading = false
         refreshState()
-        // 被新的导航顶掉（-999）、或页面交给了别的应用 / 下载（WebKit 102）不算失败；已经有页面显示着的也不盖住
+        // Being superseded by a new navigation (-999), or the page being handed to another app / download (WebKit 102) isn't a failure; a page already shown isn't covered either
         let ns = error as NSError
         let ignored = (ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled) || (ns.domain == "WebKitErrorDomain" && ns.code == 102)
         if !ignored && !committed { loadError = ns.localizedDescription }
     }
 
-    /// 在每个页面（含 iframe）里：监听资源加载、fetch / XHR 请求和 video / audio 元素，
-    /// 地址像音视频（扩展名或 m3u8）就发回来；blob: / data: 地址无法下载，跳过
+    /// In every page (including iframes): watch resource loading, fetch / XHR requests and video / audio elements,
+    /// and send back URLs that look like audio/video (by extension or m3u8); blob: / data: URLs can't be downloaded and are skipped
     static let sniffScript = """
     (function(){
       if (window.__cloudnSniff) return; window.__cloudnSniff = true;
@@ -736,7 +736,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
           document.querySelectorAll('video, audio, source').forEach(function(el){ report(el.currentSrc || el.src, true); });
         } catch (e) {}
       }, 1500);
-      // 正片地址常写在页面源码 / 内嵌数据里（含 JSON 转义的斜杠），定时扫一遍
+      // The main video URL is often written in the page source / embedded data (including JSON-escaped slashes); scan it periodically
       var scans = 0;
       function scanPage(){
         try {
@@ -749,7 +749,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         } catch (e) {}
       }
       var scanTimer = setInterval(function(){ scanPage(); if (++scans >= 10) clearInterval(scanTimer); }, 3000);
-      // 很多网站要点播放才去加载正片：页面加载完后把最大的那个视频静音播放一下
+      // Many sites only load the main video after play is tapped: once the page loads, play the largest video muted for a moment
       window.addEventListener('load', function(){
         setTimeout(function(){
           try {
@@ -770,10 +770,10 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     })();
     """
 
-    /// 录制 MSE 视频流：钩住 MediaSource.addSourceBuffer / SourceBuffer.appendBuffer。
-    /// 平时只报告出现了哪些 SourceBuffer（并记住各自最近的初始化段）；应用开始录制后，
-    /// 每次追加的数据按 ≤512KB 一片转成 base64 发回（中途开始录制时先补发初始化段）。
-    /// 原始字符串：脚本里的反斜杠不需要转义
+    /// Recording MSE streams: hooks MediaSource.addSourceBuffer / SourceBuffer.appendBuffer.
+    /// Normally it only reports which SourceBuffers appeared (remembering each one's latest init segment); once the app starts recording,
+    /// each appended chunk is sent back as base64 in pieces of ≤512KB (when recording starts midway, the init segment is sent first).
+    /// Raw string: backslashes in the script don't need escaping
     static let mseScript = #"""
     (function(){
       if (window.__cloudnMSE) return; window.__cloudnMSE = true;
@@ -823,7 +823,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         var u8 = bytesOf(data);
         if (!u8 || !u8.length) return;
         var init = isInit(u8);
-        // 记住最近的初始化段：录制中途开始时先补发它，否则录到的媒体段无法播放
+        // Remember the latest init segment: when recording starts midway, send it first, otherwise the recorded media segments can't play
         if (init && u8.length <= 4 * 1024 * 1024) info.init = u8.slice();
         if (!session) return;
         if (info.session !== session) {
@@ -842,7 +842,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         if (!proto || typeof proto.appendBuffer !== 'function' || proto.appendBuffer.__cloudn) return;
         var orig = proto.appendBuffer;
         var wrapped = function(data){
-          // 先交给原方法：它抛错（如缓冲区满）时页面会重试，这次不能记
+          // Hand off to the original method first: if it throws (like buffer full) the page retries, so this one mustn't be recorded
           var result = orig.apply(this, arguments);
           try { onAppend(this, data); } catch (e) {}
           return result;
@@ -886,7 +886,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
       ['SourceBuffer', 'ManagedSourceBuffer'].forEach(function(name){
         try { if (window[name] && window[name].prototype) patchBuffer(window[name].prototype); } catch (e) {}
       });
-      // 应用通过它开始（录制编号）/ 停止（0）录制
+      // The app starts (recording number) / stops (0) recording through this
       window.__cloudnSetRecord = function(n){ session = Number(n) || 0; };
     })();
     """#
@@ -894,7 +894,7 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
 
 #if DEBUG
 extension SnifferBrowser {
-    /// 截图模式：直接放进演示用的媒体与 MSE 轨道（已探测完成），不等网页真的播放
+    /// Screenshot mode: put in demo media and MSE tracks directly (already probed), without waiting for the page to actually play
     func loadDemo(_ list: [(url: String, kind: SniffedMedia.Kind, info: MediaProbeResult)], mse: [String: String] = [:]) {
         for entry in list where !seen.contains(entry.url) {
             seen.insert(entry.url)
@@ -908,7 +908,7 @@ extension SnifferBrowser {
 }
 #endif
 
-/// WKUserContentController 强引用消息处理者：中间隔一层弱引用，避免浏览器状态永远释放不掉
+/// WKUserContentController strongly retains message handlers: a weak reference in between keeps the browser state from never being released
 private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     weak var target: WKScriptMessageHandler?
 

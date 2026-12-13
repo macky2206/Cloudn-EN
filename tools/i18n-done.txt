@@ -6,6 +6,7 @@ Cloudn.xcodeproj/project.pbxproj
 Cloudn/App/AppDelegate.swift
 Cloudn/App/AppModel.swift
 Cloudn/App/CloudnApp.swift
+Cloudn/Services/AccountStore.swift
 Cloudn/Services/AppSettings.swift
 Cloudn/Services/AuthBackup.swift
 Cloudn/Services/BackgroundTransfers.swift
@@ -59,6 +60,7 @@ Cloudn/Views/Resolve/Clipboard.swift
 Cloudn/Views/Resolve/SaveToDriveView.swift
 Cloudn/Views/Resolve/ShareBrowserModel.swift
 Cloudn/Views/Resolve/ShareBrowserView.swift
+Cloudn/Views/Resolve/SnifferView.swift
 Cloudn/Views/Resolve/TorrentView.swift
 Cloudn/Views/Resolve/VideoResultView.swift
 Cloudn/Views/Settings/AccentPicker.swift

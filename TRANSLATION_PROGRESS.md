@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**228 / 302 files done · 6289 / 8744 source lines (71.9%)**
+**230 / 302 files done · 6511 / 8744 source lines (74.5%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -17,7 +17,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/App/AppModel.swift` | 61 | 0 | ✅ done |
 | `Cloudn/App/CloudnApp.swift` | 14 | 0 | ✅ done |
 | `Cloudn/App/ScreenshotMode.swift` | 212 | 212 | ⬜ todo |
-| `Cloudn/Services/AccountStore.swift` | 112 | 112 | ⬜ todo |
+| `Cloudn/Services/AccountStore.swift` | 112 | 1 | ✅ done |
 | `Cloudn/Services/AppSettings.swift` | 50 | 0 | ✅ done |
 | `Cloudn/Services/AuthBackup.swift` | 10 | 0 | ✅ done |
 | `Cloudn/Services/BackgroundTransfers.swift` | 28 | 0 | ✅ done |
@@ -73,7 +73,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Resolve/SaveToDriveView.swift` | 25 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/ShareBrowserModel.swift` | 45 | 2 | ✅ done |
 | `Cloudn/Views/Resolve/ShareBrowserView.swift` | 92 | 0 | ✅ done |
-| `Cloudn/Views/Resolve/SnifferView.swift` | 110 | 110 | ⬜ todo |
+| `Cloudn/Views/Resolve/SnifferView.swift` | 110 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/TorrentView.swift` | 41 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/VideoResultView.swift` | 90 | 0 | ✅ done |
 | `Cloudn/Views/Settings/AccentPicker.swift` | 4 | 0 | ✅ done |

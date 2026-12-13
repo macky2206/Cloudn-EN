@@ -9,13 +9,13 @@ struct Account: Codable, Equatable {
     var updatedAt: Date
 }
 
-/// 解析器侧的凭证源：钥匙串为唯一真源，服务端续期 Cookie 时在这里回写。
-/// 每个平台一个主账号（钥匙串键为平台名，兼容旧数据）+ 若干附加账号（键为「平台名.extra」）。
+/// Credential source for resolvers: the keychain is the single source of truth, written back here when servers renew cookies.
+/// One main account per platform (keychain key is the platform name, compatible with old data) + several extra accounts (key "platform.extra").
 actor AccountVault: CredentialStore {
     private var cache: [AccountKind: Account] = [:]
     private var extras: [AccountKind: [Account]] = [:]
     private let onChange: @Sendable () -> Void
-    /// 启动时从钥匙串读到的账号：界面同步拿来用，首帧就显示已登录状态，不闪「未登录」
+    /// Accounts read from the keychain at launch: the UI uses them synchronously so the first frame already shows signed-in state, without flashing "Not signed in"
     nonisolated let initialAccounts: [AccountKind: Account]
     nonisolated let initialExtras: [AccountKind: [Account]]
 
@@ -37,7 +37,7 @@ actor AccountVault: CredentialStore {
         initialExtras = extras
     }
 
-    /// 默认返回主账号；多账号下载时按 AccountSlot 轮换
+    /// Returns the main account by default; rotated by AccountSlot for multi-account downloads
     func cookie(for kind: AccountKind) async -> String? {
         let slot = AccountSlot.current
         let all = list(kind)
@@ -61,7 +61,7 @@ actor AccountVault: CredentialStore {
     func all() -> [AccountKind: Account] { cache }
     func allExtras() -> [AccountKind: [Account]] { extras }
 
-    /// 主账号在前
+    /// Main account first
     func list(_ kind: AccountKind) -> [Account] { (cache[kind].map { [$0] } ?? []) + (extras[kind] ?? []) }
 
     func save(_ account: Account, for kind: AccountKind) {
@@ -80,10 +80,10 @@ actor AccountVault: CredentialStore {
         onChange()
     }
 
-    /// 添加账号：没有主账号时成为主账号；同一凭据或同名账号直接替换。
-    /// 「×× 用户」这类拿不到真实昵称时的占位名不能用来判断是不是同一个账号
+    /// Add an account: becomes the main account if there's none; the same credentials or same-named account are replaced directly.
+    /// Placeholder names like "XX user" (used when no real nickname is available) can't be used to judge whether it's the same account
     func add(_ account: Account, for kind: AccountKind) {
-        let placeholder = account.nickname.hasSuffix("用户")
+        let placeholder = account.nickname.hasSuffix("用户") || account.nickname.hasSuffix(" user")
         func same(_ other: Account) -> Bool {
             other.cookie == account.cookie || (!placeholder && other.nickname == account.nickname)
         }
@@ -100,7 +100,7 @@ actor AccountVault: CredentialStore {
         saveExtras(list, for: kind)
     }
 
-    /// 把第 index 个账号（按 list 顺序）设为主账号
+    /// Make the account at index (in list order) the main account
     func makePrimary(_ index: Int, for kind: AccountKind) {
         var all = list(kind)
         guard index > 0, index < all.count else { return }
@@ -109,7 +109,7 @@ actor AccountVault: CredentialStore {
         saveExtras(all, for: kind)
     }
 
-    /// 移除第 index 个账号；移除主账号时由下一个顶上
+    /// Remove the account at index; when removing the main account the next one takes its place
     func remove(_ index: Int, for kind: AccountKind) {
         var all = list(kind)
         guard index >= 0, index < all.count else { return }
@@ -122,7 +122,7 @@ actor AccountVault: CredentialStore {
         }
     }
 
-    /// 退出该平台全部账号
+    /// Sign out of all accounts on this platform
     func remove(_ kind: AccountKind) {
         cache[kind] = nil
         extras[kind] = nil
@@ -132,21 +132,21 @@ actor AccountVault: CredentialStore {
     }
 }
 
-/// 界面侧的账号状态镜像
+/// UI-side mirror of account state
 @MainActor
 @Observable
 final class AccountStore {
-    /// 各平台主账号
+    /// Each platform's main account
     private(set) var accounts: [AccountKind: Account] = [:]
-    /// 各平台附加账号
+    /// Each platform's extra accounts
     private(set) var extras: [AccountKind: [Account]] = [:]
     @ObservationIgnored private(set) var vault: AccountVault!
-    /// 正在为该平台「添加账号」：接下来这次登录作为附加账号保存。
-    /// 登录成功时清除；登录页没登成就关掉时由「我的」页清除（sheet 的 onDismiss）
+    /// "Add account" is in progress for this platform: the next sign-in is saved as an extra account.
+    /// Cleared on successful sign-in; when the login page closes without signing in, the "Me" tab clears it (the sheet's onDismiss)
     @ObservationIgnored var pendingAdd: AccountKind?
-    /// 主账号的登录态检测结果；存进 UserDefaults，重启后不必重测
+    /// Login state check results for main accounts; stored in UserDefaults so they don't need rechecking after restart
     private(set) var health: [AccountKind: HealthRecord] = AccountStore.loadHealth()
-    /// 正在检测的平台
+    /// Platforms being checked
     private(set) var checking = Set<AccountKind>()
 
     init() {
@@ -159,7 +159,7 @@ final class AccountStore {
 
     func reload() async {
         let all = await vault.all(), allExtras = await vault.allExtras()
-        // 没变就不写，免得观察者（「我的」页）白白重算、重取容量
+        // Don't write if unchanged, so observers (the "Me" tab) don't recompute and refetch quotas for nothing
         if all != accounts { accounts = all }
         if allExtras != extras { extras = allExtras }
     }
@@ -168,17 +168,17 @@ final class AccountStore {
 
     func count(for kind: AccountKind) -> Int { (accounts[kind] == nil ? 0 : 1) + (extras[kind]?.count ?? 0) }
 
-    /// 主账号在前
+    /// Main account first
     func list(_ kind: AccountKind) -> [Account] { (accounts[kind].map { [$0] } ?? []) + (extras[kind] ?? []) }
 
-    /// 校验 Cookie 后保存；返回昵称，无效返回 nil。adding 为 true 时作为附加账号加入（不替换主账号）
+    /// Save after validating the cookie; returns the nickname, nil if invalid. When adding is true it's added as an extra account (not replacing the main account)
     func login(_ kind: AccountKind, cookie: String, adding: Bool = false, webLogin: Bool = false) async -> String? {
         let normalized = AccountValidator.normalize(kind, cookie)
         guard !normalized.isEmpty else { return nil }
         var nickname = await AccountValidator.validate(kind, cookie: normalized)
         if nickname == nil, webLogin, OverseasAccount.kinds.contains(kind),
            OverseasAccount.looksLoggedIn(kind, cookie: normalized) {
-            // 刚在内嵌网页登录完成但校验接口遇到风控/checkpoint/跳页时，保留当前网页会话 Cookie 避免卡死
+            // Just finished signing in via the embedded web page but the validation API hit risk control / a checkpoint / a redirect: keep the current web session cookie to avoid getting stuck
             nickname = OverseasAccount.fallbackName(kind, cookie: normalized)
         }
         guard let nickname else { return nil }
@@ -195,9 +195,9 @@ final class AccountStore {
         return nickname
     }
 
-    /// 从备份恢复：覆盖同平台的现有账号
+    /// Restore from backup: overwrites existing accounts on the same platforms
     func restore(_ restored: [AccountKind: Account], extras restoredExtras: [AccountKind: [Account]] = [:]) async {
-        // 备份里有的平台整体覆盖：主账号与附加账号都以备份为准（备份里没有附加账号就清空本机的）
+        // Platforms in the backup are overwritten as a whole: main and extra accounts follow the backup (if the backup has no extra accounts, local ones are cleared)
         for (kind, account) in restored {
             await vault.save(account, for: kind)
             await vault.saveExtras(restoredExtras[kind] ?? [], for: kind)
@@ -215,7 +215,7 @@ final class AccountStore {
         await reload()
     }
 
-    /// 退出该平台：主账号与附加账号一并删除（确认框里会写明账号数）
+    /// Sign out of this platform: the main and extra accounts are all deleted (the confirmation states the account count)
     func logout(_ kind: AccountKind) async {
         await vault.remove(kind)
         health[kind] = nil
@@ -224,11 +224,11 @@ final class AccountStore {
     }
 }
 
-// MARK: - 登录态检测
+// MARK: - Login state checks
 
-/// 只在「我的」页出现时检测，同一平台 6 小时内最多一次（手动检测除外），每次只发一个轻量请求
-/// （和登录校验同一个接口）。容量能取到的网盘直接算有效，不再额外请求。
-/// 请求失败时先看网络是否通：连不上平台算「未知」，保留上次结果，不会因为断网把账号标成失效
+/// Only checked when the "Me" tab appears, at most once every 6 hours per platform (except manual checks), sending one lightweight request each time
+/// (the same API as login validation). Drives whose quota can be fetched count as valid without an extra request.
+/// When a request fails, check connectivity first: an unreachable platform counts as "unknown" and keeps the last result, so going offline doesn't mark accounts expired
 extension AccountStore {
     struct HealthRecord: Codable, Equatable {
         var expired: Bool
@@ -238,7 +238,7 @@ extension AccountStore {
     static let healthInterval: TimeInterval = 6 * 3600
     nonisolated private static let healthKey = "accountHealth"
 
-    /// 主账号登录已失效。失效后账号又被更新过（重新登录、服务端续期回写）就不再算失效
+    /// The main account's login expired. If the account was updated after that (re-signed in, server renewal written back), it no longer counts as expired
     func isExpired(_ kind: AccountKind) -> Bool {
         guard let account = accounts[kind], let record = health[kind], record.expired else { return false }
         return account.updatedAt <= record.checkedAt
@@ -251,7 +251,7 @@ extension AccountStore {
 
     enum CheckResult: Sendable { case valid, expired, unreachable }
 
-    /// 检测这些平台的主账号；force 为 false 时跳过 6 小时内测过的
+    /// Check these platforms' main accounts; when force is false, skip ones checked within 6 hours
     @discardableResult
     func checkHealth(_ kinds: [AccountKind], resolvers: ShareResolvers, force: Bool = false) async -> [AccountKind: CheckResult] {
         let now = Date()
@@ -278,7 +278,7 @@ extension AccountStore {
             case .valid: recordHealth(kind, valid: true)
             case .expired:
                 recordHealth(kind, valid: false)
-                Log.info("登录态检测：\(kind.displayName) 主账号已失效")
+                Log.info("Login state check: \(kind.displayName) main account expired")
             case .unreachable: break
             }
         }
@@ -314,11 +314,11 @@ extension AccountStore {
     }
 }
 
-/// 网页登录后从哪里读取凭据
+/// Where to read credentials from after web sign-in
 enum LoginCapture {
-    /// 拼出这些域（含子域）下的 Cookie，靠前的域优先
+    /// Join the cookies under these domains (including subdomains); earlier domains take precedence
     case cookies([String])
-    /// 在页面里执行脚本，返回值即凭据（空串表示还没登录）
+    /// Run a script in the page whose return value is the credential (empty string means not signed in yet)
     case script(String)
 }
 
@@ -344,12 +344,12 @@ extension AccountKind {
         case .webdav: return URL(string: "https://example.com/")!
         case .douyin: return URL(string: "https://www.douyin.com/")!
         case .bilibili: return URL(string: "https://passport.bilibili.com/login")!
-        // 必须直指 /login：站点根地址会跳到桌面信息流再叠登录弹窗
+        // Must point straight at /login: the site root redirects to the desktop feed with a login popup on top
         case .xiaohongshu: return URL(string: "https://www.xiaohongshu.com/login")!
         case .pixiv: return URL(string: "https://accounts.pixiv.net/login")!
         case .zhihu: return URL(string: "https://www.zhihu.com/signin")!
         case .yuanbao: return URL(string: YuanbaoAccount.loginURL)!
-        // 海外平台都用手机网页版登录页
+        // Overseas platforms all use the mobile web login page
         case .twitter, .instagram, .threads, .tiktok, .reddit, .facebook:
             return URL(string: OverseasAccount.loginURL(self) ?? "https://x.com/i/flow/login")!
         }
@@ -359,28 +359,28 @@ extension AccountKind {
         switch self {
         case .quark: return QuarkFamilyConfig.quark.loginUserAgent
         case .uc: return QuarkFamilyConfig.uc.loginUserAgent
-        // 桌面版登录弹窗在键盘弹出时会重新居中、页面乱跳：用手机版登录页
+        // The desktop login popup re-centers when the keyboard appears and the page jumps around: use the mobile login page
         case .baidu: return BaiduResolver.mobileUA
-        // 网页版登录态只在桌面版页面写入
+        // The web login state is only written on desktop pages
         case .xunlei: return XunleiCredential.desktopUA
         case .pan123: return Pan123Resolver.webUA
         case .pan115: return Pan115Resolver.webUA
-        // 139 的 PC 版页面在 WebView 里会因环境检测白屏，用移动版
+        // 139's desktop page goes blank in a WebView due to environment checks; use the mobile version
         case .c139: return C139Resolver.loginUA
         case .guangya, .ilanzou, .lanzou: return VideoHTTP.uaChrome
-        // 手机版页面只引导下载 App，没有网页登录
+        // The mobile page only prompts to download the app, no web login
         case .aliyun: return VideoHTTP.uaChrome
         case .onedrive, .gdrive, .dropbox, .webdav, .pikpak: return VideoHTTP.uaChrome
         case .cloud189: return VideoHTTP.uaChrome
         case .bilibili: return VideoHTTP.uaChrome
-        // 手机 UA 下网页只引导打开 App，没有登录入口
+        // Under a mobile UA the web only prompts to open the app, with no login entry
         case .douyin: return VideoHTTP.uaChrome
-        // 移动 UA 下没有登录页（/login 返回 404）
+        // No login page under a mobile UA (/login returns 404)
         case .xiaohongshu: return VideoHTTP.uaChrome
         case .pixiv: return VideoHTTP.uaChrome
         case .zhihu: return VideoHTTP.uaChrome
         case .yuanbao: return VideoHTTP.uaChrome
-        // 桌面版登录页在手机宽度下要么被裁、要么叠弹窗：配合手机版登录页用手机 UA
+        // The desktop login page at phone width is either cropped or covered by popups: use a mobile UA with the mobile login page
         case .twitter, .instagram, .threads, .tiktok, .reddit, .facebook: return VideoHTTP.uaIPhone
         }
     }
@@ -409,7 +409,7 @@ extension AccountKind {
         }
     }
 
-    /// 登录完成的判据：关键凭据出现
+    /// Sign-in completion criterion: the key credentials appear
     func looksLoggedIn(_ credential: String) -> Bool {
         switch self {
         case .quark, .uc: return credential.contains("__pus=")
@@ -426,85 +426,85 @@ extension AccountKind {
         case .guangya, .ilanzou: return false
         case .bilibili: return credential.contains("SESSDATA=")
         case .douyin: return DouyinAccount.looksLoggedIn(cookie: credential)
-        // 游客也会被种 web_session，这里只是触发校验的前置条件，真正结论由 AccountValidator 探测得出
+        // Guests also get web_session; this is just the precondition for triggering validation, the real verdict comes from AccountValidator's probe
         case .xiaohongshu: return credential.contains("web_session=")
-        // 游客也有 PHPSESSID，登录后的才带「用户 ID_」前缀
+        // Guests also have PHPSESSID; only signed-in ones carry the "userID_" prefix
         case .pixiv: return PixivSession.isLoggedIn(cookie: credential)
-        // d_c0 游客也有；登录后才有 z_c0
+        // Guests have d_c0 too; z_c0 only exists after signing in
         case .zhihu: return credential.contains("z_c0=") && credential.contains("d_c0=")
         case .yuanbao: return YuanbaoAccount.looksLoggedIn(cookie: credential)
-        // X：auth_token + ct0；Instagram：sessionid + ds_user_id；TikTok：sessionid；Reddit：reddit_session；Facebook：c_user + xs
+        // X: auth_token + ct0; Instagram: sessionid + ds_user_id; TikTok: sessionid; Reddit: reddit_session; Facebook: c_user + xs
         case .twitter, .instagram, .threads, .tiktok, .reddit, .facebook: return OverseasAccount.looksLoggedIn(self, cookie: credential)
         }
     }
 
     var benefit: String {
         switch self {
-        case .quark: return "登录后可下载大文件（游客仅约 50MB 以内）"
-        case .uc: return "登录后视频可取原画直链，下载更稳定"
-        case .baidu: return "登录后可下载（借助临时转存取直链，取完即删）"
-        case .xunlei: return "登录后可下载（借助临时转存取直链，取完即删）"
-        case .pan123: return "登录后可下载分享文件"
-        case .pan115: return "登录后可下载大文件（游客仅限小文件）"
-        case .c139: return "登录后可下载分享文件"
-        case .guangya: return "登录后可下载受限分享（临时转存后取链），并支持转存"
-        case .ilanzou: return "登录后可转存分享到自己的网盘"
-        case .lanzou: return "登录后可管理自己的蓝奏云文件"
-        case .aliyun: return "登录后可下载分享、转存，并管理自己的阿里云盘"
-        case .onedrive: return "登录后可管理自己的 OneDrive，并打开只分享给你的链接"
-        case .gdrive: return "登录后可管理自己的 Google 云端硬盘，并把公开分享里的文件复制到自己的盘"
-        case .pikpak: return "登录后可下载分享、转存，管理自己的 PikPak，并离线下载磁链"
-        case .cloud189: return "登录后可下载分享、转存，并管理自己的天翼云盘"
-        case .dropbox: return "登录后可管理自己的 Dropbox"
-        case .webdav: return "连接坚果云、NAS 等 WebDAV 服务，像网盘一样浏览和下载"
-        case .bilibili: return "登录后可解析 1080P 及以上清晰度"
-        case .douyin: return "登录后可获取作者主页的全部作品（未登录通常只有第一页）"
-        case .xiaohongshu: return "小红书网页端要求登录后才能查看笔记"
-        case .pixiv: return "登录后可解析 R18 与受限作品"
-        case .zhihu: return "知乎接口要求登录后才能解析回答、文章与想法"
-        case .yuanbao: return "解析微信视频号需要登录腾讯元宝"
-        case .twitter: return "登录后可解析受限推文，避开游客限额"
-        case .instagram: return "登录后可解析受限帖子，减少限流"
-        case .threads: return "登录后可解析登录墙内的帖子"
-        case .tiktok: return "登录后可解析需登录或有年龄限制的作品"
-        case .reddit: return "登录后可解析 NSFW 与受限社区的帖子"
-        case .facebook: return "登录后可解析仅登录可见的视频与帖子"
+        case .quark: return "Sign in to download large files (guests are limited to about 50MB)"
+        case .uc: return "Sign in for original-quality video links and more stable downloads"
+        case .baidu: return "Sign in to download (direct links via a temporary save, deleted right after)"
+        case .xunlei: return "Sign in to download (direct links via a temporary save, deleted right after)"
+        case .pan123: return "Sign in to download shared files"
+        case .pan115: return "Sign in to download large files (guests are limited to small files)"
+        case .c139: return "Sign in to download shared files"
+        case .guangya: return "Sign in to download restricted shares (link fetched after a temporary save) and to save shares"
+        case .ilanzou: return "Sign in to save shares to your own drive"
+        case .lanzou: return "Sign in to manage your own Lanzou Cloud files"
+        case .aliyun: return "Sign in to download and save shares, and manage your own Aliyun Drive"
+        case .onedrive: return "Sign in to manage your own OneDrive and open links shared only with you"
+        case .gdrive: return "Sign in to manage your own Google Drive and copy files from public shares to your drive"
+        case .pikpak: return "Sign in to download and save shares, manage your own PikPak, and download magnet links offline"
+        case .cloud189: return "Sign in to download and save shares, and manage your own Tianyi Cloud"
+        case .dropbox: return "Sign in to manage your own Dropbox"
+        case .webdav: return "Connect to WebDAV services like Jianguoyun or a NAS, and browse and download like a drive"
+        case .bilibili: return "Sign in to parse 1080P and higher qualities"
+        case .douyin: return "Sign in to get all posts on a creator's profile (usually only the first page without signing in)"
+        case .xiaohongshu: return "The Xiaohongshu web requires signing in to view notes"
+        case .pixiv: return "Sign in to parse R18 and restricted works"
+        case .zhihu: return "The Zhihu API requires signing in to parse answers, articles and pins"
+        case .yuanbao: return "Parsing WeChat Channels requires signing in to Tencent Yuanbao"
+        case .twitter: return "Sign in to parse restricted posts and avoid guest limits"
+        case .instagram: return "Sign in to parse restricted posts and reduce rate limiting"
+        case .threads: return "Sign in to parse posts behind the login wall"
+        case .tiktok: return "Sign in to parse posts that require login or are age-restricted"
+        case .reddit: return "Sign in to parse posts from NSFW and restricted communities"
+        case .facebook: return "Sign in to parse videos and posts visible only when signed in"
         }
     }
 
-    /// 手动粘贴时的格式说明
+    /// Format notes for manual pasting
     var manualHint: String {
         switch self {
-        case .quark, .uc: return "需包含 __pus 与 __puus"
-        case .baidu: return "需包含 BDUSS（建议同时包含 STOKEN）"
-        case .xunlei: return "粘贴网页 localStorage 中 credentials_\(XunleiCredential.webClientId) 的值（JSON），或 access_token"
-        case .pan123: return "粘贴网页 localStorage 中 authorToken 的值"
-        case .pan115: return "需包含 UID、CID、SEID"
-        case .c139: return "需包含 authorization，或 Os_SSo_Sid 与 RMKEY"
-        case .guangya: return "粘贴网页 localStorage 中的 access_token（建议改用账号密码 / 短信登录）"
-        case .ilanzou: return "粘贴 {\"appToken\":…,\"uuid\":…} 形式的凭据（建议改用账号密码登录）"
-        case .lanzou: return "需包含 ylogin 与 phpdisk_info"
-        case .aliyun: return "粘贴网页 localStorage 中 token 的值（JSON），或 refresh_token"
-        case .onedrive: return "请用「登录」按钮通过微软官方页面登录"
-        case .gdrive: return "请用「登录」按钮通过 Google 官方页面登录"
-        case .pikpak: return "粘贴 refresh_token（建议改用账号密码登录）"
-        case .cloud189: return "需包含 COOKIE_LOGIN_USER（建议改用账号密码登录）"
-        case .dropbox: return "粘贴访问令牌（access token），或用「登录」按钮授权"
-        case .webdav: return "填写服务器地址、用户名和密码"
-        case .bilibili: return "需包含 SESSDATA"
-        case .douyin: return "需包含 sessionid"
-        case .xiaohongshu: return "需包含 web_session（登录后的值）"
-        case .pixiv: return "在电脑浏览器登录 pixiv.net 后复制 Cookie，需包含 PHPSESSID"
-        case .zhihu: return "需包含 z_c0 与 d_c0"
-        case .yuanbao: return "需包含 hy_user 与 hy_token"
+        case .quark, .uc: return "Must include __pus and __puus"
+        case .baidu: return "Must include BDUSS (STOKEN recommended too)"
+        case .xunlei: return "Paste the value (JSON) of credentials_\(XunleiCredential.webClientId) from the web's localStorage, or an access_token"
+        case .pan123: return "Paste the value of authorToken from the web's localStorage"
+        case .pan115: return "Must include UID, CID and SEID"
+        case .c139: return "Must include authorization, or Os_SSo_Sid and RMKEY"
+        case .guangya: return "Paste the access_token from the web's localStorage (password / SMS sign-in recommended instead)"
+        case .ilanzou: return "Paste credentials in the form {\"appToken\":…,\"uuid\":…} (password sign-in recommended instead)"
+        case .lanzou: return "Must include ylogin and phpdisk_info"
+        case .aliyun: return "Paste the value (JSON) of token from the web's localStorage, or a refresh_token"
+        case .onedrive: return "Use the \"Sign In\" button to sign in via Microsoft's official page"
+        case .gdrive: return "Use the \"Sign In\" button to sign in via Google's official page"
+        case .pikpak: return "Paste a refresh_token (password sign-in recommended instead)"
+        case .cloud189: return "Must include COOKIE_LOGIN_USER (password sign-in recommended instead)"
+        case .dropbox: return "Paste an access token, or authorize with the \"Sign In\" button"
+        case .webdav: return "Enter the server address, username and password"
+        case .bilibili: return "Must include SESSDATA"
+        case .douyin: return "Must include sessionid"
+        case .xiaohongshu: return "Must include web_session (the signed-in value)"
+        case .pixiv: return "Sign in to pixiv.net in a desktop browser and copy the cookie; must include PHPSESSID"
+        case .zhihu: return "Must include z_c0 and d_c0"
+        case .yuanbao: return "Must include hy_user and hy_token"
         case .twitter, .instagram, .threads, .tiktok, .reddit, .facebook: return OverseasAccount.manualHint(self)
         }
     }
 
     var manualPlaceholder: String {
         switch self {
-        case .xunlei, .pan123, .guangya, .ilanzou, .aliyun, .pikpak, .dropbox: return "在电脑浏览器登录后，从开发者工具复制登录凭据"
-        default: return "在电脑浏览器登录后复制请求头里的 Cookie"
+        case .xunlei, .pan123, .guangya, .ilanzou, .aliyun, .pikpak, .dropbox: return "Sign in with a desktop browser, then copy the login credentials from the developer tools"
+        default: return "Sign in with a desktop browser, then copy the Cookie from the request headers"
         }
     }
 
@@ -542,36 +542,36 @@ extension AccountKind {
         }
     }
 
-    /// 光鸭、蓝奏优享的网页登录态存在 IndexedDB / 加密存储里不便读取，只提供应用内账号密码登录。
-    /// Pixiv 登录页带 reCAPTCHA，出现验证时在网页里完成即可；Google / Apple 账号登录会被内嵌网页拦下，需用 pixiv 账号密码
-    /// PikPak 网页登录要过人机验证且凭据不在 Cookie 里，WebDAV 没有网页：都只走应用内表单
+    /// GuangYa's and Lanzou Plus's web login states live in IndexedDB / encrypted storage that's hard to read, so only in-app password sign-in is offered.
+    /// Pixiv's login page has reCAPTCHA; complete it in the page when it appears. Google / Apple account sign-in is blocked in embedded web pages, so a pixiv account and password are needed
+    /// PikPak web sign-in requires a CAPTCHA and its credentials aren't in cookies, and WebDAV has no web page: both only use the in-app form
     var supportsWebLogin: Bool { ![.guangya, .ilanzou, .pikpak, .webdav, .dropbox].contains(self) && oauth == nil }
 
-    /// 走系统登录页（OAuth）的平台：微软 / Google 不允许在内嵌网页里登录
+    /// Platforms that use the system sign-in page (OAuth): Microsoft / Google don't allow signing in inside embedded web pages
     var oauth: OAuthProvider? {
         switch self {
         case .onedrive: return .microsoft
         case .gdrive: return .google
-        // 没配置 App Key 时为 nil，退回手动粘贴令牌
+        // nil when no App Key is configured, falling back to manually pasting a token
         case .dropbox: return OAuthProvider.dropbox
         default: return nil
         }
     }
 
-    /// 应用内账号密码 / 短信登录
+    /// In-app password / SMS sign-in
     var passwordLogin: PasswordLogin? { PasswordLogins.provider(for: self) }
 
-    /// 登录页加载完成后注入的脚本：桌面布局在手机宽度下会被裁掉表单
+    /// Script injected after the login page loads: desktop layouts crop the form at phone width
     var loginPageScript: String? {
         switch self {
         case .xunlei: return LoginWebView.xunleiRenderFix
         case .xiaohongshu: return LoginWebView.viewportScript(width: 1280)
-        // 只有桌面版的登录页（115、123、蓝奏云）按手机宽度渲染会被截掉右半边、还禁止滚动：按页面实际宽度缩放到一屏、恢复滚动与缩放
+        // Only desktop login pages (115, 123, Lanzou Cloud) get their right half cut off at phone width and disable scrolling: scale to fit the page's actual width on one screen and restore scrolling and zoom
         case .pan115, .pan123, .lanzou, .zhihu, .aliyun, .douyin: return LoginWebView.fitToWidthScript
         default: return nil
         }
     }
 
-    /// 有应用内账号密码登录、且网页登录不好用的平台，点「登录」先走账号密码
+    /// Platforms with in-app password sign-in whose web sign-in works poorly: tapping "Sign In" goes to password first
     var prefersPasswordLogin: Bool { [.ilanzou, .lanzou, .guangya, .pikpak, .cloud189].contains(self) && passwordLogin != nil }
 }

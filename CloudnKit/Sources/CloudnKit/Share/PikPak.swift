@@ -1,15 +1,15 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// PikPak：分享解析（drive/v1/share → share/detail 列目录 → share/file_info 取直链）、账号密码登录、令牌续期与人机验证令牌。
-// 协议细节参考 OpenList（AGPL-3.0）的 drivers/pikpak、drivers/pikpak_share：
-// client_id / client_secret / captcha_sign 盐表 / 自定义 UA（devicesign）、/v1/shield/captcha/init、/v1/auth/signin、/v1/auth/token，
-// 错误码 16 / 4121 / 4122（令牌过期）、9（验证令牌过期）、4126（refresh_token 失效）；
-// 分享转存 share/restore 与创建分享 POST drive/v1/share 参考 Quan666/PikPakAPI（MIT）。
-// 我的网盘、转存、上传、离线下载见 PikPakDrive.swift。
+// PikPak: share parsing (drive/v1/share → share/detail listing → share/file_info direct links), password sign-in, token renewal and CAPTCHA tokens.
+// Protocol details based on OpenList's (AGPL-3.0) drivers/pikpak, drivers/pikpak_share:
+// client_id / client_secret / captcha_sign salt table / custom UA (devicesign), /v1/shield/captcha/init, /v1/auth/signin, /v1/auth/token,
+// error codes 16 / 4121 / 4122 (token expired), 9 (captcha token expired), 4126 (refresh_token invalid);
+// share saving via share/restore and share creation via POST drive/v1/share based on Quan666/PikPakAPI (MIT).
+// My Drive, saving, upload and offline download are in PikPakDrive.swift.
 import Foundation
 
-// MARK: - 客户端参数
+// MARK: - Client parameters
 
-/// PikPak 官方客户端的标识与签名参数（OpenList drivers/pikpak/util.go）
+/// Identity and signing parameters of the official PikPak clients (OpenList drivers/pikpak/util.go)
 struct PikPakClientInfo: Equatable, Sendable {
     let name: String
     let id: String
@@ -47,7 +47,7 @@ struct PikPakClientInfo: Equatable, Sendable {
         }
     }
 
-    /// captcha_sign = "1." + 依次 md5(上一轮 + 盐)，初值为 client_id + version + package + device_id + 毫秒时间戳
+    /// captcha_sign = "1." + repeated md5(previous round + salt), starting from client_id + version + package + device_id + millisecond timestamp
     func captchaSign(deviceId: String, timestamp: String) -> String {
         var s = id + version + packageName + deviceId + timestamp
         for salt in algorithms { s = Crypto.md5Hex(s + salt) }
@@ -59,7 +59,7 @@ struct PikPakClientInfo: Equatable, Sendable {
         "div101." + deviceId + Crypto.md5Hex(Crypto.sha1Hex(deviceId + packageName + "1appkey"))
     }
 
-    /// 安卓客户端的自定义 UA（BuildCustomUserAgent）；网页客户端用桌面浏览器 UA
+    /// The Android client's custom UA (BuildCustomUserAgent); the web client uses a desktop browser UA
     func userAgent(deviceId: String, userId: String, now: Date = Date()) -> String {
         guard name == "android" else { return Self.webUA }
         let ms = Int64(now.timeIntervalSince1970 * 1000)
@@ -74,19 +74,19 @@ struct PikPakClientInfo: Equatable, Sendable {
     }
 }
 
-// MARK: - 凭据
+// MARK: - Credentials
 
-/// PikPak 登录凭据，以 JSON 存在账号的 Cookie 槽位里；也接受手动粘贴的裸 refresh_token
+/// PikPak login credentials, stored as JSON in the account's cookie slot; a manually pasted bare refresh_token is also accepted
 public struct PikPakCredential: Equatable, Sendable {
     public var refreshToken: String
     public var accessToken: String
-    /// access_token 过期时间（Unix 秒）；0 为未知
+    /// access_token expiry (Unix seconds); 0 means unknown
     public var expiresAt: Int64
     public var deviceId: String
     public var captchaToken: String
     public var userId: String
     public var username: String
-    /// 令牌所属的客户端（android / web）；空 = 未知（裸 refresh_token），续期时依次尝试
+    /// The client the token belongs to (android / web); empty = unknown (bare refresh_token), tried in turn when renewing
     public var client: String
 
     public init(refreshToken: String, accessToken: String = "", expiresAt: Int64 = 0, deviceId: String = "", captchaToken: String = "",
@@ -108,14 +108,14 @@ public struct PikPakCredential: Equatable, Sendable {
         if text.hasPrefix("\""), let unquoted = JSON(text: text)?.raw as? String { text = unquoted.trimmed }
         guard !text.isEmpty else { return nil }
         if !text.hasPrefix("{") {
-            // 裸 refresh_token（形如 os.xxxx）
+            // Bare refresh_token (like os.xxxx)
             guard (16...4096).contains(text.count), tokenRx.matches(text) else { return nil }
             return PikPakCredential(refreshToken: text)
         }
         guard let json = JSON(text: text), json.isObject else { return nil }
         let refresh = json.string("refresh_token", "refreshToken")
         guard !refresh.isEmpty, tokenRx.matches(refresh) else { return nil }
-        // 网页 localStorage 里的 expires_at 是 ISO 时间串，取不到数字就留 0（再看 JWT 的 exp）
+        // expires_at in the web's localStorage is an ISO time string; if no number is found leave 0 (and check the JWT's exp)
         var expires = json["expires_at"].int64
         if expires == 0 { expires = json["expiry"].int64 }
         let access = json.string("access_token", "accessToken")
@@ -126,7 +126,7 @@ public struct PikPakCredential: Equatable, Sendable {
                                 userId: json.string("user_id", "sub"), username: json.string("username", "user_name"), client: client)
     }
 
-    /// access_token（JWT）的 aud 是签发它的 client_id：从网页复制的凭据据此认出网页客户端
+    /// The aud of the access_token (JWT) is the client_id that issued it: credentials copied from the web are recognized as the web client by this
     static func clientName(fromAccessToken token: String) -> String {
         let aud = XunleiCredential.jwtClaim(token, "aud").string
         return [PikPakClientInfo.android, .web].first { $0.id == aud }?.name ?? ""
@@ -140,13 +140,13 @@ public struct PikPakCredential: Equatable, Sendable {
         ]).text
     }
 
-    /// access_token 的过期时间：没存就看 JWT 里的 exp
+    /// Expiry of the access_token: if not stored, check exp in the JWT
     var accessExpiry: Int64 {
         if expiresAt > 0 { return expiresAt }
         return XunleiCredential.jwtClaim(accessToken, "exp").int64
     }
 
-    /// 需要先续期：没有 access_token、刚被服务端拒绝、或 5 分钟内过期
+    /// Needs renewal first: no access_token, just rejected by the server, or expiring within 5 minutes
     func needsRefresh(rejecting rejected: String? = nil, now: Date = Date()) -> Bool {
         if accessToken.isEmpty || accessToken == rejected { return true }
         let exp = accessExpiry
@@ -156,22 +156,22 @@ public struct PikPakCredential: Equatable, Sendable {
     var clientInfo: PikPakClientInfo { PikPakClientInfo.named(client) ?? .android }
 }
 
-// MARK: - 认证接口
+// MARK: - Auth APIs
 
 enum PikPakAuth {
     static let userBase = "https://user.mypikpak.net"
     static let expiredCode = 4126
-    static var expired: CloudnError { CloudnError("PikPak 登录已失效，请到「我的」页重新登录", code: expiredCode) }
+    static var expired: CloudnError { CloudnError("PikPak login expired; sign in again on the \"Me\" tab", code: expiredCode) }
 
-    /// 本机固定的设备号（重复登录不被当成新设备）
+    /// This device's fixed device ID (repeat sign-ins aren't treated as a new device)
     static var localDevice: String { DeviceFingerprint.hex("pikpak.device") }
 
-    /// OpenList GetAction：METHOD:路径（不含域名与查询串）
+    /// OpenList GetAction: METHOD:path (without domain and query string)
     static func action(_ method: String, _ url: String) -> String {
         method + ":" + (Rx(#"://[^/]+((?:/[^/\s?#]+)*)"#).first(in: url) ?? "")
     }
 
-    /// 登录前的 captcha meta：邮箱 / 手机号 / 用户名三选一
+    /// Pre-sign-in captcha meta: one of email / phone number / username
     static func loginMeta(_ username: String) -> [(String, OrderedJSON)] {
         if Rx(#"\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*"#).matches(username) { return [("email", .string(username))] }
         if (11...18).contains(username.count) && username.allSatisfy({ $0.isNumber || $0 == "+" || $0 == " " }) {
@@ -201,7 +201,7 @@ enum PikPakAuth {
         return h
     }
 
-    /// /v1/shield/captcha/init：返回新的验证令牌；服务端要求人机验证（给了 url 且没给令牌）时报错
+    /// /v1/shield/captcha/init: returns a new captcha token; errors when the server requires a CAPTCHA (gives a url and no token)
     static func initCaptcha(action: String, meta: [(String, OrderedJSON)], captcha: String, client: PikPakClientInfo, deviceId: String,
                             userId: String, access: String, http: HTTPClient, strict: Bool) async throws -> String {
         let ts = String(Int64(Date().timeIntervalSince1970 * 1000))
@@ -209,17 +209,17 @@ enum PikPakAuth {
         let req = HTTPRequest(url: userBase + "/v1/shield/captcha/init?client_id=" + client.id, method: "POST",
                               headers: headers(client, deviceId: deviceId, userId: userId, access: access), body: Data(body.text.utf8))
         let r = try await http.send(req)
-        guard let json = r.json, json.isObject else { throw CloudnError("PikPak 验证初始化失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("PikPak verification init failed (HTTP \(r.status))") }
         if isError(json) { throw error(json, status: r.status) }
         let token = json["captcha_token"].string
         if !json["url"].string.isEmpty && (strict || token.isEmpty) {
-            throw CloudnError("PikPak 要求完成人机验证，请稍后重试，或先在官方 App 登录一次")
+            throw CloudnError("PikPak requires completing a CAPTCHA; try again later, or sign in once in the official app first")
         }
-        guard !token.isEmpty else { throw CloudnError("PikPak 验证初始化失败，请稍后重试") }
+        guard !token.isEmpty else { throw CloudnError("PikPak verification init failed; try again later") }
         return token
     }
 
-    /// 用 refresh_token 换新的 access_token（refresh_token 同时换新）。令牌所属客户端未知时依次尝试安卓与网页客户端
+    /// Exchange refresh_token for a new access_token (the refresh_token is renewed too). When the token's client is unknown, try the Android and web clients in turn
     static func refresh(_ cred: PikPakCredential, client http: HTTPClient) async throws -> PikPakCredential {
         let candidates = PikPakClientInfo.named(cred.client).map { [$0] } ?? [.android, .web]
         let device = cred.deviceId.nilIfBlank ?? localDevice
@@ -231,9 +231,9 @@ enum PikPakAuth {
                                                     headers: [("Content-Type", "application/json; charset=utf-8"), ("X-Device-ID", device),
                                                               ("Accept-Language", "zh-CN")],
                                                     body: Data(body.text.utf8)))
-            // 限流 / 服务端故障不是登录失效
-            if r.status == 429 || r.status >= 500 { throw CloudnError("PikPak 登录续期失败（HTTP \(r.status)），请稍后重试") }
-            guard let json = r.json, json.isObject else { throw CloudnError("PikPak 登录续期失败（HTTP \(r.status)）") }
+            // Rate limiting / server errors aren't an expired login
+            if r.status == 429 || r.status >= 500 { throw CloudnError("PikPak login renewal failed (HTTP \(r.status)); try again later") }
+            guard let json = r.json, json.isObject else { throw CloudnError("PikPak login renewal failed (HTTP \(r.status))") }
             if let renewed = applyToken(json, to: cred, client: info, deviceId: device) { return renewed }
             lastError = isAuthError(json) || json["error_code"].int == expiredCode || json["error"].string == "invalid_grant"
                 ? expired : error(json, status: r.status)
@@ -241,7 +241,7 @@ enum PikPakAuth {
         throw lastError
     }
 
-    /// 登录 / 续期响应 → 凭据；没拿到令牌返回 nil
+    /// Sign-in / renewal response → credentials; nil if no token was returned
     static func applyToken(_ json: JSON, to cred: PikPakCredential, client: PikPakClientInfo, deviceId: String,
                            now: Date = Date()) -> PikPakCredential? {
         let access = json["access_token"].string
@@ -258,7 +258,7 @@ enum PikPakAuth {
         return out
     }
 
-    /// GET /v1/user/me 的昵称；令牌无效返回 nil
+    /// Nickname from GET /v1/user/me; nil for an invalid token
     static func nickname(_ cred: PikPakCredential, client http: HTTPClient) async -> String? {
         let info = cred.clientInfo
         let device = cred.deviceId.nilIfBlank ?? localDevice
@@ -270,21 +270,21 @@ enum PikPakAuth {
     }
 
     static func displayName(_ me: JSON, fallback: String) -> String {
-        me.string("name", "email", "phone_number").nilIfBlank ?? fallback.nilIfBlank ?? "PikPak 用户"
+        me.string("name", "email", "phone_number").nilIfBlank ?? fallback.nilIfBlank ?? "PikPak user"
     }
 
-    // MARK: 错误
+    // MARK: Errors
 
     static func isError(_ json: JSON) -> Bool {
         json["error_code"].int != 0 || !json["error"].string.isEmpty
     }
 
-    /// access_token 过期 / 无效
+    /// access_token expired / invalid
     static func isAuthError(_ json: JSON) -> Bool {
         [16, 4121, 4122].contains(json["error_code"].int) || json["error"].string == "unauthenticated"
     }
 
-    /// 验证令牌过期 / 无效
+    /// Captcha token expired / invalid
     static func isCaptchaError(_ json: JSON) -> Bool {
         json["error_code"].int == 9 || json["error"].string.lowercased().contains("captcha")
     }
@@ -294,24 +294,24 @@ enum PikPakAuth {
         let err = json["error"].string
         let desc = json.string("error_description", "error_message", "message")
         switch err {
-        case "invalid_account_or_password": return CloudnError("PikPak 账号或密码错误")
+        case "invalid_account_or_password": return CloudnError("Wrong PikPak account or password")
         case "invalid_grant": return expired
-        case "unauthenticated": return CloudnError("PikPak 登录已失效，请到「我的」页重新登录", code: expiredCode)
-        case "file_space_not_enough": return CloudnError("PikPak 网盘空间不足")
-        case "file_not_found", "file_in_recycle_bin": return CloudnError("PikPak 文件不存在或已删除")
-        case "permission_denied": return CloudnError("PikPak：没有权限执行该操作")
+        case "unauthenticated": return CloudnError("PikPak login expired; sign in again on the \"Me\" tab", code: expiredCode)
+        case "file_space_not_enough": return CloudnError("Not enough PikPak storage")
+        case "file_not_found", "file_in_recycle_bin": return CloudnError("The PikPak file doesn't exist or was deleted")
+        case "permission_denied": return CloudnError("PikPak: no permission for this operation")
         case let e where e.hasPrefix("task_daily_create_limit") || e.hasPrefix("task_run_nums_limit"):
-            return CloudnError("PikPak 今日离线次数已用完（免费账号有限额）")
+            return CloudnError("PikPak's offline download quota for today is used up (free accounts are limited)")
         default: break
         }
-        if isCaptchaError(json) { return CloudnError("PikPak 人机验证未通过，请稍后重试") }
-        if code == 10 { return CloudnError(desc.nilIfBlank.map { "PikPak：\($0)" } ?? "PikPak 操作过于频繁，请稍后再试") }
-        if [16, 4121, 4122].contains(code) { return CloudnError("PikPak 登录已失效，请到「我的」页重新登录", code: expiredCode) }
-        return CloudnError("PikPak：" + (desc.nilIfBlank ?? err.nilIfBlank ?? "请求失败（HTTP \(status)）"))
+        if isCaptchaError(json) { return CloudnError("PikPak CAPTCHA verification failed; try again later") }
+        if code == 10 { return CloudnError(desc.nilIfBlank.map { "PikPak: \($0)" } ?? "Too many PikPak operations; try again later") }
+        if [16, 4121, 4122].contains(code) { return CloudnError("PikPak login expired; sign in again on the \"Me\" tab", code: expiredCode) }
+        return CloudnError("PikPak: " + (desc.nilIfBlank ?? err.nilIfBlank ?? "Request failed (HTTP \(status))"))
     }
 }
 
-// MARK: - 解析器
+// MARK: - Resolver
 
 public final class PikPakResolver: ShareResolver, @unchecked Sendable {
     public var platform: SharePlatform { .pikpak }
@@ -325,11 +325,11 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
     let state = State()
 
     actor State {
-        /// 账号（用户 id + 设备号）→ 最近一次初始化出的验证令牌
+        /// Account (user id + device ID) → most recently initialized captcha token
         var captchas: [String: String] = [:]
-        /// shareId → 提取码（pass_code_token 失效时重新换）
+        /// shareId → access code (re-exchanged when pass_code_token expires)
         var passCodes: [String: String] = [:]
-        /// shareId → 最新的 pass_code_token
+        /// shareId → latest pass_code_token
         var passTokens: [String: String] = [:]
         func captcha(_ key: String) -> String? { captchas[key] }
         func setCaptcha(_ key: String, _ v: String) { captchas[key] = v }
@@ -337,7 +337,7 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
         func setPassToken(_ id: String, _ token: String) { passTokens[id] = token }
     }
 
-    /// 一次请求的身份
+    /// Identity for one request
     struct Identity: Sendable {
         let access: String
         let deviceId: String
@@ -353,42 +353,42 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
         self.api = api
     }
 
-    // MARK: 链接识别
+    // MARK: Link detection
 
     static let linkRx = Rx(#"(?:^|[/.])mypikpak\.(?:com|net)/s/([A-Za-z0-9_-]{6,})(?:/([A-Za-z0-9_-]{6,}))?"#, ignoreCase: true)
     static let pwdRx = Rx(#"[?&#](?:pwd|pass_code|passcode|password)=([A-Za-z0-9]+)"#, ignoreCase: true)
 
-    /// mypikpak.com/s/<分享 id>[/<子文件夹 id>][?pwd=提取码]
+    /// mypikpak.com/s/<share id>[/<subfolder id>][?pwd=access code]
     static func shareTarget(_ url: String) -> (id: String, pwd: String?)? {
         guard let m = linkRx.firstMatch(in: url), !m[1].isEmpty else { return nil }
         return (m[1], pwdRx.first(in: url))
     }
 
-    /// 链接里直接指向分享内的某个文件夹
+    /// The link points directly to a folder inside the share
     static func folderId(in url: String) -> String? {
         linkRx.firstMatch(in: url).flatMap { $0[2].nilIfBlank }
     }
 
-    // MARK: 账号
+    // MARK: Account
 
-    /// 凭据统一成保存的形态（JSON）；裸 refresh_token 补上本机设备号
+    /// Normalize credentials to the saved form (JSON); a bare refresh_token gets this device's device ID
     static func normalizeCredential(_ raw: String) -> String {
         guard var cred = PikPakCredential.parse(raw) else { return raw.trimmed }
         if cred.deviceId.isEmpty { cred.deviceId = PikPakAuth.localDevice }
         return cred.serialized
     }
 
-    /// 校验凭据，返回昵称；access_token 过期时续期一次（新凭据记入 CredentialRenewal，解析器读到旧凭据时换上）
+    /// Validate credentials and return the nickname; renew once if the access_token expired (new credentials go to CredentialRenewal, and the resolver swaps them in when it reads the old ones)
     static func validate(cookie: String) async -> String? {
         guard var cred = PikPakCredential.parse(cookie) else { return nil }
         if cred.deviceId.isEmpty { cred.deviceId = PikPakAuth.localDevice }
         if !cred.needsRefresh(), let name = await PikPakAuth.nickname(cred, client: .shared) { return name }
         guard let renewed = try? await PikPakAuth.refresh(cred, client: .shared) else { return nil }
         await CredentialRenewal.shared.recordValidated(.pikpak, consumedRefreshToken: cred.refreshToken, renewed: renewed.serialized)
-        return await PikPakAuth.nickname(renewed, client: .shared) ?? renewed.username.nilIfBlank ?? "PikPak 用户"
+        return await PikPakAuth.nickname(renewed, client: .shared) ?? renewed.username.nilIfBlank ?? "PikPak user"
     }
 
-    /// 登录态检测：走续期流程（续期换来的新 refresh_token 会回写）
+    /// Login state check: goes through renewal (the new refresh_token from renewal is written back)
     public func checkLogin() async -> Bool {
         guard let id = try? await identity() else { return false }
         return (try? await call("GET", api + "/drive/v1/about", identity: id)) != nil
@@ -418,7 +418,7 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
             let data = try await call("GET", url, identity: id)
             let status = data["share_status"].string
             if status == "PASS_CODE_EMPTY" || status == "PASS_CODE_ERROR", !retriedPass {
-                // pass_code_token 过期：用记下的提取码重新换一个
+                // pass_code_token expired: exchange a new one with the remembered access code
                 retriedPass = true
                 try await renewPassToken(session.shareId, identity: id)
                 continue
@@ -431,9 +431,9 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
         return files
     }
 
-    /// share/file_info：web_content_link，没有时用转码后的媒体链接
+    /// share/file_info: web_content_link, or the transcoded media link when missing
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹不能直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         let id = try await identity()
         let passToken = await state.passTokens[session.shareId] ?? session.stoken
         let url = api + "/drive/v1/share/file_info?share_id=\(session.shareId.formEncoded)&file_id=\(file.fid.formEncoded)" +
@@ -441,12 +441,12 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
         let data = try await call("GET", url, identity: id)
         try Self.checkShareStatus(data)
         let info = data["file_info"]
-        guard let link = Self.fileLink(info) else { throw CloudnError("PikPak 未返回下载链接，可先转存到自己的网盘再下载") }
+        guard let link = Self.fileLink(info) else { throw CloudnError("PikPak returned no download link; save it to your own drive first, then download") }
         let size = info["size"].int64
         return DownloadLink(fileName: file.name, url: link, size: size > 0 ? size : file.size, headers: ["User-Agent": Self.downloadUA])
     }
 
-    // MARK: 分享
+    // MARK: Sharing
 
     private func sharePage(_ shareId: String, passCode: String, identity: Identity) async throws -> JSON {
         let url = api + "/drive/v1/share?share_id=\(shareId.formEncoded)&pass_code=\(passCode.formEncoded)&limit=100" +
@@ -469,17 +469,17 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
             "&with_audit=true&filters=\(filters.formEncoded)"
     }
 
-    /// share_status 不是 OK 时的提示（HTTP 200 也可能是提取码错误 / 分享失效）
+    /// Message when share_status isn't OK (HTTP 200 can still mean a wrong access code / expired share)
     static func checkShareStatus(_ data: JSON) throws {
         let status = data["share_status"].string
         switch status {
         case "", "OK": return
-        case "PASS_CODE_EMPTY": throw CloudnError("该 PikPak 分享需要提取码，请填写后重新解析")
-        case "PASS_CODE_ERROR": throw CloudnError("PikPak 提取码错误，请检查后重新解析")
-        case "EXPIRED": throw CloudnError("PikPak 分享已过期")
-        case "DELETED", "NOT_FOUND": throw CloudnError("PikPak 分享已取消或不存在")
-        case let s where s.hasPrefix("SENSITIVE"): throw CloudnError("PikPak 分享因违规无法访问")
-        default: throw CloudnError("PikPak 分享无法访问：" + (data["share_status_text"].string.nilIfBlank ?? status))
+        case "PASS_CODE_EMPTY": throw CloudnError("This PikPak share needs an access code; enter it and resolve again")
+        case "PASS_CODE_ERROR": throw CloudnError("Wrong PikPak access code; check it and resolve again")
+        case "EXPIRED": throw CloudnError("The PikPak share has expired")
+        case "DELETED", "NOT_FOUND": throw CloudnError("The PikPak share was cancelled or doesn't exist")
+        case let s where s.hasPrefix("SENSITIVE"): throw CloudnError("The PikPak share is inaccessible due to a violation")
+        default: throw CloudnError("Can't access the PikPak share: " + (data["share_status_text"].string.nilIfBlank ?? status))
         }
     }
 
@@ -487,7 +487,7 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
         if let t = data.string("title").nilIfBlank ?? data["share_info"]["title"].string.nilIfBlank { return t }
         let files = data["files"].array
         if files.count == 1, let name = files[0]["name"].string.nilIfBlank { return name }
-        return "PikPak 分享"
+        return "PikPak share"
     }
 
     static func parseFile(_ item: JSON, parent: String) -> ShareFile {
@@ -496,21 +496,21 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
                   modified: ISO8601DateFormatter.listText(item["modified_time"].string))
     }
 
-    /// web_content_link 优先，其次第一个媒体链接
+    /// web_content_link first, then the first media link
     static func fileLink(_ info: JSON) -> String? {
         if let link = info["web_content_link"].string.nilIfBlank { return link }
         return info["medias"].array.lazy.compactMap { $0["link"]["url"].string.nilIfBlank }.first
     }
 
-    // MARK: 身份
+    // MARK: Identity
 
-    /// 当前账号的身份；未登录抛 loginRequired。access_token 快过期（或 rejected 刚被拒绝）时续期并回写。
-    /// refresh_token 每次续期都会换新：并发续期合并成一次（CredentialRenewal）
+    /// The current account's identity; throws loginRequired when not signed in. Renews and writes back when the access_token is about to expire (or was just rejected).
+    /// refresh_token changes on every renewal: concurrent renewals are merged into one (CredentialRenewal)
     func identity(rejecting rejected: String? = nil) async throws -> Identity {
         guard var raw = await credentials.cookie(for: .pikpak)?.nilIfBlank, var cred = PikPakCredential.parse(raw) else {
             throw SharePlatform.pikpak.loginRequired
         }
-        // 登录校验时已续期过（保存的 refresh_token 已作废）：换成那次拿到的新凭据
+        // Already renewed during login validation (the saved refresh_token is invalidated): switch to the new credentials from that time
         if let newer = await CredentialRenewal.shared.validatedRenewal(.pikpak, refreshToken: cred.refreshToken),
            let parsed = PikPakCredential.parse(newer), parsed != cred {
             await credentials.updateCookie(newer, replacing: raw, for: .pikpak)
@@ -533,14 +533,14 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
         return Identity(access: cred.accessToken, deviceId: cred.deviceId, userId: cred.userId, client: cred.clientInfo, captcha: captcha)
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
-    /// 带登录态的请求：令牌过期续期后重试一次；验证令牌过期按本次 action 重新初始化后重试（OpenList request）
+    /// Logged-in request: renew and retry once on token expiry; on captcha token expiry re-init for this action and retry (OpenList request)
     func call(_ method: String, _ url: String, body: OrderedJSON? = nil, identity: Identity) async throws -> JSON {
         var id = identity
         let action = PikPakAuth.action(method, url)
         var renewed = false
-        // 还没有验证令牌：先申请一个（失败也照常请求，服务端报验证错误时再按下面的流程处理）
+        // No captcha token yet: request one first (if that fails, send the request anyway; handle captcha errors from the server with the flow below)
         if id.captcha.isEmpty { try? await refreshCaptcha(action, identity: &id) }
         for attempt in 0..<4 {
             var req = HTTPRequest(url: url, method: method,
@@ -549,12 +549,12 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
             let r = try await client.send(req)
             let json: JSON
             if r.body.isEmpty || r.text.trimmed.isEmpty {
-                guard r.isSuccess else { throw CloudnError("PikPak 请求失败（HTTP \(r.status)）") }
+                guard r.isSuccess else { throw CloudnError("PikPak request failed (HTTP \(r.status))") }
                 return JSON([String: Any]())
             } else if let parsed = r.json, parsed.isObject {
                 json = parsed
             } else {
-                throw CloudnError("PikPak 响应解析失败（HTTP \(r.status)）")
+                throw CloudnError("Failed to parse the PikPak response (HTTP \(r.status))")
             }
             if !PikPakAuth.isError(json) && r.isSuccess { return json }
             if (PikPakAuth.isAuthError(json) || r.status == 401) && !renewed {
@@ -564,17 +564,17 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
                 continue
             }
             if PikPakAuth.isCaptchaError(json) && attempt < 3 {
-                Log.error("PikPak \(action) 需要刷新验证：error=\(json["error"].string) code=\(json["error_code"].int)")
+                Log.error("PikPak \(action) needs a captcha refresh: error=\(json["error"].string) code=\(json["error_code"].int)")
                 try await refreshCaptcha(action, identity: &id)
                 continue
             }
-            if !PikPakAuth.isError(json) { throw CloudnError("PikPak 请求失败（HTTP \(r.status)）") }
+            if !PikPakAuth.isError(json) { throw CloudnError("PikPak request failed (HTTP \(r.status))") }
             throw PikPakAuth.error(json, status: r.status)
         }
-        throw CloudnError("PikPak 验证刷新后仍失败，请稍后重试")
+        throw CloudnError("PikPak still failed after refreshing verification; try again later")
     }
 
-    /// 登录后的验证令牌（meta 带 user_id）；成功后本进程内同账号共用
+    /// Post-sign-in captcha token (meta carries user_id); once obtained it's shared by the same account within this process
     private func refreshCaptcha(_ action: String, identity id: inout Identity) async throws {
         let token = try await PikPakAuth.initCaptcha(action: action, meta: [("user_id", .string(id.userId))], captcha: id.captcha,
                                                      client: id.client, deviceId: id.deviceId, userId: id.userId, access: id.access,
@@ -584,16 +584,16 @@ public final class PikPakResolver: ShareResolver, @unchecked Sendable {
     }
 }
 
-// MARK: - 登录
+// MARK: - Sign-in
 
-/// PikPak 账号密码登录：captcha/init（action POST:/v1/auth/signin）→ /v1/auth/signin → 再申请一次登录后的验证令牌
+/// PikPak password sign-in: captcha/init (action POST:/v1/auth/signin) → /v1/auth/signin → request a post-sign-in captcha token once more
 struct PikPakLogin: PasswordLogin {
     let client: HTTPClient
-    var accountHint: String { "邮箱 / 手机号（带区号，如 +86）" }
+    var accountHint: String { "Email / phone (with country code, like +86)" }
 
     func login(account: String, password: String) async throws -> String {
         let username = account.trimmed
-        guard !username.isEmpty, !password.isEmpty else { throw CloudnError("请输入账号和密码") }
+        guard !username.isEmpty, !password.isEmpty else { throw CloudnError("Enter your account and password") }
         let info = PikPakClientInfo.android
         let device = PikPakAuth.localDevice
         let url = PikPakAuth.userBase + "/v1/auth/signin"
@@ -604,13 +604,13 @@ struct PikPakLogin: PasswordLogin {
         let r = try await client.send(HTTPRequest(url: url + "?client_id=" + info.id, method: "POST",
                                                   headers: PikPakAuth.headers(info, deviceId: device, userId: "", captcha: captcha),
                                                   body: Data(body.text.utf8)))
-        guard let json = r.json, json.isObject else { throw CloudnError("PikPak 登录失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("PikPak sign-in failed (HTTP \(r.status))") }
         guard var cred = PikPakAuth.applyToken(json, to: PikPakCredential(refreshToken: ""), client: info, deviceId: device),
               !cred.refreshToken.isEmpty else {
-            throw PikPakAuth.isError(json) ? PikPakAuth.error(json, status: r.status) : CloudnError("PikPak 登录失败，请稍后重试")
+            throw PikPakAuth.isError(json) ? PikPakAuth.error(json, status: r.status) : CloudnError("PikPak sign-in failed; try again later")
         }
         cred.username = username
-        // 登录后的验证令牌（OpenList Init 里的 RefreshCaptchaTokenAtLogin）；拿不到不影响登录，请求时再申请
+        // Post-sign-in captcha token (RefreshCaptchaTokenAtLogin in OpenList's Init); failing to get it doesn't affect sign-in, it's requested later when needed
         cred.captchaToken = (try? await PikPakAuth.initCaptcha(
             action: PikPakAuth.action("GET", "https://api-drive.mypikpak.net/drive/v1/files"), meta: [("user_id", .string(cred.userId))],
             captcha: captcha, client: info, deviceId: device, userId: cred.userId, access: cred.accessToken, http: client, strict: false)) ?? ""

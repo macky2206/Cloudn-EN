@@ -1,32 +1,32 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
 
-/// MPEG-TS → MP4 无损转封装（不重新编码，纯 Swift，Linux / iOS / macOS 通用）。
+/// Lossless MPEG-TS → MP4 remux (no re-encoding, pure Swift, works on Linux / iOS / macOS).
 ///
-/// HLS 的 TS 分片拼接后是 `.ts`，相册 / 文件 App 多数播不了，这里把其中的视频（H.264 / HEVC）和音频（AAC ADTS）
-/// 原样搬进标准（非分片）MP4：
-/// - 流式读取 TS（188 字节包，按 0x47 同步），解析 PAT / PMT，按 PID 重组 PES；33 位 PTS / DTS 处理回绕。
-/// - 视频：Annex-B 起始码切 NAL，去掉 AUD / 填充以及与样本描述里相同的参数集，改成 4 字节长度前缀的样本；
-///   SPS / PPS（HEVC 还有 VPS）放进 avcC / hvcC，并从 SPS 解析宽高。
-/// - 音频：去掉 ADTS 头得到裸 AAC 帧，生成 2 字节 AudioSpecificConfig 放进 esds；每帧 1024 个采样。
-/// - 输出布局：ftyp → free(8) → mdat → moov。样本边解析边写进 mdat，内存里只保留样本表和当前 PES，
-///   多 GB 的 TS 也不会整体读入内存；mdat 超过 4GB 时把前面的 free 改写成 64 位 largesize 头。
-/// - 时间轴：视频时间刻度 90000，音频为采样率。以所有轨道里最早的显示时间为 0 点；
-///   视频首帧 PTS ≠ 首帧 DTS（有 B 帧）时用 elst 的 media_time 跳过 CTS 偏移，晚于 0 点开始的轨道前面加空白编辑，
-///   这样音画按 PTS 对齐。
+/// Concatenated HLS TS segments form a `.ts` that Photos / Files mostly can't play; this moves its video (H.264 / HEVC) and audio (AAC ADTS)
+/// unchanged into a standard (non-fragmented) MP4:
+/// - Streams the TS (188-byte packets, synced on 0x47), parses PAT / PMT, reassembles PES by PID; handles 33-bit PTS / DTS wraparound.
+/// - Video: splits NALs at Annex-B start codes, drops AUD / filler and parameter sets identical to the sample description, converting to 4-byte length-prefixed samples;
+///   SPS / PPS (plus VPS for HEVC) go into avcC / hvcC, and width/height are parsed from the SPS.
+/// - Audio: strips ADTS headers to get raw AAC frames, generates a 2-byte AudioSpecificConfig for esds; 1024 samples per frame.
+/// - Output layout: ftyp → free(8) → mdat → moov. Samples are written to mdat while parsing; only sample tables and the current PES stay in memory,
+///   so multi-GB TS files are never read whole into memory; when mdat exceeds 4GB the preceding free is rewritten into a 64-bit largesize header.
+/// - Timeline: video timescale 90000, audio uses its sample rate. The earliest presentation time across all tracks is time 0;
+///   when the first video PTS ≠ first DTS (B-frames), elst's media_time skips the CTS offset, and tracks starting after time 0 get an empty edit in front,
+///   so audio and video align by PTS.
 ///
-/// 局限：只取第一个节目的第一路视频和第一路 AAC；PAT / PMT 须在单个 TS 包内（HLS 都是）；
-/// 视频 DTS 倒退或跳变超过 10 秒（HLS 不连续点）时直接接在上一帧之后；音频按帧数连续排列，不补洞；
-/// 不支持一个 PES 里含多个视频访问单元、一个 ADTS 帧含多个 raw_data_block 的流；
-/// 中途更换分辨率的参数集保留在样本里（avc1 / hvc1 的严格播放器可能不认）。
+/// Limitations: only the first video and first AAC of the first program; PAT / PMT must fit in a single TS packet (always true for HLS);
+/// when video DTS goes backwards or jumps more than 10 seconds (HLS discontinuity), it's placed right after the previous frame; audio is laid out continuously by frame count without filling gaps;
+/// streams with multiple video access units in one PES, or multiple raw_data_blocks in one ADTS frame, aren't supported;
+/// parameter sets for mid-stream resolution changes stay in the samples (strict avc1 / hvc1 players may reject them).
 public enum TSRemuxer {
-    /// 把 `ts` 的视频轨（以及没有单独音频文件时它自带的 AAC）转封装到 `output`。
-    /// `audio` 是主播放列表里独立音轨的 TS，取其中的 AAC，与视频按各自 PTS 相对最早时刻对齐。
-    /// `shouldCancel` 在读每一批数据前检查一次，返回 true 时抛出 CancellationError 并删掉未完成的输出（暂停 / 删除任务时用）。
+    /// Remux the video track of `ts` (and its own AAC when there's no separate audio file) into `output`.
+    /// `audio` is the TS of a separate audio track from the master playlist; its AAC is taken and aligned with the video by each one's PTS relative to the earliest time.
+    /// `shouldCancel` is checked before reading each batch of data; when it returns true, CancellationError is thrown and the unfinished output deleted (for pausing / deleting tasks).
     public static func remux(video ts: URL, audio: URL? = nil, to output: URL, shouldCancel: () -> Bool = { false }) throws {
         let fm = FileManager.default
         try? fm.removeItem(at: output)
-        guard fm.createFile(atPath: output.path, contents: nil) else { throw TransferError("无法创建 MP4 文件") }
+        guard fm.createFile(atPath: output.path, contents: nil) else { throw TransferError("Can't create the MP4 file") }
         let handle = try FileHandle(forWritingTo: output)
         var succeeded = false
         defer {
@@ -48,7 +48,7 @@ public enum TSRemuxer {
         if shouldCancel() { throw CancellationError() }
         let hasVideo = videoTrack.sampleCount > 0
         let hasAudio = audioTrack.sampleCount > 0 && audioTrack.config != nil
-        guard hasVideo || hasAudio else { throw TransferError("TS 里没有可转封装的 H.264 / HEVC / AAC 数据") }
+        guard hasVideo || hasAudio else { throw TransferError("The TS has no H.264 / HEVC / AAC data to remux") }
 
         try sink.finishMdat()
         let moov = MP4Builder.moov(video: hasVideo ? videoTrack : nil, audio: hasAudio ? audioTrack : nil)
@@ -57,22 +57,22 @@ public enum TSRemuxer {
     }
 }
 
-// MARK: - 时间戳
+// MARK: - Timestamps
 
-/// 33 位 90kHz 时间戳的回绕处理；`anchor` 是整个转封装过程里第一个出现的时间戳，各轨道以它为起点展开，
-/// 这样视频文件和独立音轨文件跨回绕时也能对齐
+/// Wraparound handling for 33-bit 90kHz timestamps; `anchor` is the first timestamp seen in the whole remux, and every track unwraps relative to it,
+/// so the video file and a separate audio file stay aligned across wraparound
 final class TSClock {
     static let period: Int64 = 1 << 33
     private(set) var anchor: Int64?
 
-    /// 轨道第一个时间戳展开时参照的值：已有锚点就用锚点，否则以它自己为锚点
+    /// Reference for unwrapping a track's first timestamp: the anchor if there is one, otherwise itself as the anchor
     func reference(for raw: Int64) -> Int64 {
         if let anchor { return anchor }
         anchor = raw
         return raw
     }
 
-    /// 把 33 位原始值 `raw` 展开到离 `ref` 最近的那一圈
+    /// Unwrap the 33-bit raw value `raw` to the cycle closest to `ref`
     static func unwrap(_ raw: Int64, near ref: Int64) -> Int64 {
         let half = period / 2
         var value = raw + ((ref >> 33) << 33)
@@ -85,9 +85,9 @@ final class TSClock {
     }
 }
 
-// MARK: - 输出
+// MARK: - Output
 
-/// 样本表：每个样本的大小，以及合并成块（chunk）的文件偏移。同一轨道连续写入的样本归入同一块
+/// Sample table: each sample's size, and the file offsets of samples merged into chunks. Consecutive samples written by the same track go into one chunk
 struct MP4SampleTable {
     var sizes: [UInt32] = []
     var chunkOffsets: [UInt64] = []
@@ -108,13 +108,13 @@ struct MP4SampleTable {
     }
 }
 
-/// 顺序写出 MP4：ftyp + free + mdat 头 → 样本数据（带 1MB 写缓冲）→ 回填 mdat 大小
+/// Writes the MP4 sequentially: ftyp + free + mdat header → sample data (with a 1MB write buffer) → backfill the mdat size
 final class MP4SampleSink {
     let handle: FileHandle
     private var buffer: [UInt8] = []
-    /// 已写出（含缓冲区里）的总字节数，即下一个字节的文件偏移
+    /// Total bytes written (including the buffer), i.e. the file offset of the next byte
     private(set) var offset: UInt64 = 0
-    /// ftyp 32 字节，其后 8 字节 free，再后 8 字节 mdat 头
+    /// ftyp is 32 bytes, followed by an 8-byte free, then the 8-byte mdat header
     static let ftypSize: UInt64 = 32
     static let payloadStart: UInt64 = 48
     private static let flushThreshold = 1 << 20
@@ -134,7 +134,7 @@ final class MP4SampleSink {
         w.fourcc("avc1")
         w.fourcc("mp41")
         w.end(s)
-        // 占位：mdat 不超过 4GB 时 free 保持原样、mdat 用 32 位大小；超过时这 16 字节改写成 64 位 mdat 头
+        // Placeholder: when mdat is at most 4GB, free stays and mdat uses a 32-bit size; when larger, these 16 bytes are rewritten into a 64-bit mdat header
         w.u32(8)
         w.fourcc("free")
         w.u32(0)
@@ -160,7 +160,7 @@ final class MP4SampleSink {
         buffer.removeAll(keepingCapacity: true)
     }
 
-    /// 回填 mdat 大小，文件指针回到末尾以便追加 moov
+    /// Backfill the mdat size and move the file pointer back to the end to append moov
     func finishMdat() throws {
         try flush()
         let payload = offset - Self.payloadStart
@@ -179,7 +179,7 @@ final class MP4SampleSink {
     }
 }
 
-/// 大端字节写入，盒子用 begin / end 回填长度
+/// Big-endian byte writer; boxes backfill their length via begin / end
 struct ByteWriter {
     var bytes: [UInt8] = []
 
@@ -216,11 +216,11 @@ struct ByteWriter {
 
     mutating func fourcc(_ s: String) {
         let code = Array(s.utf8)
-        precondition(code.count == 4, "fourcc 必须 4 字节")
+        precondition(code.count == 4, "fourcc must be 4 bytes")
         bytes.append(contentsOf: code)
     }
 
-    /// 开始一个盒子，返回其起始位置
+    /// Start a box, returning its start position
     mutating func begin(_ type: String) -> Int {
         let start = bytes.count
         u32(0)
@@ -228,7 +228,7 @@ struct ByteWriter {
         return start
     }
 
-    /// 开始一个 FullBox（version + flags）
+    /// Start a FullBox (version + flags)
     mutating func beginFull(_ type: String, version: UInt8 = 0, flags: UInt32 = 0) -> Int {
         let start = begin(type)
         u8(version)
@@ -236,7 +236,7 @@ struct ByteWriter {
         return start
     }
 
-    /// 结束盒子：回填长度
+    /// End a box: backfill its length
     mutating func end(_ start: Int) {
         let size = UInt32(clamping: bytes.count - start)
         bytes[start] = UInt8(truncatingIfNeeded: size >> 24)
@@ -246,15 +246,15 @@ struct ByteWriter {
     }
 }
 
-// MARK: - TS 解复用
+// MARK: - TS demuxing
 
-/// 一个 PID 上正在拼接的 PES
+/// A PES being assembled on one PID
 final class PESBuffer {
     var data: [UInt8] = []
     var active = false
 }
 
-/// 流式读取一个 TS 文件，把选中的视频 / 音频 PES 交给对应轨道
+/// Streams a TS file, handing the selected video / audio PES to the matching tracks
 final class TSDemuxer {
     private let url: URL
     private let video: VideoTrackBuilder?
@@ -288,7 +288,7 @@ final class TSDemuxer {
         var eof = false
         while true {
             if buf.count - pos < size + 1 && !eof {
-                // 每读一批（约 770KB）检查一次是否已取消
+                // Check for cancellation once per batch read (about 770KB)
                 if shouldCancel() { throw CancellationError() }
                 let data = try file.read(upToCount: chunk) ?? Data()
                 if data.isEmpty {
@@ -301,7 +301,7 @@ final class TSDemuxer {
                 continue
             }
             if buf.count - pos < size { break }
-            // 丢失同步：逐字节找 0x47，且下一包开头也得是 0x47（文件末尾除外）
+            // Lost sync: search byte by byte for 0x47, and the next packet must also start with 0x47 (except at end of file)
             if buf[pos] != 0x47 || (pos + size < buf.count && buf[pos + size] != 0x47) {
                 pos += 1
                 continue
@@ -319,7 +319,7 @@ final class TSDemuxer {
         let pusi = b1 & 0x40 != 0
         let pid = (Int(b1 & 0x1F) << 8) | Int(b[s + 2])
         let control = (b[s + 3] >> 4) & 0x03
-        guard control == 1 || control == 3 else { return }  // 没有负载
+        guard control == 1 || control == 3 else { return }  // no payload
         var start = s + 4
         if control == 3 { start += 1 + Int(b[s + 4]) }
         let end = s + Self.packetSize
@@ -341,7 +341,7 @@ final class TSDemuxer {
         }
     }
 
-    /// PAT：取第一个节目的 PMT PID
+    /// PAT: take the first program's PMT PID
     private func parsePAT(_ p: [UInt8]) {
         guard !p.isEmpty else { return }
         let i = 1 + Int(p[0])
@@ -360,7 +360,7 @@ final class TSDemuxer {
         }
     }
 
-    /// PMT：第一路 H.264（0x1B）/ HEVC（0x24）视频，第一路 AAC ADTS（0x0F）音频；其他（ID3 0x15 等）忽略
+    /// PMT: the first H.264 (0x1B) / HEVC (0x24) video and first AAC ADTS (0x0F) audio; others (ID3 0x15 etc.) ignored
     private func parsePMT(_ p: [UInt8]) {
         guard !p.isEmpty else { return }
         let i = 1 + Int(p[0])
@@ -392,7 +392,7 @@ final class TSDemuxer {
         }
         guard buf.active else { return }
         buf.data.append(contentsOf: payload)
-        // 声明了长度的 PES（音频通常如此）收齐就交付，不必等下一个 PUSI
+        // A PES with a declared length (usually audio) is delivered once complete, without waiting for the next PUSI
         if buf.data.count >= 6 {
             let length = (Int(buf.data[4]) << 8) | Int(buf.data[5])
             if length > 0 && buf.data.count >= 6 + length { try complete(buf, isVideo: isVideo) }
@@ -422,7 +422,7 @@ final class TSDemuxer {
         }
     }
 
-    /// PES 头里 5 字节的 33 位时间戳
+    /// The 33-bit timestamp in 5 bytes of the PES header
     static func timestamp(_ d: [UInt8], _ i: Int) -> Int64 {
         let a = Int64((d[i] >> 1) & 0x07) << 30
         let b = Int64(d[i + 1]) << 22
@@ -433,24 +433,24 @@ final class TSDemuxer {
     }
 }
 
-// MARK: - 视频
+// MARK: - Video
 
-/// 视频轨：PES → 访问单元 → 长度前缀样本
+/// Video track: PES → access units → length-prefixed samples
 final class VideoTrackBuilder {
     enum Codec { case h264, hevc }
 
     private(set) var codec: Codec = .h264
     var table = MP4SampleTable()
-    /// 每个样本的 DTS（90kHz，已展开回绕、接好不连续点）
+    /// DTS of each sample (90kHz, unwrapped and with discontinuities joined)
     private(set) var decodeTimes: [Int64] = []
-    /// 每个样本的 PTS - DTS（不小于 0）
+    /// PTS - DTS of each sample (not less than 0)
     private(set) var compositionOffsets: [Int64] = []
-    /// 关键帧样本序号（从 1 开始）
+    /// Keyframe sample numbers (starting at 1)
     private(set) var syncSamples: [UInt32] = []
     private(set) var vps: [[UInt8]] = []
     private(set) var sps: [[UInt8]] = []
     private(set) var pps: [[UInt8]] = []
-    /// 已写出样本里最小的 PTS
+    /// Smallest PTS among written samples
     private(set) var minPTS: Int64?
 
     private var pending: [UInt8] = []
@@ -459,14 +459,14 @@ final class VideoTrackBuilder {
     private var started = false
     private var lastRawDTS: Int64?
     private var shift: Int64 = 0
-    /// DTS 跳变超过这个值视为不连续点（10 秒）
+    /// A DTS jump larger than this counts as a discontinuity (10 seconds)
     private let maxGap: Int64 = 90_000 * 10
 
     var sampleCount: Int { table.count }
 
     func setCodec(_ c: Codec) { codec = c }
 
-    /// 带 PTS 的 PES 开始一个新的访问单元；不带 PTS 的视为上一个访问单元的延续
+    /// A PES with PTS starts a new access unit; one without PTS continues the previous access unit
     func handlePES(_ payload: ArraySlice<UInt8>, pts: Int64?, dts: Int64?, clock: TSClock, sink: MP4SampleSink) throws {
         if let pts {
             try flush(clock: clock, sink: sink)
@@ -479,7 +479,7 @@ final class VideoTrackBuilder {
         }
     }
 
-    /// 文件读完：交付最后一个访问单元
+    /// File fully read: deliver the last access unit
     func finish(clock: TSClock, sink: MP4SampleSink) throws {
         try flush(clock: clock, sink: sink)
     }
@@ -506,13 +506,13 @@ final class VideoTrackBuilder {
             }
         }
         if !started {
-            // 第一个关键帧（且已拿到参数集）之前的帧无法解码，丢掉
+            // Frames before the first keyframe (with parameter sets in hand) can't be decoded; drop them
             guard keyframe, !sps.isEmpty, !pps.isEmpty else { return }
             started = true
         }
         guard !kept.isEmpty else { return }
 
-        // 时间戳：展开回绕 → 处理不连续点
+        // Timestamps: unwrap → handle discontinuities
         let ref = lastRawDTS ?? clock.reference(for: dtsRaw)
         let rawDTS = TSClock.unwrap(dtsRaw, near: ref)
         lastRawDTS = rawDTS
@@ -564,7 +564,7 @@ final class VideoTrackBuilder {
         case .h264:
             let type = Int(header & 0x1F)
             switch type {
-            case 9, 12: return .drop            // AUD、填充
+            case 9, 12: return .drop            // AUD, filler
             case 7: return .parameterSet(1)     // SPS
             case 8: return .parameterSet(2)     // PPS
             default: return .keep
@@ -572,7 +572,7 @@ final class VideoTrackBuilder {
         case .hevc:
             let type = Int((header >> 1) & 0x3F)
             switch type {
-            case 35, 38: return .drop           // AUD、填充
+            case 35, 38: return .drop           // AUD, filler
             case 32: return .parameterSet(0)    // VPS
             case 33: return .parameterSet(1)    // SPS
             case 34: return .parameterSet(2)    // PPS
@@ -591,7 +591,7 @@ final class VideoTrackBuilder {
         }
     }
 
-    /// 收进样本描述返回 true（样本里去掉）；开始写样本后出现的新参数集返回 false（留在样本里）
+    /// Returns true when taken into the sample description (removed from samples); new parameter sets appearing after samples started return false (kept in samples)
     private func storeParameterSet(_ kind: Int, _ nal: [UInt8]) -> Bool {
         switch kind {
         case 0:
@@ -611,9 +611,9 @@ final class VideoTrackBuilder {
     }
 }
 
-/// Annex-B 字节流工具
+/// Annex-B byte stream utilities
 enum AnnexB {
-    /// 按 00 00 01 起始码切出各 NAL（不含起始码，去掉末尾的 0）
+    /// Split NALs at 00 00 01 start codes (without the start code, trailing zeros removed)
     static func nalRanges(_ d: [UInt8]) -> [Range<Int>] {
         var ranges: [Range<Int>] = []
         let n = d.count
@@ -640,7 +640,7 @@ enum AnnexB {
         if e > start { ranges.append(start..<e) }
     }
 
-    /// 去掉防竞争字节（00 00 03 → 00 00）得到 RBSP
+    /// Remove emulation prevention bytes (00 00 03 → 00 00) to get the RBSP
     static func unescape(_ d: [UInt8]) -> [UInt8] {
         var out: [UInt8] = []
         out.reserveCapacity(d.count)
@@ -657,7 +657,7 @@ enum AnnexB {
     }
 }
 
-/// 位读取（含指数哥伦布码）
+/// Bit reader (including Exp-Golomb codes)
 struct BitReader {
     struct OutOfData: Error {}
 
@@ -688,7 +688,7 @@ struct BitReader {
         position += n
     }
 
-    /// 无符号指数哥伦布码 ue(v)
+    /// Unsigned Exp-Golomb code ue(v)
     mutating func ue() throws -> Int {
         var zeros = 0
         while true {
@@ -702,14 +702,14 @@ struct BitReader {
         return (1 << zeros) - 1 + rest
     }
 
-    /// 有符号指数哥伦布码 se(v)
+    /// Signed Exp-Golomb code se(v)
     mutating func se() throws -> Int {
         let k = try ue()
         return k % 2 == 1 ? (k + 1) / 2 : -(k / 2)
     }
 }
 
-/// H.264 SPS 里写 avcC / tkhd 需要的字段
+/// Fields from an H.264 SPS needed to write avcC / tkhd
 struct H264SPSInfo: Equatable {
     var profile: Int
     var compatibility: Int
@@ -720,7 +720,7 @@ struct H264SPSInfo: Equatable {
     var width: Int
     var height: Int
 
-    /// 解析 SPS NAL（含 1 字节 NAL 头、可含防竞争字节）
+    /// Parse an SPS NAL (including the 1-byte NAL header, may contain emulation prevention bytes)
     static func parse(_ nal: [UInt8]) -> H264SPSInfo? {
         let rbsp = AnnexB.unescape(nal)
         guard rbsp.count >= 4 else { return nil }
@@ -808,7 +808,7 @@ struct H264SPSInfo: Equatable {
     }
 }
 
-/// HEVC SPS 里写 hvcC / tkhd 需要的字段
+/// Fields from an HEVC SPS needed to write hvcC / tkhd
 struct HEVCSPSInfo: Equatable {
     var profileSpace = 0
     var tier = 0
@@ -824,7 +824,7 @@ struct HEVCSPSInfo: Equatable {
     var temporalLayers = 1
     var temporalIdNested = true
 
-    /// 解析 SPS NAL（含 2 字节 NAL 头）。profile_tier_level 解析失败返回 nil；宽高部分失败则宽高为 0
+    /// Parse an SPS NAL (including the 2-byte NAL header). Returns nil if profile_tier_level fails to parse; if the width/height part fails they're 0
     static func parse(_ nal: [UInt8]) -> HEVCSPSInfo? {
         let rbsp = AnnexB.unescape(nal)
         guard rbsp.count >= 15 else { return nil }
@@ -899,22 +899,22 @@ struct HEVCSPSInfo: Equatable {
     }
 }
 
-// MARK: - 音频
+// MARK: - Audio
 
-/// ADTS 帧头
+/// ADTS frame header
 struct ADTSHeader: Equatable {
     static let sampleRates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350]
 
     let headerLength: Int
     let frameLength: Int
-    /// AAC 对象类型（profile + 1，LC = 2）
+    /// AAC object type (profile + 1, LC = 2)
     let objectType: Int
     let frequencyIndex: Int
     let channelConfig: Int
 
     var sampleRate: Int { Self.sampleRates[frequencyIndex] }
 
-    /// 2 字节 AudioSpecificConfig
+    /// 2-byte AudioSpecificConfig
     var audioSpecificConfig: [UInt8] {
         let ot = UInt8(objectType & 0x1F)
         let fi = UInt8(frequencyIndex & 0x0F)
@@ -941,12 +941,12 @@ struct ADTSHeader: Equatable {
     }
 }
 
-/// 音频轨：PES → ADTS 帧（可跨 PES）→ 裸 AAC 样本
+/// Audio track: PES → ADTS frames (can span PES) → raw AAC samples
 final class AudioTrackBuilder {
     var table = MP4SampleTable()
-    /// 第一帧的配置（采样率、声道、ASC 都取自它）
+    /// The first frame's config (sample rate, channels and ASC all come from it)
     private(set) var config: ADTSHeader?
-    /// 第一帧的 PTS（90kHz，已展开回绕）
+    /// The first frame's PTS (90kHz, unwrapped)
     private(set) var firstPTS: Int64?
     private var candidatePTS: Int64?
     private var lastRawPTS: Int64?
@@ -972,7 +972,7 @@ final class AudioTrackBuilder {
             }
             let end = i + header.frameLength
             if end > n { break }
-            // 下一帧开头也得是 ADTS 同步字，否则视为误判的同步字
+            // The next frame must also start with the ADTS sync word, otherwise it was a false sync
             if end + 1 < n && !(buffer[end] == 0xFF && buffer[end + 1] & 0xF6 == 0xF0) {
                 i += 1
                 continue
@@ -997,11 +997,11 @@ enum MP4Builder {
     static let videoTimescale: Int64 = 90000
 
     struct Edit {
-        var duration: Int64   // 电影时间刻度
-        var mediaTime: Int64  // 媒体时间刻度，-1 表示空白
+        var duration: Int64   // movie timescale
+        var mediaTime: Int64  // media timescale, -1 means empty
     }
 
-    /// 一条轨道写 trak 所需的全部信息
+    /// Everything needed to write one track's trak
     struct TrackPlan {
         var id: UInt32
         var isVideo: Bool
@@ -1016,12 +1016,12 @@ enum MP4Builder {
         var compositionOffsets: [Int64]
         var syncSamples: [UInt32]?
         var table: MP4SampleTable
-        /// mdhd 里的 ISO 639-2 语言代码（三个小写字母，其他值写 und）
+        /// ISO 639-2 language code in mdhd (three lowercase letters; other values write und)
         var language: String = "und"
     }
 
     static func moov(video: VideoTrackBuilder?, audio: AudioTrackBuilder?) -> [UInt8] {
-        // 0 点：所有轨道里最早的显示时间
+        // Time 0: the earliest presentation time across all tracks
         var starts: [Int64] = []
         if let video, let p = video.minPTS { starts.append(p) }
         if let audio, let a = audio.firstPTS { starts.append(a) }
@@ -1033,7 +1033,7 @@ enum MP4Builder {
         return moov(plans: plans)
     }
 
-    /// 按已经算好的各轨道计划写 moov（mvhd + 每条 trak）
+    /// Write moov (mvhd + each trak) from the precomputed track plans
     static func moov(plans: [TrackPlan]) -> [UInt8] {
         var w = ByteWriter()
         let moov = w.begin("moov")
@@ -1070,7 +1070,7 @@ enum MP4Builder {
         let firstDTS = times[0]
         let firstPTS = v.minPTS ?? firstDTS
         let mediaTime = max(0, firstPTS - firstDTS)
-        // 显示结束时刻（媒体时间）：有 B 帧时最后显示的那帧不一定是最后解码的那帧
+        // Presentation end (media time): with B-frames the last displayed frame isn't necessarily the last decoded one
         let offsets = v.compositionOffsets
         var presentationEnd: Int64 = 0
         for i in times.indices {
@@ -1115,8 +1115,8 @@ enum MP4Builder {
                          compositionOffsets: [], syncSamples: nil, table: a.table)
     }
 
-    /// 编辑列表：`startOffset`（90kHz）是轨道首个显示时刻晚于 0 点的量，`mediaTime` / `mediaEnd` 是媒体时间里
-    /// 首个显示时刻和显示结束时刻。前两者都为 0 时不需要 elst，返回空列表；第二个值是轨道时长（电影时间刻度）
+    /// Edit list: `startOffset` (90kHz) is how much the track's first presentation is later than time 0, `mediaTime` / `mediaEnd` are
+    /// the first presentation and presentation end in media time. When the first two are both 0 no elst is needed and an empty list is returned; the second value is the track duration (movie timescale)
     static func makeEdits(startOffset: Int64, mediaTime: Int64, mediaEnd: Int64, timescale: Int64) -> ([Edit], Int64) {
         let main = max(0, mediaEnd - mediaTime) * movieTimescale / timescale
         var edits: [Edit] = []
@@ -1218,7 +1218,7 @@ enum MP4Builder {
         w.append(p.sampleEntry)
         w.end(stsd)
 
-        // stts：相同间隔合并
+        // stts: merge equal deltas
         var stts: [(UInt32, UInt32)] = []
         for d in p.deltas {
             if let last = stts.last, last.1 == d {
@@ -1235,7 +1235,7 @@ enum MP4Builder {
         }
         w.end(sttsBox)
 
-        // ctts：只在存在 PTS ≠ DTS 时写
+        // ctts: only written when some PTS ≠ DTS
         if p.compositionOffsets.contains(where: { $0 != 0 }) {
             var ctts: [(UInt32, UInt32)] = []
             for o in p.compositionOffsets {
@@ -1262,7 +1262,7 @@ enum MP4Builder {
             w.end(stss)
         }
 
-        // stsc：每块样本数变化时记一条
+        // stsc: one entry whenever the samples per chunk change
         var stsc: [(UInt32, UInt32)] = []
         for (i, c) in p.table.chunkCounts.enumerated() where stsc.last?.1 != c {
             stsc.append((UInt32(i + 1), c))
@@ -1394,7 +1394,7 @@ enum MP4Builder {
                                 config: esds(config.audioSpecificConfig, esId: esId))
     }
 
-    /// 通用 AudioSampleEntry（mp4a / ac-3 / ec-3 / Opus），`config` 是紧跟其后的配置盒子（esds / dac3 / dec3 / dOps）
+    /// Generic AudioSampleEntry (mp4a / ac-3 / ec-3 / Opus); `config` is the config box right after it (esds / dac3 / dec3 / dOps)
     static func audioSampleEntry(_ type: String, channels: Int, sampleRate: Int, config: [UInt8]) -> [UInt8] {
         var w = ByteWriter()
         let s = w.begin(type)
@@ -1411,7 +1411,7 @@ enum MP4Builder {
         return w.bytes
     }
 
-    /// 把一段现成的负载包成盒子
+    /// Wrap an existing payload into a box
     static func box(_ type: String, _ payload: [UInt8]) -> [UInt8] {
         var w = ByteWriter()
         let s = w.begin(type)
@@ -1420,14 +1420,14 @@ enum MP4Builder {
         return w.bytes
     }
 
-    /// ISO 639-2 三字母代码打包成 mdhd 的 15 位语言字段，不合法时为 und
+    /// Pack a three-letter ISO 639-2 code into mdhd's 15-bit language field; und when invalid
     static func packedLanguage(_ code: String) -> UInt16 {
         let c = Array(code.lowercased().utf8)
         guard c.count == 3, c.allSatisfy({ $0 >= 0x61 && $0 <= 0x7A }) else { return 0x55C4 }
         return (UInt16(c[0] - 0x60) << 10) | (UInt16(c[1] - 0x60) << 5) | UInt16(c[2] - 0x60)
     }
 
-    /// `objectType`：0x40 = AAC（ISO/IEC 14496-3），0x6B = MP3（ISO/IEC 11172-3）；`asc` 为空时不写 DecoderSpecificInfo
+    /// `objectType`: 0x40 = AAC (ISO/IEC 14496-3), 0x6B = MP3 (ISO/IEC 11172-3); DecoderSpecificInfo is omitted when `asc` is empty
     static func esds(_ asc: [UInt8], esId: UInt16, objectType: UInt8 = 0x40) -> [UInt8] {
         var w = ByteWriter()
         let s = w.beginFull("esds")

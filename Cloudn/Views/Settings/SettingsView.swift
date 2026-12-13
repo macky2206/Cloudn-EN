@@ -11,7 +11,7 @@ struct SettingsView: View {
     @State private var logCleared = false
     @State private var checking = false
     @State private var showingLayout = false
-    /// 诊断日志文件：进入页面时查一次，不在每次刷新界面（拨动开关）时访问磁盘
+    /// Diagnostic log file: checked once when entering the page, so the disk isn't hit on every UI refresh (toggling switches)
     @State private var logFile: URL?
 
     var body: some View {
@@ -19,60 +19,60 @@ struct SettingsView: View {
         Form {
             Group {
                     Section {
-                        AdaptiveStepper(title: "同时下载任务", value: "\(settings.maxConcurrentTasks)",
+                        AdaptiveStepper(title: "Concurrent Downloads", value: "\(settings.maxConcurrentTasks)",
                                         number: $settings.maxConcurrentTasks, range: 1...5)
-                        AdaptiveStepper(title: "失败自动重试", value: "\(settings.retryCount) 次",
+                        AdaptiveStepper(title: "Auto Retry on Failure", value: "\(settings.retryCount)×",
                                         number: $settings.retryCount, range: 0...10)
-                        Picker("下载限速", selection: $settings.speedLimitKB) {
+                        Picker("Speed Limit", selection: $settings.speedLimitKB) {
                             ForEach(SpeedLimitOption.allCases) { Text($0.title).tag($0.rawValue) }
                         }
-                        NavigationLink("连接数（按平台）") { PlatformConnectionsView() }
-                        Toggle("下载完成后保存到相册", isOn: $settings.autoSaveToPhotos)
-                        Toggle("下载完成通知", isOn: $settings.notifyOnFinish)
-                        Toggle("锁屏与灵动岛显示进度", isOn: $settings.liveActivity)
+                        NavigationLink("Connections (per Platform)") { PlatformConnectionsView() }
+                        Toggle("Save to Photos When Done", isOn: $settings.autoSaveToPhotos)
+                        Toggle("Download Finished Notifications", isOn: $settings.notifyOnFinish)
+                        Toggle("Progress on Lock Screen & Dynamic Island", isOn: $settings.liveActivity)
                     } header: {
-                        Text("下载")
+                        Text("Downloads")
                     } footer: {
-                        Text("切到后台后普通文件由系统继续下载，m3u8 与分轨视频回到前台后继续。文件在「文件」App →「我的 iPhone」→ Cloudn 中。")
+                        Text("In the background, regular files keep downloading via the system; m3u8 and separate-track videos resume when you return. Files are in the Files app → On My iPhone → Cloudn.")
                     }
 
                     Section {
-                        Toggle("回到应用时提示剪贴板链接", isOn: $settings.clipboardHint)
-                        Toggle("夸克免转存下载", isOn: $settings.directFirst)
-                        Toggle("多账号下载", isOn: $settings.multiAccountDownload)
+                        Toggle("Suggest Clipboard Links on Return", isOn: $settings.clipboardHint)
+                        Toggle("Quark Save-Free Download", isOn: $settings.directFirst)
+                        Toggle("Multi-Account Download", isOn: $settings.multiAccountDownload)
                         if settings.multiAccountDownload {
-                            Toggle("单文件多源分片（实验性）", isOn: $settings.multiSourceDownload)
+                            Toggle("Multi-Source Segments per File (Experimental)", isOn: $settings.multiSourceDownload)
                         }
-                        Toggle("夸克 / UC 中文口令解析", isOn: $settings.allowCommandService)
-                        Toggle("抖音按「昵称_抖音号_发布时间」命名", isOn: $settings.authorStyledNames)
+                        Toggle("Quark / UC Chinese Passcode Parsing", isOn: $settings.allowCommandService)
+                        Toggle("Name Douyin Files \"Nickname_DouyinID_PublishTime\"", isOn: $settings.authorStyledNames)
                     } header: {
-                        Text("解析")
+                        Text("Resolve")
                     } footer: {
-                        Text("夸克免转存：先直接取链，失败再临时转存；关闭则总是先转存，下载后自动删除。多账号下载：同一网盘登录多个账号时，批量下载按文件轮换账号；多源分片会让大文件同时用各账号的直链下载。夸克 / UC 口令需发给第三方「\(QuarkKouling.serviceName)」换取分享 ID（只发口令文字），关闭后每次使用前询问。")
+                        Text("Quark save-free: fetch the link directly first, saving temporarily only on failure; when off, always save first and delete after downloading. Multi-account download: with several accounts on one drive, batch downloads rotate accounts per file; multi-source segments make large files download via every account's direct link at once. Quark / UC passcodes must be sent to the third-party \"\(QuarkKouling.serviceName)\" to get a share ID (only the passcode text is sent); when off, you're asked before each use.")
                     }
 
                     Section {
-                        Toggle("附加公共 Tracker", isOn: $settings.useExtraTrackers)
+                        Toggle("Add Public Trackers", isOn: $settings.useExtraTrackers)
                     } header: {
-                        Text("磁力 / BT")
+                        Text("Magnet / BT")
                     } footer: {
-                        Text("磁力链接自带的 Tracker 常已失效，附加公共 Tracker 能更快找到节点。BT 只下载不上传，切到后台约半分钟后暂停。")
+                        Text("Trackers bundled with magnet links are often dead; adding public trackers finds peers faster. BT only downloads, never uploads, and pauses about half a minute after going to the background.")
                     }
 
                     Section {
-                        LabeledContent("完成后保存到", value: app.settings.exportFolder?.lastPathComponent ?? "应用下载目录")
-                        Button("选择文件夹…") { pickingFolder = true }
+                        LabeledContent("Save Finished Files To", value: app.settings.exportFolder?.lastPathComponent ?? "App Downloads Folder")
+                        Button("Choose Folder…") { pickingFolder = true }
                         if app.settings.exportFolderBookmark != nil {
-                            Button("恢复为应用下载目录") { app.settings.setExportFolder(nil) }.foregroundStyle(Color.clayInk)
+                            Button("Reset to App Downloads Folder") { app.settings.setExportFolder(nil) }.foregroundStyle(Color.clayInk)
                         }
                     } header: {
-                        Text("下载位置")
+                        Text("Download Location")
                     } footer: {
-                        Text("选择「文件」App 中的文件夹（如 iCloud 云盘）后，下载完成的文件会移过去并保留目录层级。\n\n若选好后点「打开」没反应，是当前签名方式不允许访问外部文件夹：可在下载页多选文件，用文件夹按钮保存到「文件」。")
+                        Text("After choosing a folder in the Files app (like iCloud Drive), finished files are moved there, keeping their folder structure.\n\nIf tapping \"Open\" does nothing after choosing, the current signing method doesn't allow access to external folders: multi-select files on the Downloads page and save them to Files with the folder button.")
                     }
 
-                    Section("外观") {
-                        Picker("主题", selection: $settings.appearance) {
+                    Section("Appearance") {
+                        Picker("Theme", selection: $settings.appearance) {
                             ForEach(Appearance.allCases) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.segmented)
@@ -80,7 +80,7 @@ struct SettingsView: View {
                         PlatformIconStylePicker()
                         Button { showingLayout = true } label: {
                             HStack {
-                                Text("「我的」页排序与显示").foregroundStyle(Color.ink)
+                                Text("\"Me\" Tab Order & Visibility").foregroundStyle(Color.ink)
                                 Spacer()
                                 IconView(.chevronRight, size: 13).foregroundStyle(Color.ink3)
                             }
@@ -92,68 +92,68 @@ struct SettingsView: View {
                             checkUpdate()
                         } label: {
                             HStack {
-                                Text("检查更新")
+                                Text("Check for Updates")
                                 Spacer()
-                                if checking { Spinner(size: 18) } else { Text("当前 \(AppModel.currentVersion)").font(.figures).foregroundStyle(Color.ink2) }
+                                if checking { Spinner(size: 18) } else { Text("Current \(AppModel.currentVersion)").font(.figures).foregroundStyle(Color.ink2) }
                             }
                         }
                         .disabled(checking)
-                        Toggle("自动检查更新", isOn: $settings.autoCheckUpdates)
-                        Toggle("接受预发布版更新", isOn: $settings.acceptPrerelease)
+                        Toggle("Automatically Check for Updates", isOn: $settings.autoCheckUpdates)
+                        Toggle("Accept Pre-release Updates", isOn: $settings.acceptPrerelease)
                         Menu {
-                            Button("添加到 SideStore") { addSideloadSource(scheme: "sidestore://source?url=", name: "SideStore") }
-                            Button("添加到 AltStore") { addSideloadSource(scheme: "altstore://source?url=", name: "AltStore") }
-                            Button("复制软件源地址") {
+                            Button("Add to SideStore") { addSideloadSource(scheme: "sidestore://source?url=", name: "SideStore") }
+                            Button("Add to AltStore") { addSideloadSource(scheme: "altstore://source?url=", name: "AltStore") }
+                            Button("Copy Source URL") {
                                 Clipboard.copy(sourceURLString())
-                                app.show("已复制软件源地址")
+                                app.show("Source URL copied")
                             }
                         } label: {
                             HStack {
-                                Text("添加侧载软件源").foregroundStyle(Color.ink)
+                                Text("Add Sideloading Source").foregroundStyle(Color.ink)
                                 Spacer()
                                 IconView(.chevronRight, size: 13).foregroundStyle(Color.ink3)
                             }
                         }
                     } header: {
-                        Text("更新")
+                        Text("Updates")
                     } footer: {
-                        Text("从 GitHub Releases（\(UpdateChecker.repository)）检查，每天最多自动检查一次；也可将软件源添加到 SideStore / AltStore 自动接收更新。")
+                        Text("Checks GitHub Releases (\(UpdateChecker.repository)), automatically at most once a day; you can also add the source to SideStore / AltStore to receive updates automatically.")
                     }
 
                     Section {
-                        NavigationLink("GitHub Token 与下载镜像") { GitHubSettingsView() }
+                        NavigationLink("GitHub Token & Download Mirrors") { GitHubSettingsView() }
                         NavigationLink {
                             NetworkProxyView()
                         } label: {
-                            LabeledContent("网络代理") {
-                                Text(settings.proxy.map { "\($0.kind.title) \($0.host):\($0.port)" } ?? "跟随系统")
+                            LabeledContent("Network Proxy") {
+                                Text(settings.proxy.map { "\($0.kind.title) \($0.host):\($0.port)" } ?? "System")
                                     .foregroundStyle(Color.ink2)
                             }
                         }
                     } header: {
-                        Text("网络与 GitHub")
+                        Text("Network & GitHub")
                     } footer: {
-                        Text("GitHub 访问慢时可选下载镜像，或设置网络代理。")
+                        Text("When GitHub is slow, choose a download mirror or set a network proxy.")
                     }
 
-                    Section("诊断") {
+                    Section("Diagnostics") {
                         if let logFile {
-                            ShareLink(item: logFile) { Label("导出诊断日志", glyph: .share) }
+                            ShareLink(item: logFile) { Label("Export Diagnostic Log", glyph: .share) }
                         }
-                        Button(logCleared ? "已清空日志" : "清空日志") {
+                        Button(logCleared ? "Log Cleared" : "Clear Log") {
                             Log.clear()
                             logCleared = true
                         }
                         .disabled(logCleared)
                     }
 
-                    Section("存储") {
-                        Button("打开下载目录") {
-                            // 用「文件」App 打开本应用的文档目录
+                    Section("Storage") {
+                        Button("Open Downloads Folder") {
+                            // Open this app's documents folder in the Files app
                             let path = app.downloads.engine.downloadsDirectory.path
                             if let url = URL(string: "shareddocuments://" + path) { UIApplication.shared.open(url) }
                         }
-                        Button(cacheCleared ? "已清除图片缓存" : "清除图片缓存") {
+                        Button(cacheCleared ? "Image Cache Cleared" : "Clear Image Cache") {
                             ImageLoader.shared.clear()
                             cacheCleared = true
                         }
@@ -161,11 +161,11 @@ struct SettingsView: View {
                     }
 
                     Section {
-                        NavigationLink("关于 Cloudn") { AboutView() }
-                        NavigationLink("开源许可") { LicenseView() }
+                        NavigationLink("About Cloudn") { AboutView() }
+                        NavigationLink("Open Source Licenses") { LicenseView() }
                         Link(destination: URL(string: "https://github.com/mengangs/Cloudn/blob/main/PRIVACY.md")!) {
                             HStack {
-                                Text("隐私政策").foregroundStyle(Color.ink)
+                                Text("Privacy Policy").foregroundStyle(Color.ink)
                                 Spacer()
                                 IconView(.share, size: 14).foregroundStyle(Color.ink3)
                             }
@@ -177,7 +177,7 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .readableWidth()
         .background(Color.paper)
-        .navigationTitle("设置")
+        .navigationTitle("Settings")
         .sheet(isPresented: $showingLayout) { PlatformLayoutView() }
         .navigationBarTitleDisplayMode(.inline)
         .documentPicker(isPresented: $pickingFolder, types: [.folder], asCopy: false) { urls in
@@ -200,7 +200,7 @@ extension SettingsView {
         guard let encoded = sourceURLString().addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let url = URL(string: scheme + encoded) else { return }
         UIApplication.shared.open(url) { opened in
-            if !opened { app.show("没有找到 \(name)，请先安装它或复制软件源地址手动添加", error: true) }
+            if !opened { app.show("\(name) not found; install it first or copy the source URL and add it manually", error: true) }
         }
     }
 
@@ -213,7 +213,7 @@ extension SettingsView {
                 if let release = try await UpdateChecker.check(current: AppModel.currentVersion, includePrerelease: app.settings.acceptPrerelease) {
                     app.availableUpdate = release
                 } else {
-                    app.show("已是最新版本")
+                    app.show("You're on the latest version")
                 }
             } catch {
                 app.show(error.localizedDescription, error: true)
@@ -222,8 +222,8 @@ extension SettingsView {
     }
 }
 
-/// 新版本提示：版本对比、更新说明、下载（GitHub / 网盘）或交给侧载工具直接安装
-/// 步进器：辅助字号下标题与数值在上、加减键在下，免得标题被挤成一字一行
+/// New version prompt: version comparison, release notes, download (GitHub / drive) or hand off to a sideloading tool to install directly
+/// Stepper: at accessibility sizes the title and value go on top with the +/- buttons below, so the title isn't squeezed into one character per line
 private struct AdaptiveStepper: View {
     let title: String
     let value: String
@@ -256,7 +256,7 @@ struct UpdateSheet: View {
 
     private var shares: [ParsedShare] { UpdatePackage.shares(in: release.notes) }
 
-    /// 侧载工具的「从链接安装」：把 IPA 地址交给它自己下载安装
+    /// The sideloading tool's "install from link": hands it the IPA URL to download and install itself
     private static let installers: [(name: String, scheme: String)] = [
         ("TrollStore", "apple-magnifier://install?url="), ("SideStore", "sidestore://install?url="), ("AltStore", "altstore://install?url=")
     ]
@@ -267,7 +267,7 @@ struct UpdateSheet: View {
                 Group {
                     Section { summary }
                     if !release.notes.isEmpty {
-                        Section("更新说明") {
+                        Section("Release Notes") {
                             MarkdownText(source: release.notes)
                                 .textSelection(.enabled)
                                 .padding(.vertical, 4)
@@ -287,7 +287,7 @@ struct UpdateSheet: View {
                                     }
                                 } label: {
                                     HStack {
-                                        Label("网盘下载 · \(share.platform.displayName)", glyph: .cloud)
+                                        Label("Drive Download · \(share.platform.displayName)", glyph: .cloud)
                                         Spacer()
                                         if busy == share.url { Spinner(size: 16) }
                                     }
@@ -295,16 +295,16 @@ struct UpdateSheet: View {
                                 .disabled(busy != nil)
                             }
                         } header: {
-                            Text("其他方式")
+                            Text("Other Options")
                         } footer: {
-                            Text("下载后在下载页长按安装包，用「分享」交给 TrollStore、SideStore 等工具安装。GitHub 慢时可改用网盘下载。")
+                            Text("After downloading, long-press the package on the Downloads page and use \"Share\" to hand it to a tool like TrollStore or SideStore to install. When GitHub is slow, use the drive download instead.")
                         }
                     }
                     Section {
                         if let url = URL(string: release.pageURL) {
-                            Button { openURL(url) } label: { Label("前往发布页", glyph: .share) }
+                            Button { openURL(url) } label: { Label("Go to Release Page", glyph: .share) }
                         }
-                        Button("忽略此版本") {
+                        Button("Ignore This Version") {
                             app.settings.skippedVersion = release.tag
                             dismiss()
                         }
@@ -317,7 +317,7 @@ struct UpdateSheet: View {
             .safeAreaInset(edge: .bottom) {
                 if !release.ipaURL.isEmpty {
                     Button(action: downloadFromGitHub) {
-                        Label(release.ipaSize > 0 ? "下载更新 · \(ByteFormat.string(release.ipaSize))" : "下载更新", glyph: .download)
+                        Label(release.ipaSize > 0 ? "Download Update · \(ByteFormat.string(release.ipaSize))" : "Download Update", glyph: .download)
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(PillButtonStyle(kind: .primary, height: 50))
@@ -328,15 +328,15 @@ struct UpdateSheet: View {
                     .bottomBarBackdrop()
                 }
             }
-            .navigationTitle("发现新版本")
+            .navigationTitle("New Version Available")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("稍后") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Later") { dismiss() } }
             }
         }
     }
 
-    /// 1.0.0 → 1.1.0，发布日期与安装包大小
+    /// 1.0.0 → 1.1.0, release date and package size
     private var summary: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -344,15 +344,15 @@ struct UpdateSheet: View {
                 IconView(.chevronRight, size: 14).foregroundStyle(Color.ink3)
                 Text(release.tag).font(.pageTitle).foregroundStyle(Color.ink)
                 if release.isPrerelease {
-                    Text("预发布")
+                    Text("Pre-release")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.claySoft, in: Capsule())
                         .foregroundStyle(Color.clayInk)
                 }
             }
-            let details = [Self.dateText(release.publishedAt).map { "发布于 \($0)" },
-                           release.ipaSize > 0 ? "安装包 \(ByteFormat.string(release.ipaSize))" : nil].compactMap { $0 }
+            let details = [Self.dateText(release.publishedAt).map { "Released \($0)" },
+                           release.ipaSize > 0 ? "Package \(ByteFormat.string(release.ipaSize))" : nil].compactMap { $0 }
             if !details.isEmpty {
                 Text(details.joined(separator: " · ")).font(.footnote).foregroundStyle(Color.ink3)
             }
@@ -361,14 +361,14 @@ struct UpdateSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// 交给侧载工具从链接直接安装
+    /// Hand off to a sideloading tool to install directly from the link
     private var installMenu: some View {
         Menu {
             ForEach(Self.installers, id: \.name) { installer in
-                Button("用 \(installer.name) 安装") { install(with: installer) }
+                Button("Install with \(installer.name)") { install(with: installer) }
             }
         } label: {
-            Label("用侧载工具直接安装", glyph: .share)
+            Label("Install Directly with a Sideloading Tool", glyph: .share)
         }
     }
 
@@ -384,7 +384,7 @@ struct UpdateSheet: View {
         guard let encoded = ipa.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
               let url = URL(string: installer.scheme + encoded) else { return }
         UIApplication.shared.open(url) { opened in
-            if !opened { app.show("没有找到 \(installer.name)，请先安装它，或改用「下载更新」", error: true) }
+            if !opened { app.show("\(installer.name) not found; install it first, or use \"Download Update\" instead", error: true) }
         }
     }
 
@@ -411,8 +411,8 @@ struct AboutView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.hairline, lineWidth: 1) }
                     Text("Cloudn").font(.pageTitle).foregroundStyle(Color.ink)
-                    Text("版本 \(version)").font(.figures).foregroundStyle(Color.ink3)
-                    Text("粘贴分享链接，浏览并高速下载网盘文件与短视频。")
+                    Text("Version \(version)").font(.figures).foregroundStyle(Color.ink3)
+                    Text("Paste share links to browse and download drive files and short videos at high speed.")
                         .font(.subheadline)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(Color.ink2)
@@ -422,13 +422,13 @@ struct AboutView: View {
                 .listRowBackground(Color.clear)
             }
             Group {
-                Section("能力") {
-                    LabeledContent("网盘", value: SharePlatform.allCases.filter(\.isResolvable).map(\.displayName).joined(separator: "、"))
-                    LabeledContent("视频", value: VideoPlatform.allCases.map(\.displayName).joined(separator: "、"))
-                    LabeledContent("下载", value: "多连接分片 · 断点续传 · m3u8 · 音视频合轨")
+                Section("Features") {
+                    LabeledContent("Drives", value: SharePlatform.allCases.filter(\.isResolvable).map(\.displayName).joined(separator: ", "))
+                    LabeledContent("Video", value: VideoPlatform.allCases.map(\.displayName).joined(separator: ", "))
+                    LabeledContent("Downloads", value: "Multi-connection segments · Resume · m3u8 · Audio/video merging")
                 }
                 Section {
-                    Text("本应用为个人独立开发，仅供学习与技术交流。请只解析你有权访问的内容，并遵守各平台的服务条款与当地法律法规。")
+                    Text("This app is independently developed by an individual, for learning and technical exchange only. Only parse content you have the right to access, and follow each platform's terms of service and local laws.")
                         .font(.footnote)
                         .foregroundStyle(Color.ink2)
                 }
@@ -436,7 +436,7 @@ struct AboutView: View {
             .listRowBackground(Color.surface)
         }
         .paperList()
-        .navigationTitle("关于")
+        .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -445,27 +445,27 @@ struct LicenseView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Cloudn 以 GNU Affero General Public License v3.0（AGPL-3.0）发布。")
+                Text("Cloudn is released under the GNU Affero General Public License v3.0 (AGPL-3.0).")
                     .font(.cardTitle)
                     .foregroundStyle(Color.ink)
                 Text("""
-                部分网盘与视频平台的协议实现参考了开源项目 YunX（https://github.com/CYQawa/YunX，AGPL-3.0），\
-                依照该许可，Cloudn 的完整源代码同样以 AGPL-3.0 开放。
+                The protocol implementations of some drives and video platforms are based on the open-source project YunX (https://github.com/CYQawa/YunX, AGPL-3.0); \
+                under that license, Cloudn's complete source code is likewise available under AGPL-3.0.
 
-                其他视频平台的解析分别参考了：ParseHub（https://github.com/z-mio/ParseHub，MIT License，Copyright (c) 2024 梓澪）、\
-                parse-video（https://github.com/wujunwei928/parse-video，MIT License，Copyright (c) 2022 wujunwei928）、\
-                yt-dlp（https://github.com/yt-dlp/yt-dlp，Unlicense / 公有领域）。\
-                YouTube 签名求解脚本取自 yt-dlp-ejs（Unlicense），其中打包了 meriyah（ISC License）与 astring（MIT License）。
+                Parsing for other video platforms is based on: ParseHub (https://github.com/z-mio/ParseHub, MIT License, Copyright (c) 2024 梓澪), \
+                parse-video (https://github.com/wujunwei928/parse-video, MIT License, Copyright (c) 2022 wujunwei928), \
+                and yt-dlp (https://github.com/yt-dlp/yt-dlp, Unlicense / public domain). \
+                The YouTube signature solver scripts come from yt-dlp-ejs (Unlicense), which bundles meriyah (ISC License) and astring (MIT License).
 
-                平台图标改绘自 Arcticons（https://github.com/Arcticons-Team/Arcticons，CC BY-SA 4.0），\
-                115、光鸭云盘、蓝奏云、蓝奏云优享版、AcFun 及后来新增平台的图标为本项目按同一规格绘制，同样以 CC BY-SA 4.0 提供。\
-                实心平台图标中，百度、哔哩哔哩、抖音、快手、微博、小红书、Pixiv、GitHub 取自 Simple Icons（https://simpleicons.org，CC0 1.0），\
-                其余由本项目在上述线性图标基础上绘制（CC BY-SA 4.0）；\
-                各平台名称与标识归其所有者，仅用于标明来源。
+                Platform icons are adapted from Arcticons (https://github.com/Arcticons-Team/Arcticons, CC BY-SA 4.0); \
+                icons for 115, GuangYa Drive, Lanzou Cloud, Lanzou Cloud Plus, AcFun and later-added platforms were drawn by this project to the same spec and are likewise provided under CC BY-SA 4.0. \
+                Among the filled platform icons, Baidu, Bilibili, Douyin, Kuaishou, Weibo, Xiaohongshu, Pixiv and GitHub come from Simple Icons (https://simpleicons.org, CC0 1.0); \
+                the rest were drawn by this project based on the outline icons above (CC BY-SA 4.0); \
+                platform names and logos belong to their owners and are used only to identify the source.
 
-                标题字体为思源宋体（Noto Serif SC，SIL Open Font License 1.1）的子集，许可文本随应用一同分发。
+                The title font is a subset of Source Han Serif (Noto Serif SC, SIL Open Font License 1.1); its license text is distributed with the app.
 
-                本程序不提供任何担保。详见源代码仓库中的 LICENSE 文件或 https://www.gnu.org/licenses/agpl-3.0.html。
+                This program comes with no warranty. See the LICENSE file in the source repository or https://www.gnu.org/licenses/agpl-3.0.html.
                 """)
                 .font(.callout)
                 .foregroundStyle(Color.ink2)
@@ -474,19 +474,19 @@ struct LicenseView: View {
             .padding()
         }
         .background(Color.paper)
-        .navigationTitle("开源许可")
+        .navigationTitle("Open Source Licenses")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-/// 平台图标风格：线性 / 实心，各带一排预览，点哪排选哪个
+/// Platform icon style: outline / filled, each with a row of previews; tap a row to choose it
 struct PlatformIconStylePicker: View {
     @Environment(AppModel.self) private var app
     private let samples: [PlatformMark] = [.share(.quark), .share(.baidu), .share(.xunlei), .share(.pan115), .video(.bilibili), .video(.douyin), .github]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("平台图标")
+            Text("Platform Icons")
             ForEach(PlatformIconStyle.allCases) { style in
                 let on = app.settings.platformIconStyle == style
                 Button {
@@ -510,7 +510,7 @@ struct PlatformIconStylePicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(style.title)平台图标")
+                .accessibilityLabel("\(style.title) platform icons")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }

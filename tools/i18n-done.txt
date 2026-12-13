@@ -64,6 +64,7 @@ Cloudn/Views/Resolve/VideoResultView.swift
 Cloudn/Views/Settings/AccentPicker.swift
 Cloudn/Views/Settings/DownloadSettingsViews.swift
 Cloudn/Views/Settings/NetworkProxyView.swift
+Cloudn/Views/Settings/SettingsView.swift
 CloudnKit/Sources/CloudnKit/Download/DownloadModels.swift
 CloudnKit/Sources/CloudnKit/Download/HLSTransfer.swift
 CloudnKit/Sources/CloudnKit/Download/MSESegments.swift
@@ -72,6 +73,7 @@ CloudnKit/Sources/CloudnKit/Download/RangeTransfer.swift
 CloudnKit/Sources/CloudnKit/Download/RateLimiter.swift
 CloudnKit/Sources/CloudnKit/Download/RetryPolicy.swift
 CloudnKit/Sources/CloudnKit/Download/StreamingSession.swift
+CloudnKit/Sources/CloudnKit/Download/TSRemuxer.swift
 CloudnKit/Sources/CloudnKit/GitHub/GitHub.swift
 CloudnKit/Sources/CloudnKit/Share/Aliyun.swift
 CloudnKit/Sources/CloudnKit/Share/AliyunDrive.swift
@@ -93,6 +95,7 @@ CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift
 CloudnKit/Sources/CloudnKit/Share/PasswordLogin.swift
+CloudnKit/Sources/CloudnKit/Share/PikPak.swift
 CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift
 CloudnKit/Sources/CloudnKit/Share/QuarkFamily.swift
 CloudnKit/Sources/CloudnKit/Share/QuarkKouling.swift

@@ -1,10 +1,10 @@
 import XCTest
 @testable import CloudnKit
 
-/// Google 云端硬盘、OneDrive、阿里云盘：链接识别与页面 / 接口数据解析（不联网）
+/// Google Drive, OneDrive, Aliyun Drive: link detection and page / API data parsing (offline)
 final class GlobalDriveTests: XCTestCase {
 
-    // MARK: 链接识别
+    // MARK: Link detection
 
     func testGoogleDriveLinks() {
         let cases: [(String, GoogleDriveResolver.Target)] = [
@@ -55,7 +55,7 @@ final class GlobalDriveTests: XCTestCase {
 
     // MARK: Google
 
-    /// 取自 embeddedfolderview 的真实页面（截短）
+    /// Taken from a real embeddedfolderview page (truncated)
     static let folderHTML = """
     <!DOCTYPE html><html><head><title>gdown &amp; co</title></head><body><div class="flip-entries">\
     <div class="flip-entry" id="entry-1oow464Z4Et95RAwtRZn6dLOFb_YYpLwL" tabindex="0" role="link"><div class="flip-entry-info">\
@@ -104,7 +104,7 @@ final class GlobalDriveTests: XCTestCase {
     // MARK: OneDrive
 
     func testOneDriveShareToken() {
-        // 微软文档里的示例：base64url，去掉末尾的 =，前面加 u!
+        // Example from Microsoft's docs: base64url, trailing = removed, prefixed with u!
         XCTAssertEqual(OneDriveResolver.shareToken("https://onedrive.live.com/redir?resid=1231244193912!12&authKey=1201919!12921!1"),
                        "u!aHR0cHM6Ly9vbmVkcml2ZS5saXZlLmNvbS9yZWRpcj9yZXNpZD0xMjMxMjQ0MTkzOTEyITEyJmF1dGhLZXk9MTIwMTkxOSExMjkyMSEx")
         let token = OneDriveResolver.shareToken("https://1drv.ms/f/c/05b6df5b859ecdde/IgBLUOUDkt5bQ4S80HI2Gb_7AZW-uXoxuXuFPXCrwOUrBPo?e=6fBF22")
@@ -126,7 +126,7 @@ final class GlobalDriveTests: XCTestCase {
         XCTAssertTrue(folder.isDirectory)
     }
 
-    // MARK: 阿里云盘
+    // MARK: Aliyun Drive
 
     func testAliyunCredential() throws {
         let web = """
@@ -138,10 +138,10 @@ final class GlobalDriveTests: XCTestCase {
         XCTAssertEqual(cred.accessToken, "eyJhbGc.x.y")
         XCTAssertEqual(cred.nickname, "云端小陈")
         XCTAssertEqual(cred.expiresAt, Int64(ISO8601DateFormatter.flexible("2026-10-22T10:00:00Z")!.timeIntervalSince1970))
-        // 序列化后再解析不丢字段
+        // No fields lost after serializing and parsing again
         XCTAssertEqual(AliyunCredential.parse(cred.serialized), cred)
         XCTAssertEqual(AccountValidator.normalize(.aliyun, web), cred.serialized)
-        // 手动粘贴的裸 refresh_token
+        // A bare refresh_token pasted by hand
         XCTAssertEqual(AliyunCredential.parse(" 0f1e2d3c4b5a69788796a5b4c3d2e1f0 ")?.refreshToken, "0f1e2d3c4b5a69788796a5b4c3d2e1f0")
         XCTAssertNil(AliyunCredential.parse("not a token!"))
         XCTAssertNil(AliyunCredential.parse(#"{"access_token":"x"}"#))
@@ -157,7 +157,7 @@ final class GlobalDriveTests: XCTestCase {
         XCTAssertEqual(AliyunResolver.error(JSON(text: #"{"code":"ShareLinkTokenInvalid","message":"x"}"#)!, status: 401, fallback: "").code,
                        AliyunResolver.shareTokenExpired)
         let pwd = AliyunResolver.error(JSON(text: #"{"code":"InvalidResource.SharePwd","message":"x"}"#)!, status: 400, fallback: "")
-        XCTAssertTrue(pwd.message.contains("提取码"), "提取码错误时要让界面弹出提取码输入")
+        XCTAssertTrue(pwd.message.contains("access code"), "a wrong access code must make the UI show the access code input")
         XCTAssertTrue(AliyunResolver.error(JSON(text: #"{"code":"Other","message":"出错了"}"#)!, status: 400, fallback: "失败").message.contains("出错了"))
     }
 

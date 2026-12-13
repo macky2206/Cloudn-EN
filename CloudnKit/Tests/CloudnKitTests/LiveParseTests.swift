@@ -1,15 +1,15 @@
 import XCTest
 @testable import CloudnKit
 
-/// 在线巡检：用真实链接解析各平台，确认接口没变、直链能访问。
-/// 只在设置了 CLOUDN_LIVE=1 时运行（每日定时任务 .github/workflows/live.yml），平时跳过。
-/// 链接大多取自 yt-dlp 的测试用例（长期有效的公开作品）。国内平台从海外服务器访问会被拦，不在这里巡检。
+/// Online check: parse each platform with real links to confirm APIs haven't changed and direct links are reachable.
+/// Only runs when CLOUDN_LIVE=1 is set (daily scheduled job .github/workflows/live.yml), skipped otherwise.
+/// Links are mostly from yt-dlp's test cases (long-lived public posts). Chinese platforms block access from overseas servers, so they aren't checked here.
 final class LiveParseTests: XCTestCase {
     private static let service = VideoParseService(credentials: NoCredentials(), webExtractor: nil)
 
     override func setUpWithError() throws {
         guard ProcessInfo.processInfo.environment["CLOUDN_LIVE"] == "1" else {
-            throw XCTSkip("在线巡检只在 CLOUDN_LIVE=1 时运行")
+            throw XCTSkip("The online check only runs when CLOUDN_LIVE=1")
         }
     }
 
@@ -30,44 +30,44 @@ final class LiveParseTests: XCTestCase {
     func testTwitchClip() async throws { try await check("https://clips.twitch.tv/FaintLightGullWholeWheat") }
     func testSoundCloud() async throws { try await check("https://soundcloud.com/ethmusic/lostin-powers-she-so-heavy") }
 
-    /// 解析出至少一个媒体，且第一个媒体的直链能探测到（大小或时长）。
-    /// 机房 IP 被平台风控（YouTube「确认不是机器人」、Reddit 拦截等）属于环境问题，记为「受限」并跳过，不算失败
+    /// Parses at least one media, and the first media's direct link can be probed (size or duration).
+    /// Platform risk control against datacenter IPs (YouTube "confirm you're not a bot", Reddit blocking etc.) is an environment issue: recorded as "restricted" and skipped, not a failure
     private func check(_ url: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         guard let link = VideoLinkParser.parse(url) else {
-            report(url, ok: false, detail: "链接识别失败")
-            return XCTFail("链接识别失败：\(url)", file: file, line: line)
+            report(url, ok: false, detail: "Link detection failed")
+            return XCTFail("Link detection failed: \(url)", file: file, line: line)
         }
         let name = link.platform.displayName
         do {
             let result = try await Self.service.parse(link)
             guard let media = result.medias.first else {
-                report(name, ok: false, detail: "没有解析出媒体")
-                return XCTFail("\(name)：没有解析出媒体", file: file, line: line)
+                report(name, ok: false, detail: "No media parsed")
+                return XCTFail("\(name): no media parsed", file: file, line: line)
             }
             let probe = await MediaProbe.probe(media.url, headers: media.headers, isHLS: media.isHLS)
             let reachable = probe.map { $0.size != nil || $0.duration != nil } ?? false
-            let detail = "\(result.medias.count) 个媒体" + (media.quality.isEmpty ? "" : "，首个 \(media.quality)")
-                + (reachable ? "" : "，但直链探测失败")
+            let detail = "\(result.medias.count) media" + (media.quality.isEmpty ? "" : ", first \(media.quality)")
+                + (reachable ? "" : ", but the direct link probe failed")
             report(name, ok: reachable, detail: detail)
-            XCTAssertTrue(reachable, "\(name)：直链探测失败 \(media.url)", file: file, line: line)
+            XCTAssertTrue(reachable, "\(name): direct link probe failed \(media.url)", file: file, line: line)
         } catch {
-            let detail = error.localizedDescription + ((error as? VideoParseError).map { "（\($0.detail)）" } ?? "")
+            let detail = error.localizedDescription + ((error as? VideoParseError).map { " (\($0.detail))" } ?? "")
             if Self.isEnvironmentBlock(error) {
-                report(name, ok: nil, detail: "机房 IP 受限：" + detail)
-                throw XCTSkip("\(name)：机房 IP 受限，跳过")
+                report(name, ok: nil, detail: "Datacenter IP restricted: " + detail)
+                throw XCTSkip("\(name): datacenter IP restricted, skipped")
             }
             report(name, ok: false, detail: detail)
-            XCTFail("\(name)：\(error.localizedDescription)", file: file, line: line)
+            XCTFail("\(name): \(error.localizedDescription)", file: file, line: line)
         }
     }
 
     static func isEnvironmentBlock(_ error: Error) -> Bool {
         if let e = error as? VideoParseError, e.kind == .blocked { return true }
         let text = error.localizedDescription + ((error as? VideoParseError)?.detail ?? "")
-        return ["机器人", "风控", "HTTP 412", "HTTP 429", "需要登录"].contains { text.contains($0) }
+        return ["not a bot", "risk control", "HTTP 412", "HTTP 429", "requires signing in"].contains { text.contains($0) }
     }
 
-    /// 每个平台一行写进报告文件（CLOUDN_LIVE_REPORT），定时任务把它贴到运行摘要里
+    /// One line per platform written to the report file (CLOUDN_LIVE_REPORT); the scheduled job posts it to the run summary
     private func report(_ name: String, ok: Bool?, detail: String) {
         guard let path = ProcessInfo.processInfo.environment["CLOUDN_LIVE_REPORT"] else { return }
         let mark = ok.map { $0 ? "✅" : "❌" } ?? "⚠️"

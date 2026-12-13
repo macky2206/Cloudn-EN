@@ -1,9 +1,9 @@
 import XCTest
 @testable import CloudnKit
 
-/// PikPak：链接识别、凭据、签名、请求体与响应解析（纯逻辑，不联网）
+/// PikPak: link detection, credentials, signing, request bodies and response parsing (pure logic, offline)
 final class PikPakTests: XCTestCase {
-    // MARK: 链接
+    // MARK: Links
 
     func testShareTarget() {
         let t = PikPakResolver.shareTarget("https://mypikpak.com/s/VNe2BZ0DXCudmDX1f7mOZhGOo1")
@@ -25,7 +25,7 @@ final class PikPakTests: XCTestCase {
         XCTAssertEqual(parsed?.pwd, "x9y8")
     }
 
-    // MARK: 凭据
+    // MARK: Credentials
 
     func testCredentialRoundTrip() {
         let c = PikPakCredential(refreshToken: "os.AbCdEfGhIjKlMnOpQr", accessToken: "eyJhbGciOi.x.y", expiresAt: 1_700_000_000,
@@ -94,7 +94,7 @@ final class PikPakTests: XCTestCase {
         XCTAssertNil(PikPakAuth.applyToken(JSON(text: #"{"error":"invalid_grant","error_code":4126}"#)!, to: base, client: .android, deviceId: "d"))
     }
 
-    // MARK: 签名 / UA
+    // MARK: Signing / UA
 
     func testCaptchaSign() {
         let info = PikPakClientInfo.android
@@ -133,7 +133,7 @@ final class PikPakTests: XCTestCase {
                        #"{"captcha_token":"c","client_id":"YNxT9w7GMdWvEOKa","client_secret":"dbw2OtmVEeuUvIptb1Coyg","username":"u","password":"p"}"#)
     }
 
-    // MARK: 错误
+    // MARK: Errors
 
     func testErrors() {
         XCTAssertTrue(PikPakAuth.isAuthError(JSON(text: #"{"error":"unauthenticated","error_code":16}"#)!))
@@ -141,23 +141,23 @@ final class PikPakTests: XCTestCase {
         XCTAssertTrue(PikPakAuth.isCaptchaError(JSON(text: #"{"error":"captcha_invalid","error_code":9}"#)!))
         XCTAssertFalse(PikPakAuth.isError(JSON(text: #"{"kind":"drive#fileList","error_code":0}"#)!))
         XCTAssertEqual(PikPakAuth.error(JSON(text: #"{"error":"invalid_account_or_password","error_code":4022}"#)!, status: 400).message,
-                       "PikPak 账号或密码错误")
+                       "Wrong PikPak account or password")
         XCTAssertEqual(PikPakAuth.error(JSON(text: #"{"error":"invalid_grant","error_code":4126}"#)!, status: 400).code, PikPakAuth.expiredCode)
         XCTAssertEqual(PikPakAuth.error(JSON(text: #"{"error":"task_daily_create_limit_vip","error_code":4}"#)!, status: 400).message,
-                       "PikPak 今日离线次数已用完（免费账号有限额）")
-        XCTAssertEqual(PikPakAuth.error(JSON(text: #"{"error":"x","error_description":"出错了"}"#)!, status: 400).message, "PikPak：出错了")
+                       "PikPak's offline download quota for today is used up (free accounts are limited)")
+        XCTAssertEqual(PikPakAuth.error(JSON(text: #"{"error":"x","error_description":"出错了"}"#)!, status: 400).message, "PikPak: 出错了")
     }
 
-    // MARK: 分享
+    // MARK: Shares
 
     func testShareStatus() {
         XCTAssertNoThrow(try PikPakResolver.checkShareStatus(JSON(text: #"{"share_status":"OK"}"#)!))
         XCTAssertThrowsError(try PikPakResolver.checkShareStatus(JSON(text: #"{"share_status":"PASS_CODE_EMPTY"}"#)!))
         XCTAssertThrowsError(try PikPakResolver.checkShareStatus(JSON(text: #"{"share_status":"PASS_CODE_ERROR"}"#)!)) {
-            XCTAssertEqual(($0 as? CloudnError)?.message, "PikPak 提取码错误，请检查后重新解析")
+            XCTAssertEqual(($0 as? CloudnError)?.message, "Wrong PikPak access code; check it and resolve again")
         }
         XCTAssertThrowsError(try PikPakResolver.checkShareStatus(JSON(text: #"{"share_status":"WEIRD","share_status_text":"不可用"}"#)!)) {
-            XCTAssertEqual(($0 as? CloudnError)?.message, "PikPak 分享无法访问：不可用")
+            XCTAssertEqual(($0 as? CloudnError)?.message, "Can't access the PikPak share: 不可用")
         }
     }
 
@@ -165,7 +165,7 @@ final class PikPakTests: XCTestCase {
         let data = JSON(text: #"{"share_status":"OK","pass_code_token":"pct","files":[{"id":"f1","kind":"drive#file","name":"a.mp4","size":"1024","modified_time":"2024-01-02T03:04:05.000+08:00"}]}"#)!
         XCTAssertEqual(PikPakResolver.shareTitle(data), "a.mp4")
         XCTAssertEqual(PikPakResolver.shareTitle(JSON(text: #"{"title":"合集","files":[]}"#)!), "合集")
-        XCTAssertEqual(PikPakResolver.shareTitle(JSON(text: #"{"files":[]}"#)!), "PikPak 分享")
+        XCTAssertEqual(PikPakResolver.shareTitle(JSON(text: #"{"files":[]}"#)!), "PikPak share")
         let f = PikPakResolver.parseFile(data["files"][0], parent: "p")
         XCTAssertEqual(f.fid, "f1")
         XCTAssertEqual(f.size, 1024)
@@ -189,7 +189,7 @@ final class PikPakTests: XCTestCase {
         XCTAssertFalse(url.contains("{"))
     }
 
-    // MARK: 我的网盘
+    // MARK: My Drive
 
     func testDriveBodies() {
         XCTAssertEqual(PikPakResolver.createFolderBody(name: "新建", parent: "p1").text, #"{"kind":"drive#folder","parent_id":"p1","name":"新建"}"#)
@@ -214,7 +214,7 @@ final class PikPakTests: XCTestCase {
         XCTAssertNil(PikPakResolver.parseShareLink(JSON(text: #"{"share_id":"S"}"#)!))
     }
 
-    // MARK: 离线下载
+    // MARK: Offline downloads
 
     func testOffline() {
         let r = PikPakResolver()
@@ -244,7 +244,7 @@ final class PikPakTests: XCTestCase {
         XCTAssertNil(PikPakResolver.parseOfflineTask(JSON(text: #"{"name":"no id"}"#)!))
     }
 
-    // MARK: 上传
+    // MARK: Uploads
 
     func testUploadBodyAndTicket() {
         XCTAssertEqual(PikPakResolver.uploadBody(name: "a.bin", parent: "p", size: 10, gcid: "ABC").text,
@@ -257,13 +257,13 @@ final class PikPakTests: XCTestCase {
         XCTAssertNil(PikPakResolver.parseUploadTicket(JSON(text: #"{"file":{"id":"x"}}"#)!))
     }
 
-    // MARK: 未登录
+    // MARK: Not signed in
 
     func testRequiresLogin() async {
         let r = PikPakResolver(credentials: NoCredentials())
         do {
             _ = try await r.openSession(ParsedShare(shareId: "S", pwd: nil, platform: .pikpak, url: "https://mypikpak.com/s/S"), pwd: nil)
-            XCTFail("应要求登录")
+            XCTFail("should require sign-in")
         } catch {
             XCTAssertEqual(error as? CloudnError, SharePlatform.pikpak.loginRequired)
         }

@@ -1,9 +1,9 @@
 import XCTest
 @testable import CloudnKit
 
-/// YouTube 解析的纯逻辑（离线小样本）；JS 求解部分只在有 JavaScriptCore 的平台上跑
+/// Pure logic of YouTube parsing (small offline samples); JS solving only runs on platforms with JavaScriptCore
 final class YouTubeTests: XCTestCase {
-    // MARK: 链接
+    // MARK: Links
 
     func testVideoID() {
         let id = "dQw4w9WgXcQ"
@@ -28,7 +28,7 @@ final class YouTubeTests: XCTestCase {
         XCTAssertFalse(YouTubeParser.isVideoID("dQw4w9WgXc!"))
     }
 
-    // MARK: 页面
+    // MARK: Page
 
     func testWatchPageExtraction() {
         let html = #"""
@@ -58,10 +58,10 @@ final class YouTubeTests: XCTestCase {
         XCTAssertEqual(YouTubeParser.signatureTimestamp(in: "nothing"), 0)
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
     func testPlayerRequest() {
-        // 走一遍序列化，与真正发出去的请求体一致
+        // Round-trip through serialization, matching the request body actually sent
         func roundTrip(_ dict: [String: Any]) -> JSON { JSON(data: JSON.serialize(dict)) ?? JSON(nil) }
         let body = roundTrip(YouTubeParser.playerRequestBody(client: .visionOS, version: "1.02", videoID: "dQw4w9WgXcQ",
                                                              signatureTimestamp: 0, encryptedHostFlags: ""))
@@ -88,7 +88,7 @@ final class YouTubeTests: XCTestCase {
         XCTAssertNil(YouTubeParser.apiHeaders(client: .visionOS, version: "1.02", visitorData: "")["X-Goog-Visitor-Id"])
     }
 
-    // MARK: 可播放状态
+    // MARK: Playability
 
     func testPlayability() {
         func pr(_ text: String) -> JSON { JSON(text: text)! }
@@ -100,11 +100,11 @@ final class YouTubeTests: XCTestCase {
 
         let age = YouTubeParser.playability(pr(#"{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm your age","desktopLegacyAgeGateReason":1}}"#))
         XCTAssertEqual(age?.tryEmbedded, true)
-        XCTAssertTrue(age?.error.detail.contains("年龄") ?? false)
+        XCTAssertTrue(age?.error.detail.contains("age") ?? false)
 
         let priv = YouTubeParser.playability(pr(#"{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"This video is private"}}"#))
         XCTAssertEqual(priv?.definitive, true)
-        XCTAssertTrue(priv?.error.detail.contains("私享") ?? false)
+        XCTAssertTrue(priv?.error.detail.contains("Private") ?? false)
 
         let gone = YouTubeParser.playability(pr(#"{"playabilityStatus":{"status":"ERROR","reason":"Video unavailable","errorScreen":{"playerErrorMessageRenderer":{"reason":{"simpleText":"Video unavailable"},"subreason":{"runs":[{"text":"This video has been "},{"text":"removed"}]}}}}}"#))
         XCTAssertEqual(gone?.definitive, true)
@@ -112,7 +112,7 @@ final class YouTubeTests: XCTestCase {
         XCTAssertTrue(gone?.error.detail.contains("This video has been removed") ?? false)
 
         let region = YouTubeParser.playability(pr(#"{"playabilityStatus":{"status":"UNPLAYABLE","reason":"The uploader has not made this video available in your country"}}"#))
-        XCTAssertTrue(region?.error.detail.contains("地区") ?? false)
+        XCTAssertTrue(region?.error.detail.contains("region") ?? false)
 
         let kids = YouTubeParser.playability(pr(#"{"playabilityStatus":{"status":"UNPLAYABLE","reason":"This video is made for kids"}}"#))
         XCTAssertEqual(kids?.tryEmbedded, true)
@@ -127,7 +127,7 @@ final class YouTubeTests: XCTestCase {
         XCTAssertNil(YouTubeParser.liveError(pr(#"{"videoDetails":{"isLiveContent":true}}"#)))
     }
 
-    // MARK: 格式
+    // MARK: Formats
 
     static let streamingData = #"""
     {"formats":[
@@ -171,14 +171,14 @@ final class YouTubeTests: XCTestCase {
     func testChooseAndResolve() throws {
         let parsed = YouTubeParser.formats(try XCTUnwrap(JSON(text: Self.streamingData)))
         let choices = YouTubeParser.choose(parsed.list)
-        XCTAssertEqual(choices.map { $0.quality }, ["1080p", "720p", "2160p · AV1（需 A17 Pro / M3 及以上机型）", "360p（音视频合一）", "仅音频"])
+        XCTAssertEqual(choices.map { $0.quality }, ["1080p", "720p", "2160p · AV1 (requires A17 Pro / M3 or later)", "360p (muxed audio/video)", "Audio only"])
         XCTAssertEqual(choices.map { $0.suffix }, ["", "_720p", "_2160p_av1", "_360p", ""])
         XCTAssertEqual(choices[0].main.itag, 137)
-        // 原声音轨优先于码率更高的配音轨
+        // The original audio track is preferred over a higher-bitrate dubbed track
         XCTAssertEqual(choices[0].audio?.url, "https://rr1.googlevideo.com/videoplayback?itag=140&lang=en")
         XCTAssertEqual(choices[2].main.itag, 401)
         XCTAssertEqual(choices[4].kind, .audio)
-        // 更高档已以 AV1 提供，不再提示
+        // A higher tier is already offered in AV1; no more hint
         XCTAssertEqual(YouTubeParser.notice(parsed.list, choices: choices), "")
 
         let solution = YouTubeSignature.Solution(sig: ["ABCDEFGH": "HG/FE"], n: ["BBB": "b-b", "AAA": "zz"])
@@ -197,7 +197,7 @@ final class YouTubeTests: XCTestCase {
         XCTAssertEqual(medias[4].size, 3000)
         XCTAssertEqual(medias[0].headers["User-Agent"], VideoHTTP.uaChrome)
 
-        // 没解出 n 的分轨直接丢掉
+        // Separate tracks whose n couldn't be solved are dropped
         let partial = YouTubeParser.medias(choices, solution: YouTubeSignature.Solution(sig: ["ABCDEFGH": "x"], n: [:]), base: "S")
         XCTAssertEqual(partial.map { $0.fileName }, ["S_720p.mp4", "S_2160p_av1.mp4", "S.m4a"])
     }
@@ -212,14 +212,14 @@ final class YouTubeTests: XCTestCase {
         ]}
         """#)!
         let choices = YouTubeParser.choose(YouTubeParser.formats(data).list)
-        XCTAssertEqual(choices.map { $0.quality }, ["2160p60 · HEVC", "1080p", "仅音频"])
+        XCTAssertEqual(choices.map { $0.quality }, ["2160p60 · HEVC", "1080p", "Audio only"])
         XCTAssertEqual(choices[0].main.itag, 2)
         XCTAssertEqual(choices[0].suffix, "")
         XCTAssertEqual(choices[1].main.itag, 1)
         XCTAssertEqual(choices[1].suffix, "_1080p")
         XCTAssertEqual(YouTubeParser.notice(YouTubeParser.formats(data).list, choices: choices), "")
 
-        // 没有 m4a 音轨：分轨合并不了，只剩合一流 / 什么都没有
+        // No m4a audio track: separate tracks can't be merged, leaving only the muxed stream / nothing
         let noAudio = JSON(text: #"{"adaptiveFormats":[{"itag":1,"url":"https://a/v","mimeType":"video/mp4; codecs=\"avc1.640028\"","width":1920,"height":1080}]}"#)!
         XCTAssertTrue(YouTubeParser.choose(YouTubeParser.formats(noAudio).list).isEmpty)
     }
@@ -247,7 +247,7 @@ final class YouTubeTests: XCTestCase {
         XCTAssertEqual(YouTubeParser.parseDate(""), 0)
     }
 
-    // MARK: 签名求解
+    // MARK: Signature solving
 
     func testSolverRequestAndOutput() throws {
         let (request, types) = YouTubeSignature.requestJSON(sig: ["s1"], n: ["n1", "n2"])
@@ -278,7 +278,7 @@ final class YouTubeTests: XCTestCase {
         XCTAssertNil(cache.preprocessed(for: "bbbb0002"))
     }
 
-    /// 结构与真实 base.js 相同的迷你播放器：IIFE 包裹、顶层有副作用调用、URL 处理函数里有 `X.set("alr","yes")`
+    /// A mini player structured like the real base.js: IIFE wrapper, top-level side-effect calls, `X.set("alr","yes")` in the URL handler
     static let syntheticPlayer = #"""
     var _yt_player={};(function(g){var window=this;
     var Rv=function(a){return a.split("").reverse().join("")};
@@ -299,12 +299,12 @@ final class YouTubeTests: XCTestCase {
     func testSolveSyntheticPlayerWithJavaScriptCore() async throws {
         XCTAssertTrue(YouTubeSignature.isSupported)
         XCTAssertEqual(YouTubeParser.signatureTimestamp(in: Self.syntheticPlayer), 20345)
-        // 期望值用 yt-dlp/ejs 0.8.0 在 node（去掉 URL 全局，模拟 JavaScriptCore）里算出
+        // Expected values computed with yt-dlp/ejs 0.8.0 in node (URL global removed, simulating JavaScriptCore)
         let first = try await YouTubeSignature.solve(playerID: "feedf00d", playerJS: Self.syntheticPlayer,
                                                      sig: ["ABCDEFGH"], n: ["xyz123"])
         XCTAssertEqual(first.sig, ["ABCDEFGH": "EGFHDCBA"])
         XCTAssertEqual(first.n, ["xyz123": "z123xy"])
-        // 第二次走缓存的预处理播放器，不再需要原始脚本
+        // The second run uses the cached preprocessed player and no longer needs the original script
         XCTAssertNotNil(YouTubeSignature.cache.preprocessed(for: "feedf00d"))
         let second = try await YouTubeSignature.solve(playerID: "feedf00d", playerJS: nil, sig: ["0123456789"], n: ["abcd"])
         XCTAssertEqual(second.sig, ["0123456789": "6879543210"])

@@ -4,7 +4,7 @@ import XCTest
 final class WebDAVTests: XCTestCase {
     private let jianguo = WebDAVCredential(url: "https://dav.jianguoyun.com/dav/", username: "me@example.com", password: "app-pass")
 
-    // MARK: 凭据
+    // MARK: Credentials
 
     func testMakeCredentialAndNormalize() throws {
         let raw = WebDAVResolver.makeCredential(url: " dav.jianguoyun.com/dav ", username: " me@example.com ", password: "p w")
@@ -21,7 +21,7 @@ final class WebDAVTests: XCTestCase {
         XCTAssertEqual(WebDAVResolver.displayHost(WebDAVResolver.makeCredential(url: "http://192.168.1.2:5005", username: "", password: "")),
                        "192.168.1.2:5005")
         XCTAssertNil(WebDAVCredential(url: "https://h/", username: "", password: "").authorization)
-        // 兼容别名，规范化后统一成 url / username / password
+        // Compatible aliases, normalized to url / username / password
         XCTAssertEqual(WebDAVResolver.normalizeCredential(#"{"address":"https://alist.example.com/dav","user":"u","pass":"p"}"#),
                        #"{"url":"https://alist.example.com/dav/","username":"u","password":"p"}"#)
         XCTAssertNil(WebDAVCredential.parse("cookie=1"))
@@ -30,7 +30,7 @@ final class WebDAVTests: XCTestCase {
         XCTAssertNil(WebDAVResolver.shareTarget("https://dav.jianguoyun.com/dav/a"))
     }
 
-    // MARK: 路径
+    // MARK: Paths
 
     func testResourceURLEncoding() {
         XCTAssertEqual(WebDAVResolver.resourceURL(jianguo, path: "/"), "https://dav.jianguoyun.com/dav/")
@@ -55,7 +55,7 @@ final class WebDAVTests: XCTestCase {
         XCTAssertEqual(WebDAVResolver.join("/a", "b"), "/a/b")
     }
 
-    // MARK: PROPFIND 解析
+    // MARK: PROPFIND parsing
 
     static let jianguoXML = """
     <?xml version="1.0" encoding="UTF-8"?>
@@ -89,7 +89,7 @@ final class WebDAVTests: XCTestCase {
         XCTAssertEqual(WebDAVResolver.listText("garbage"), "garbage")
     }
 
-    /// Nextcloud / Apache 风格：D: 前缀、absolute href、不支持的属性在 404 propstat 里
+    /// Nextcloud / Apache style: D: prefix, absolute href, unsupported properties in a 404 propstat
     func testParseNextcloudStyle() throws {
         let xml = """
         <?xml version="1.0"?>
@@ -121,9 +121,9 @@ final class WebDAVTests: XCTestCase {
     }
 
     func testStatusErrors() {
-        XCTAssertEqual(WebDAVResolver.statusError(401, action: "读取目录").message, "WebDAV 账号或密码错误，请重新登录")
-        XCTAssertEqual(WebDAVResolver.statusError(412, action: "移动").message, "目标位置已有同名文件")
-        XCTAssertEqual(WebDAVResolver.statusError(500, action: "删除").message, "删除失败（HTTP 500）")
+        XCTAssertEqual(WebDAVResolver.statusError(401, action: "List folder").message, "Wrong WebDAV username or password; sign in again")
+        XCTAssertEqual(WebDAVResolver.statusError(412, action: "Move").message, "A file with the same name already exists at the destination")
+        XCTAssertEqual(WebDAVResolver.statusError(500, action: "Delete").message, "Delete failed (HTTP 500)")
     }
 
     func testWiring() async {
@@ -138,7 +138,7 @@ final class WebDAVTests: XCTestCase {
         XCTAssertNil(invalid)
         do {
             _ = try await WebDAVResolver().openSession(ParsedShare(shareId: "x", pwd: nil, platform: .webdav, url: "x"), pwd: nil)
-            XCTFail("WebDAV 不该能打开分享")
+            XCTFail("WebDAV shouldn't be able to open shares")
         } catch {}
     }
 }

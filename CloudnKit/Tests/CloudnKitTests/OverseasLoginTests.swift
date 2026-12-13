@@ -1,7 +1,7 @@
 import XCTest
 @testable import CloudnKit
 
-/// 海外平台可选登录：账号类型映射、Cookie 判据、请求头与各平台校验响应的判定（离线）
+/// Optional sign-in for overseas platforms: account type mapping, cookie criteria, request headers and judging each platform's validation response (offline)
 final class OverseasLoginTests: XCTestCase {
     func testAccountKinds() {
         for kind in OverseasAccount.kinds {
@@ -36,7 +36,7 @@ final class OverseasLoginTests: XCTestCase {
         XCTAssertFalse(OverseasAccount.looksLoggedIn(.tiktok, cookie: "ttwid=t; tt_chain_token=x"))
 
         XCTAssertTrue(OverseasAccount.looksLoggedIn(.reddit, cookie: "loid=l; reddit_session=eyJhbGci.x.y"))
-        // token_v2 游客也有
+        // token_v2 exists for guests too
         XCTAssertFalse(OverseasAccount.looksLoggedIn(.reddit, cookie: "loid=l; token_v2=eyJ"))
 
         XCTAssertTrue(OverseasAccount.looksLoggedIn(.facebook, cookie: "datr=d; c_user=100012345678; xs=12%3Aabc"))
@@ -47,7 +47,7 @@ final class OverseasLoginTests: XCTestCase {
     func testThreadsLogin() {
         XCTAssertTrue(OverseasAccount.looksLoggedIn(.threads, cookie: "csrftoken=c; sessionid=1%3Aabc; ds_user_id=123"))
         XCTAssertFalse(OverseasAccount.looksLoggedIn(.threads, cookie: "csrftoken=c; mid=m"))
-        XCTAssertEqual(OverseasAccount.fallbackName(.threads, cookie: "sessionid=s; ds_user_id=55501234"), "Threads 用户 · 1234")
+        XCTAssertEqual(OverseasAccount.fallbackName(.threads, cookie: "sessionid=s; ds_user_id=55501234"), "Threads user · 1234")
         XCTAssertEqual(ThreadsParser.probeResult(status: 302, location: "https://www.threads.com/login?next=/"), .invalid)
         XCTAssertEqual(ThreadsParser.probeResult(status: 200, location: ""), .unknown)
     }
@@ -56,16 +56,16 @@ final class OverseasLoginTests: XCTestCase {
         XCTAssertEqual(OverseasAccount.xUserID(cookie: "twid=u%3D1234567890; ct0=a"), "1234567890")
         XCTAssertEqual(OverseasAccount.xUserID(cookie: "twid=\"u=42\""), "42")
         XCTAssertNil(OverseasAccount.xUserID(cookie: "ct0=a"))
-        XCTAssertEqual(OverseasAccount.fallbackName(.twitter, cookie: "twid=u%3D1234567890"), "X 用户 · 7890")
-        XCTAssertEqual(OverseasAccount.fallbackName(.instagram, cookie: "ds_user_id=55501234"), "Instagram 用户 · 1234")
-        XCTAssertEqual(OverseasAccount.fallbackName(.instagram, cookie: "sessionid=55501234%3Aabc"), "Instagram 用户 · 1234")
+        XCTAssertEqual(OverseasAccount.fallbackName(.twitter, cookie: "twid=u%3D1234567890"), "X user · 7890")
+        XCTAssertEqual(OverseasAccount.fallbackName(.instagram, cookie: "ds_user_id=55501234"), "Instagram user · 1234")
+        XCTAssertEqual(OverseasAccount.fallbackName(.instagram, cookie: "sessionid=55501234%3Aabc"), "Instagram user · 1234")
         XCTAssertTrue(AccountValidator.normalize(.instagram, "sessionid=55501234%3Aabc").contains("ds_user_id=55501234"))
-        XCTAssertEqual(OverseasAccount.fallbackName(.facebook, cookie: "c_user=100099998888; xs=1"), "Facebook 用户 · 8888")
-        XCTAssertEqual(OverseasAccount.fallbackName(.reddit, cookie: "reddit_session=x"), "Reddit 用户")
+        XCTAssertEqual(OverseasAccount.fallbackName(.facebook, cookie: "c_user=100099998888; xs=1"), "Facebook user · 8888")
+        XCTAssertEqual(OverseasAccount.fallbackName(.reddit, cookie: "reddit_session=x"), "Reddit user")
         XCTAssertEqual(OverseasAccount.conclude(.valid("@jack"), kind: .twitter, cookie: ""), "@jack")
-        XCTAssertEqual(OverseasAccount.conclude(.valid(""), kind: .tiktok, cookie: ""), "TikTok 用户")
+        XCTAssertEqual(OverseasAccount.conclude(.valid(""), kind: .tiktok, cookie: ""), "TikTok user")
         XCTAssertNil(OverseasAccount.conclude(.invalid, kind: .tiktok, cookie: "sessionid=1"))
-        XCTAssertEqual(OverseasAccount.conclude(.unknown, kind: .reddit, cookie: "reddit_session=1"), "Reddit 用户")
+        XCTAssertEqual(OverseasAccount.conclude(.unknown, kind: .reddit, cookie: "reddit_session=1"), "Reddit user")
     }
 
     // MARK: X
@@ -100,12 +100,12 @@ final class OverseasLoginTests: XCTestCase {
     }
 
     func testLoginRequiredMessage() {
-        XCTAssertTrue(OverseasHTTP.loginRequired("X").detail.contains("请先到「我的」页登录 X"))
-        XCTAssertTrue(OverseasHTTP.loginRequired("Instagram", reason: "受限").detail.hasPrefix("受限。"))
-        // Threads 没有账号入口，不引导去登录
+        XCTAssertTrue(OverseasHTTP.loginRequired("X").detail.contains("sign in to X on the \"Me\" tab"))
+        XCTAssertTrue(OverseasHTTP.loginRequired("Instagram", reason: "Restricted").detail.hasPrefix("Restricted. "))
+        // Threads has no account entry, so don't point to signing in
         let threads = OverseasHTTP.loginRequired("Threads").detail
-        XCTAssertTrue(threads.contains("需要登录"))
-        XCTAssertFalse(threads.contains("「我的」"))
+        XCTAssertTrue(threads.contains("requires signing in"))
+        XCTAssertFalse(threads.contains("\"Me\""))
     }
 
     // MARK: Instagram

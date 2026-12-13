@@ -2,11 +2,11 @@
 import XCTest
 @testable import CloudnKit
 
-/// Vimeo / Dailymotion / Twitch / SoundCloud / Medium / Bangumi 解析的纯逻辑（离线，内联小样本）
+/// Pure logic of Vimeo / Dailymotion / Twitch / SoundCloud / Medium / Bangumi parsing (offline, small inline samples)
 final class OverseasBatch2bTests: XCTestCase {
     private func json(_ text: String) -> JSON {
         guard let j = JSON(text: text) else {
-            XCTFail("fixture 不是合法 JSON")
+            XCTFail("fixture isn't valid JSON")
             return JSON(nil)
         }
         return j
@@ -52,7 +52,7 @@ final class OverseasBatch2bTests: XCTestCase {
 
     func testVimeoConfigErrorsAndPlayerPage() {
         XCTAssertThrowsError(try VimeoParser.checkConfig(json(#"{"view":4,"video":{}}"#))) { error in
-            XCTAssertTrue((error as? VideoParseError)?.detail.contains("密码") ?? false)
+            XCTAssertTrue((error as? VideoParseError)?.detail.contains("password") ?? false)
         }
         XCTAssertThrowsError(try VimeoParser.checkConfig(json(#"{"message":"Sorry"}"#)))
         let html = #"<script>var x = 1; window.playerConfig = {"request":{"files":{"progressive":[{"url":"https://v/1.mp4","height":540}]}},"video":{"title":"页内"}}; var y;</script>"#
@@ -88,7 +88,7 @@ final class OverseasBatch2bTests: XCTestCase {
 
         let geo = json(#"{"error":{"code":"DM007","title":"Video geo-restricted by the owner."}}"#)
         XCTAssertThrowsError(try DailymotionParser.checkError(geo)) { error in
-            XCTAssertTrue((error as? VideoParseError)?.detail.contains("地区") ?? false)
+            XCTAssertTrue((error as? VideoParseError)?.detail.contains("region") ?? false)
         }
         let headers = DailymotionParser.randomHeaders()
         XCTAssertTrue((2...8).contains(headers.count))
@@ -127,7 +127,7 @@ final class OverseasBatch2bTests: XCTestCase {
         XCTAssertTrue(usher.hasSuffix("sig=abc&token=%7B%22x%22%3A1%7D"))
 
         let restricted = TwitchParser.usherError(status: 403, body: json(#"[{"error":"No access","error_code":"vod_manifest_restricted"}]"#))
-        XCTAssertTrue(restricted.detail.contains("订阅者"))
+        XCTAssertTrue(restricted.detail.contains("subscribers"))
         XCTAssertEqual(TwitchParser.usherError(status: 404, body: JSON(nil)).kind, .notFound)
         XCTAssertEqual(TwitchParser.vodThumbnail(json(#"{"previewThumbnailURL":"https://s/404_processing_320x180.png"}"#)), "")
         XCTAssertEqual(TwitchParser.parseISO8601("2015-06-24T07:42:14Z"), 1435131734)
@@ -177,7 +177,7 @@ final class OverseasBatch2bTests: XCTestCase {
         XCTAssertEqual(t.url, "https://api-v2.soundcloud.com/media/x/aac/stream/hls")
         XCTAssertTrue(t.isHLS)
         XCTAssertEqual(SoundCloudParser.fileExtension(t), "m4a")
-        XCTAssertEqual(SoundCloudParser.qualityLabel(t), "AAC 160k（HLS）")
+        XCTAssertEqual(SoundCloudParser.qualityLabel(t), "AAC 160k (HLS)")
 
         let drmOnly = json(#"{"media":{"transcodings":[{"url":"https://a/x/stream/hls","preset":"aac_160k","format":{"protocol":"cbc-encrypted-hls"}}]}}"#)
         XCTAssertThrowsError(try SoundCloudParser.pickTranscoding(drmOnly)) { error in
@@ -195,7 +195,7 @@ final class OverseasBatch2bTests: XCTestCase {
             XCTAssertTrue((error as? VideoParseError)?.detail.contains("Go+") ?? false)
         }
         XCTAssertThrowsError(try SoundCloudParser.pickTranscoding(json(#"{"policy":"BLOCK","media":{"transcodings":[]}}"#))) { error in
-            XCTAssertTrue((error as? VideoParseError)?.detail.contains("地区") ?? false)
+            XCTAssertTrue((error as? VideoParseError)?.detail.contains("region") ?? false)
         }
     }
 

@@ -1,8 +1,8 @@
 import XCTest
 @testable import CloudnKit
 
-/// 迅雷 / 光鸭 / 百度上传的纯函数：GCID、请求体、凭证解析、域名规整、百度分片摘要。
-/// 期望值用 Python 按同样算法独立算出：
+/// Pure functions of Xunlei / GuangYa / Baidu uploads: GCID, request bodies, credential parsing, host normalization, Baidu chunk digests.
+/// Expected values computed independently in Python with the same algorithms:
 ///
 ///     import hashlib
 ///     def pattern(n): return bytes(((i * 2654435761) >> 13) & 0xff for i in range(n))
@@ -19,7 +19,7 @@ import XCTest
 ///     hashlib.md5(d[:262144]).hexdigest()                                     # slice-md5
 ///     [hashlib.md5(d[o:o + s]).hexdigest() for o in range(0, len(d), s)]      # block_list
 final class UploadDriveTests: XCTestCase {
-    /// 与 Python 的 pattern(n) 相同的确定性数据（不随 256 字节周期重复）
+    /// Deterministic data identical to Python's pattern(n) (doesn't repeat every 256 bytes)
     private func pattern(_ n: Int) -> Data {
         var bytes = [UInt8](repeating: 0, count: n)
         for i in 0..<n {
@@ -29,7 +29,7 @@ final class UploadDriveTests: XCTestCase {
         return Data(bytes)
     }
 
-    // MARK: 迅雷
+    // MARK: Xunlei
 
     func testGCIDBlockSize() {
         XCTAssertEqual(XunleiResolver.gcidBlockSize(0), 0x40000)
@@ -44,7 +44,7 @@ final class UploadDriveTests: XCTestCase {
         XCTAssertEqual(XunleiResolver.gcid(pattern(262144)), "F8B0138DBE36A9248FDBB506B6701B4B7BFA46D8")
         let data = pattern(600000)
         XCTAssertEqual(XunleiResolver.gcid(data), "3D573552235077848C202A1891CB27A69DC5D538")
-        // 分段喂入（跨块边界）与一次算完一致
+        // Feeding in pieces (across block boundaries) matches computing at once
         var h = XunleiResolver.GCIDHasher(size: Int64(data.count))
         for start in stride(from: 0, to: data.count, by: 99_991) {
             h.update(data.subdata(in: start..<min(data.count, start + 99_991)))
@@ -80,12 +80,12 @@ final class UploadDriveTests: XCTestCase {
         let s3 = JSON(text: #"{"resumable":{"provider":"PROVIDER_S3","params":{"access_key_id":"AK","access_key_secret":"SK","bucket":"b","endpoint":"https://vip-lixian.mypikpak.net/","key":"k"}}}"#)!
         XCTAssertEqual(XunleiResolver.parseUploadTicket(s3)?.isAliyun, false)
         XCTAssertEqual(XunleiResolver.parseUploadTicket(s3)?.endpoint, "vip-lixian.mypikpak.net")
-        // 缺凭证
+        // Missing credentials
         XCTAssertNil(XunleiResolver.parseUploadTicket(JSON(text: #"{"resumable":{"params":{"bucket":"b","endpoint":"e.com","key":"k"}}}"#)!))
     }
 
     func testXunleiEndpointAndQuery() {
-        // 只去掉完整的「bucket.」前缀（OpenList 的 TrimLeft 按字符集裁剪，会把 tos 的 t 也裁掉）
+        // Only a complete "bucket." prefix is removed (OpenList's TrimLeft trims by character set and would also trim the t of tos)
         XCTAssertEqual(XunleiResolver.objectEndpoint("tos.example.com", bucket: "xl-bkt"), "tos.example.com")
         XCTAssertEqual(XunleiResolver.objectEndpoint("http://b.s3.example.com/path", bucket: "b"), "s3.example.com")
         XCTAssertEqual(XunleiResolver.objectQuery([("uploads", "")], oss: true), "uploads")
@@ -97,7 +97,7 @@ final class UploadDriveTests: XCTestCase {
         XCTAssertLessThanOrEqual(UploadUtil.parts(size: huge, partSize: XunleiResolver.uploadPartSize(for: huge)).count, 10000)
     }
 
-    // MARK: 光鸭
+    // MARK: GuangYa
 
     func testGuangYaTokenBody() {
         XCTAssertEqual(GuangYaResolver.uploadTokenBody(name: "a.txt", parentId: "P", size: 5, md5: "m").text,
@@ -127,9 +127,9 @@ final class UploadDriveTests: XCTestCase {
         XCTAssertThrowsError(try GuangYaResolver.parseUploadToken(JSON(text: #"{"code":10,"msg":"空间不足","data":{}}"#)!)) {
             XCTAssertEqual(($0 as? CloudnError)?.message, "空间不足")
         }
-        // 非秒传却没给凭证
+        // Not instant upload but no credentials given
         XCTAssertThrowsError(try GuangYaResolver.parseUploadToken(JSON(text: #"{"code":0,"msg":"","data":{"taskId":"T"}}"#)!))
-        // taskId 为空
+        // Empty taskId
         XCTAssertThrowsError(try GuangYaResolver.parseUploadToken(JSON(text: #"{"code":156,"data":{}}"#)!))
     }
 
@@ -144,17 +144,17 @@ final class UploadDriveTests: XCTestCase {
         XCTAssertEqual(GuangYaResolver.uploadPartSize(for: 100 * mb), mb)
         XCTAssertEqual(GuangYaResolver.uploadPartSize(for: 101 * mb), 2 * mb)
         XCTAssertEqual(GuangYaResolver.uploadPartSize(for: 20 << 30), 4 * mb)
-        // 50GB 按档位是 4MB，会超过 10000 片，放大到 6MB
+        // 50GB at 4MB per the tiers would exceed 10000 chunks; enlarged to 6MB
         XCTAssertEqual(GuangYaResolver.uploadPartSize(for: 50 << 30), 6 * mb)
 
         XCTAssertEqual(GuangYaResolver.uploadTaskState(JSON(text: #"{"code":145,"data":{"fileId":"F"}}"#)!), .done)
         XCTAssertEqual(GuangYaResolver.uploadTaskState(JSON(text: #"{"code":145,"msg":"处理中","data":{}}"#)!), .pending)
         XCTAssertEqual(GuangYaResolver.uploadTaskState(JSON(text: #"{"code":0,"data":{}}"#)!), .pending)
         XCTAssertEqual(GuangYaResolver.uploadTaskState(JSON(text: #"{"code":500,"msg":"失败","data":{}}"#)!),
-                       .failed("光鸭上传处理失败：失败（code=500）"))
+                       .failed("GuangYa upload processing failed: 失败 (code=500)"))
     }
 
-    // MARK: 百度
+    // MARK: Baidu
 
     func testBaiduHashes() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bd-\(UUID().uuidString)")
@@ -162,7 +162,7 @@ final class UploadDriveTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("f.bin")
         try pattern(2_700_000).write(to: file)
-        // 片大小 768KB：片边界与 1MB 的读块边界错开
+        // 768KB chunks: chunk boundaries offset from the 1MB read block boundaries
         let h = try BaiduResolver.uploadHashes(file, sliceSize: 786_432)
         XCTAssertEqual(h.contentMD5, "2ffebe7519b3d3840fc2f789a3298f8a")
         XCTAssertEqual(h.sliceMD5, "b16123b9de0a8004c512dd430e8aecff")
@@ -170,7 +170,7 @@ final class UploadDriveTests: XCTestCase {
                                   "d5ded4984c61004a38d9353508b60e2a", "0ebb31e9bf218d084b481e233038f12f"])
         XCTAssertEqual(BaiduResolver.blockListJSON(["a", "b"]), #"["a","b"]"#)
 
-        // 短于 256KB 时 slice-md5 = 整个文件的 md5
+        // Under 256KB, slice-md5 = md5 of the whole file
         let small = dir.appendingPathComponent("s.bin")
         try Data("hello".utf8).write(to: small)
         let s = try BaiduResolver.uploadHashes(small, sliceSize: BaiduResolver.defaultSliceSize)
@@ -194,7 +194,7 @@ final class UploadDriveTests: XCTestCase {
         XCTAssertEqual(pre.map { $0.0 }, ["path", "size", "isdir", "autoinit", "rtype", "block_list", "content-md5", "slice-md5",
                                       "target_path", "local_mtime", "local_ctime"])
         XCTAssertEqual(pre.map { $0.1 }, ["/a/x.bin", "9", "0", "1", "1", #"["m"]"#, "c", "s", "/a/", "100", "50"])
-        // uploadid 过期后重来：不带 content-md5 / slice-md5
+        // Redo after uploadid expires: without content-md5 / slice-md5
         let again = BaiduResolver.precreateForm(path: "/a/x.bin", size: 9, blockList: #"["m"]"#, contentMD5: "", sliceMD5: "",
                                                 targetPath: "/a/", mtime: 100, ctime: 50)
         XCTAssertFalse(again.contains(where: { $0.0 == "content-md5" || $0.0 == "slice-md5" }))

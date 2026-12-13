@@ -1,53 +1,53 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 YunX（AGPL-3.0）的 XhsParser。
+// Based on YunX's (AGPL-3.0) XhsParser.
 import Foundation
 
-/// 小红书笔记：请求分享页，从内嵌的 `window.__INITIAL_STATE__` 取数据。
+/// Xiaohongshu notes: request the share page and take data from the embedded `window.__INITIAL_STATE__`.
 ///
-/// - 网页端笔记页对未登录会话一律拦截（302 到 `/login` 或 `/website-login/captcha`），所以需要登录 Cookie；
-/// - 分享链接里的 `xsec_token` 必须原样带上，否则同样落到登录墙；
-/// - explore 与 discovery 两种页面的 JSON 结构不同，先试 explore（桌面 UA），失败再试 discovery（iPhone UA）。
+/// - The web note page blocks all logged-out sessions (302 to `/login` or `/website-login/captcha`), so a login cookie is needed;
+/// - The share link's `xsec_token` must be carried as-is, or it also lands on the login wall;
+/// - explore and discovery pages have different JSON structures; try explore (desktop UA) first, then discovery (iPhone UA).
 struct XiaohongshuParser: VideoParser {
     let platform = VideoPlatform.xiaohongshu
 
     static let home = "https://www.xiaohongshu.com"
-    /// 原图 CDN：按图片 ID 取不带处理规格（无水印、不压 webp）的原图
+    /// Original image CDN: get the original by image ID without processing specs (no watermark, not compressed to webp)
     static let imageCDN = "https://sns-img-bd.xhscdn.com"
     static let accept = "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8"
-    /// 最终地址命中这些片段 = 被登录墙 / 风控拦下（不是笔记被删）
+    /// Final URL matching these fragments = blocked by the login wall / risk control (not a deleted note)
     static let loginWallMarkers = ["/login", "website-login", "captcha"]
-    /// h265 无水印优先
+    /// Prefer watermark-free h265
     static let streamOrder = [("h265", "H.265"), ("h264", "H.264"), ("av1", "AV1"), ("h266", "H.266")]
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         do {
             return try await parseExplore(link, cookie: cookie)
         } catch let e as VideoParseError where e.kind == .unsupported {
-            // 登录墙对两条路径一样，换路径也过不去
+            // The login wall applies to both paths; switching paths won't get through
             throw e
         } catch {
             return try await parseDiscovery(link, cookie: cookie)
         }
     }
 
-    // MARK: 两种页面
+    // MARK: Two kinds of pages
 
     private func parseExplore(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let html = try await fetchPage("\(Self.home)/explore/\(link.id)\(Self.query(of: link.url))", headers: exploreHeaders(cookie))
         let state = try Self.initialState(html)
         let note = state["note"]["noteDetailMap"][link.id]["note"]
-        guard note.isObject else { throw VideoParseError(.notFound, "小红书页面里没有该笔记数据") }
+        guard note.isObject else { throw VideoParseError(.notFound, "The Xiaohongshu page has no data for this note") }
         return try await build(link, note: note, author: note["user"]["nickname"].string, coverCandidates: [], cookie: cookie)
     }
 
     private func parseDiscovery(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let html = try await fetchPage("\(Self.home)/discovery/item/\(link.id)\(Self.query(of: link.url))", headers: discoveryHeaders(cookie))
         let root = try Self.initialState(html)["noteData"]
-        // discovery 比 explore 多嵌一层：noteData.data.noteData
+        // discovery nests one more level than explore: noteData.data.noteData
         let note = root["data"]["noteData"]
-        guard note.isObject else { throw VideoParseError(.notFound, "小红书分享链接失效或内容已删除") }
+        guard note.isObject else { throw VideoParseError(.notFound, "The Xiaohongshu share link is invalid or the content was deleted") }
         let preload = root["normalNotePreloadData"]["imagesList"].array.map { $0.string("urlSizeLarge", "url") }.filter { !$0.isEmpty }
-        // discovery 形态的昵称字段是大写 N 的 nickName
+        // In the discovery form the nickname field is nickName with a capital N
         return try await build(link, note: note, author: note["user"]["nickName"].string, coverCandidates: preload, cookie: cookie)
     }
 
@@ -63,36 +63,36 @@ struct XiaohongshuParser: VideoParser {
             cover = Self.watermarkFree((coverCandidates.isEmpty ? rawImages : coverCandidates).first ?? "")
             medias += DomesticVariant.medias(Self.videoVariants(note), base: base, headers: headers)
         } else if note["video"].isObject {
-            // 是视频笔记却没取到直链：明确报错，别把封面当成作品图返回
-            throw VideoParseError(.unknown, "小红书视频笔记没有取到视频直链")
+            // A video note without a direct link: report a clear error instead of returning the cover as the post's image
+            throw VideoParseError(.unknown, "Couldn't get the video's direct link from the Xiaohongshu video note")
         } else {
             let resolved = await resolveImages(rawImages, headers: headers)
             let lives = note["imageList"].array.filter { !Self.rawImageURL($0).isEmpty }.map(Self.liveVideoURL)
             for (i, url) in resolved.urls.enumerated() {
-                medias.append(VideoMedia(url: url, kind: .image, fileName: "\(base)_\(i + 1).jpg", headers: headers, quality: "原图"))
-                // 实况图：紧跟同名加 _live 的视频，App 据此配成实况照片
+                medias.append(VideoMedia(url: url, kind: .image, fileName: "\(base)_\(i + 1).jpg", headers: headers, quality: "Original"))
+                // Live photo: immediately followed by the same-named video with _live, which the app pairs into a Live Photo
                 if i < lives.count, !lives[i].isEmpty {
-                    medias.append(VideoMedia(url: lives[i], kind: .video, fileName: "\(base)_\(i + 1)_live.mp4", headers: headers, quality: "实况"))
+                    medias.append(VideoMedia(url: lives[i], kind: .video, fileName: "\(base)_\(i + 1)_live.mp4", headers: headers, quality: "Live"))
                 }
             }
-            if resolved.fallbacks > 0 { notice = "\(resolved.fallbacks) 张图片没有可用的去水印原图，已改用平台地址（可能带水印）" }
+            if resolved.fallbacks > 0 { notice = "\(resolved.fallbacks) images have no usable watermark-free original; using the platform URL instead (may be watermarked)" }
             cover = resolved.urls.first ?? ""
         }
-        guard !medias.isEmpty else { throw VideoParseError(.notFound, "小红书笔记里没有可下载的内容") }
+        guard !medias.isEmpty else { throw VideoParseError(.notFound, "The Xiaohongshu note has no downloadable content") }
         return VideoParseResult(platform: .xiaohongshu, title: title, author: author, avatar: note["user"]["avatar"].string,
                                 cover: cover, text: note["desc"].string, timestamp: note["time"].int64 / 1000, url: link.url,
                                 medias: medias, notice: notice)
     }
 
-    // MARK: 请求
+    // MARK: Requests
 
-    /// 取页面，并先识别「被登录墙拦住」：此时页面里没有数据，不能报成「内容不存在」
+    /// Get the page, first detecting "blocked by the login wall": the page has no data then, and it mustn't be reported as "content doesn't exist"
     private func fetchPage(_ url: String, headers: [String: String]) async throws -> String {
         let r = try await VideoHTTP.send(.get(url, headers: headers.sortedPairs))
         if Self.isLoginWall(r.url) {
-            throw VideoParseError(.unsupported, "小红书要求登录后才能查看笔记内容，请先到「我的」页登录小红书")
+            throw VideoParseError(.unsupported, "Xiaohongshu requires login to view note content; sign in to Xiaohongshu on the \"Me\" tab first")
         }
-        try VideoHTTP.requireSuccess(r, "小红书笔记")
+        try VideoHTTP.requireSuccess(r, "Xiaohongshu note")
         return r.text
     }
 
@@ -117,30 +117,30 @@ struct XiaohongshuParser: VideoParser {
         return h
     }
 
-    /// 校验登录态：带 Cookie 请求首页，未登录会被 302 到登录页（游客也会被种 web_session，不能只看 Cookie 名）
+    /// Validate login state: request the home page with the cookie; logged-out sessions get 302 to the login page (guests also get web_session set, so the cookie name alone isn't enough)
     static func validate(cookie: String) async -> String? {
         guard !cookie.isEmpty,
               let r = try? await HTTPClient.shared.send(.get(home + "/explore", headers: [("User-Agent", VideoHTTP.uaChrome), ("Cookie", cookie)])),
               r.isSuccess, !isLoginWall(r.url) else { return nil }
-        return "小红书用户"
+        return "Xiaohongshu user"
     }
 
-    // MARK: 解析
+    // MARK: Parsing
 
-    /// 原分享链接的查询串（含 xsec_token），重建地址时原样带上
+    /// The original share link's query string (with xsec_token), carried as-is when rebuilding URLs
     static func query(of url: String) -> String {
         guard let i = url.firstIndex(of: "?") else { return "" }
         let q = String(url[url.index(after: i)...]).substringBefore("#")
         return q.isEmpty ? "" : "?" + q
     }
 
-    /// `window.__INITIAL_STATE__`；JSON 里混有裸的 `undefined`，先替换成 null
+    /// `window.__INITIAL_STATE__`; the JSON contains bare `undefined`, replaced with null first
     static func initialState(_ html: String) throws -> JSON {
         guard let raw = VideoHTTP.extractInlineJSON(html, key: "window.__INITIAL_STATE__") else {
-            throw VideoParseError(.unknown, "小红书页面里没有笔记数据（可能被风控拦截或页面改版）")
+            throw VideoParseError(.unknown, "The Xiaohongshu page has no note data (possibly blocked by risk control or the page changed)")
         }
         let fixed = Rx(#"(?<=[:\[,])\s*undefined\s*(?=[,\]}])"#).replacing(in: raw, with: "null")
-        guard let json = JSON(text: fixed), json.isObject else { throw VideoParseError(.unknown, "小红书页面数据解析失败") }
+        guard let json = JSON(text: fixed), json.isObject else { throw VideoParseError(.unknown, "Failed to parse the Xiaohongshu page data") }
         return json
     }
 
@@ -154,8 +154,8 @@ struct XiaohongshuParser: VideoParser {
         return nil
     }
 
-    /// 视频的各档：默认档同 pickVideo（H.265 优先），其余为各编码 / 分辨率的流（只列 H.264 / H.265，
-    /// AV1 / H.266 很多设备放不了），按分辨率降序、同分辨率 H.264 在前
+    /// Video qualities: the default is the same as pickVideo (H.265 first), the rest are streams per codec / resolution (only H.264 / H.265 listed,
+    /// many devices can't play AV1 / H.266), by resolution descending, H.264 first at the same resolution
     static func videoVariants(_ note: JSON) -> [DomesticVariant] {
         guard let picked = pickVideo(note) else { return [] }
         let stream = note["video"]["media"]["stream"]
@@ -189,10 +189,10 @@ struct XiaohongshuParser: VideoParser {
         return DomesticVariant.normalized([head] + entries.map(\.variant))
     }
 
-    /// 图集里一张图的原始地址（explore 是 urlDefault，discovery 是 url），带水印，只作换算输入
+    /// Original URL of an image in the gallery (url Default for explore, url for discovery), watermarked, only used as conversion input
     static func rawImageURL(_ item: JSON) -> String { item.string("urlDefault", "url") }
 
-    /// 实况图的视频：imageList 项的 stream（H.264 优先，兼容性最好）；不是实况图为空串
+    /// Live photo video: the imageList item's stream (H.264 first, best compatibility); empty string if not a live photo
     static func liveVideoURL(_ item: JSON) -> String {
         let stream = item["stream"]
         for key in ["h264", "h265"] {
@@ -204,7 +204,7 @@ struct XiaohongshuParser: VideoParser {
         return ""
     }
 
-    /// 换算成去水印原图：丢掉 host 后前两段路径（时间桶 + 散列），再截掉 "!" 起的处理规格；取不到图片 ID 原样返回
+    /// Convert to the watermark-free original: drop the first two path segments after the host (time bucket + hash), then cut the processing spec from "!"; returned as-is if no image ID
     static func watermarkFree(_ raw: String) -> String {
         guard let schemeEnd = raw.range(of: "://") else { return raw }
         let afterHost = raw[schemeEnd.upperBound...].drop(while: { $0 != "/" }).dropFirst()
@@ -212,7 +212,7 @@ struct XiaohongshuParser: VideoParser {
         return id.isEmpty ? raw : "\(imageCDN)/\(id)"
     }
 
-    /// 逐张换算成原图并并发 HEAD 探测：原图 404 / 410 时回退到原始地址（宁可带水印也要能下）
+    /// Convert each to the original and HEAD-probe concurrently: fall back to the original URL on 404 / 410 (better watermarked than undownloadable)
     private func resolveImages(_ raws: [String], headers: [String: String]) async -> (urls: [String], fallbacks: Int) {
         let results = await withTaskGroup(of: (Int, String, Bool).self) { group in
             for (i, raw) in raws.enumerated() {
@@ -220,7 +220,7 @@ struct XiaohongshuParser: VideoParser {
                     let clean = Self.watermarkFree(raw)
                     guard clean != raw else { return (i, raw, false) }
                     let r = try? await HTTPClient.shared.send(HTTPRequest(url: clean, method: "HEAD", headers: headers.sortedPairs))
-                    // 只认 404 / 410：超时、405 等都不代表图没了
+                    // Only 404 / 410 count: timeouts, 405 etc. don't mean the image is gone
                     if let status = r?.status, status == 404 || status == 410 { return (i, raw, true) }
                     return (i, clean, false)
                 }

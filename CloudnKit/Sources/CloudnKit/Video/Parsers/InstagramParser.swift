@@ -1,9 +1,9 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 ParseHub（MIT，z-mio/ParseHub）的 instagram 解析。
+// Based on ParseHub's (MIT, z-mio/ParseHub) instagram parser.
 import Foundation
 
-/// Instagram：先取首页拿 csrftoken，再 POST GraphQL（doc_id 查询 shortcode）。
-/// 先匿名请求；受限（登录墙 / 年龄限制）且有 Cookie 时再带 Cookie 重试。
+/// Instagram: get the home page for csrftoken first, then POST GraphQL (doc_id query by shortcode).
+/// Request anonymously first; if restricted (login wall / age restriction) and a cookie is available, retry with the cookie.
 struct InstagramParser: VideoParser {
     let platform = VideoPlatform.instagram
 
@@ -18,10 +18,10 @@ struct InstagramParser: VideoParser {
         let kind: MediaKind
         let url: String
         var quality: String = ""
-        /// 同一视频的其余清晰度（video_versions 里第一条之外的，从高到低）
+        /// The same video's other qualities (those in video_versions besides the first, high to low)
         var alternatives: [OverseasVariants.Option] = []
 
-        /// video_versions → 视频（第一条为默认）；没有可用链接时为 nil
+        /// video_versions → video (the first is the default); nil when no usable link
         static func video(_ versions: [JSON]) -> Media? {
             guard !versions.isEmpty, !versions[0]["url"].string.isEmpty else { return nil }
             let options = OverseasVariants.metaVideoVersions(versions)
@@ -40,15 +40,15 @@ struct InstagramParser: VideoParser {
         var medias: [Media] = []
     }
 
-    /// 受限（需要登录）——匿名失败时才值得带 Cookie 重试
+    /// Restricted (login required): only worth retrying with a cookie when anonymous fails
     struct Restricted: Error { let message: String }
 
-    /// 游客请求被限流（HTTP 429）——有 Cookie 时改用登录态重试
+    /// Guest request rate limited (HTTP 429): retry with login state when a cookie is available
     struct RateLimited: Error {}
 
     func parse(_ link: DetectedVideoLink, cookie: String) async throws -> VideoParseResult {
         let code = link.id.isEmpty ? (Self.shortcode(from: link.url) ?? "") : link.id
-        guard !code.isEmpty else { throw VideoParseError(.unsupported, "Instagram 帖子链接无效") }
+        guard !code.isEmpty else { throw VideoParseError(.unsupported, "Invalid Instagram post link") }
         let post: Post
         do {
             post = try await fetch(code, cookie: "")
@@ -57,21 +57,21 @@ struct InstagramParser: VideoParser {
             post = try await fetchLoggedIn(code, cookie: cookie)
         } catch is RateLimited {
             guard !cookie.isEmpty else {
-                throw VideoParseError(.blocked, "Instagram 游客请求过于频繁（HTTP 429），请稍后重试；到「我的」页登录 Instagram 后可避开游客限额")
+                throw VideoParseError(.blocked, "Too many Instagram guest requests (HTTP 429); try again later. Sign in to Instagram on the \"Me\" tab to avoid the guest limit")
             }
             post = try await fetchLoggedIn(code, cookie: cookie)
         }
         return build(link, code: code, post: post)
     }
 
-    /// 带登录 Cookie 再取一次：先匿名是为了少用账号请求，降低账号被风控的概率
+    /// Fetch again with the login cookie: going anonymous first uses fewer account requests, lowering the chance of the account being flagged
     private func fetchLoggedIn(_ code: String, cookie: String) async throws -> Post {
         do {
             return try await fetch(code, cookie: cookie)
         } catch let again as Restricted {
-            throw VideoParseError(.unknown, "\(again.message)（登录可能已失效，请到「我的」页重新登录 Instagram）")
+            throw VideoParseError(.unknown, "\(again.message) (login may have expired; sign in to Instagram again on the \"Me\" tab)")
         } catch is RateLimited {
-            throw VideoParseError(.blocked, "Instagram 请求过于频繁（HTTP 429），请稍后重试")
+            throw VideoParseError(.blocked, "Too many requests to Instagram (HTTP 429); try again later")
         }
     }
 
@@ -83,23 +83,23 @@ struct InstagramParser: VideoParser {
             jar = OverseasHTTP.merge(jar, home.cookies)
             csrf = CookieUtil.value(of: "csrftoken", in: jar) ?? ""
         }
-        guard !csrf.isEmpty else { throw VideoParseError(.blocked, "无法获取 Instagram csrftoken，可能被风控拦截，请稍后重试") }
+        guard !csrf.isEmpty else { throw VideoParseError(.blocked, "Couldn't get the Instagram csrftoken; possibly blocked by risk control; try again later") }
 
         let variables = #"{"shortcode":"\#(code)","__relay_internal__pv__PolarisAIGMMediaWebLabelEnabledrelayprovider":false}"#
         let form = [("variables", variables), ("doc_id", Self.shortcodeDocID), ("server_timestamps", "true")]
         let r = try await OverseasHTTP.send(.postForm(Self.graphqlURL, form, headers: baseHeaders(jar: jar, csrf: csrf), followRedirects: false),
                                             site: "Instagram")
         if (300..<400).contains(r.status) || r.status == 401 {
-            throw Restricted(message: "Instagram 要求登录")
+            throw Restricted(message: "Instagram requires login")
         }
         if r.status == 429 { throw RateLimited() }
-        guard r.status == 200 else { throw VideoParseError(.unknown, "Instagram GraphQL 请求失败（HTTP \(r.status)）") }
+        guard r.status == 200 else { throw VideoParseError(.unknown, "Instagram GraphQL request failed (HTTP \(r.status))") }
         guard let payload = r.json, payload.isObject else {
-            throw Restricted(message: "Instagram 返回了非 JSON 响应（多半是登录页）")
+            throw Restricted(message: "Instagram returned a non-JSON response (most likely the login page)")
         }
         let status = payload["status"].string
         if !status.isEmpty && status != "ok" {
-            throw VideoParseError(.unknown, "Instagram GraphQL 状态异常：\(payload["message"].string)")
+            throw VideoParseError(.unknown, "Unexpected Instagram GraphQL status: \(payload["message"].string)")
         }
         if payload["data"].isNull && !payload["errors"].isNull {
             try await checkRuling(code, jar: jar, csrf: csrf)
@@ -107,7 +107,7 @@ struct InstagramParser: VideoParser {
         return try Self.extractPost(payload)
     }
 
-    /// GraphQL 报错时查内容裁决接口解释原因；查不到静默返回
+    /// When GraphQL errors, ask the content verdict API for the reason; return silently if nothing found
     private func checkRuling(_ code: String, jar: String, csrf: String) async throws {
         guard let id = MetaShortcode.decimal(code, truncate: true) else { return }
         var headers = baseHeaders(jar: jar, csrf: csrf)
@@ -115,12 +115,12 @@ struct InstagramParser: VideoParser {
         let url = Self.rulingURL + "?content_type=MEDIA&target_id=\(id)"
         guard let r = try? await HTTPClient.shared.send(.get(url, headers: headers)), let body = r.json, body.isObject else { return }
         if body["message"].string == "Media cannot be found" {
-            throw VideoParseError(.notFound, "帖子不存在或已被删除")
+            throw VideoParseError(.notFound, "The post doesn't exist or was deleted")
         }
         let title = body["title"].string
         if !title.isEmpty {
             let desc = body["description"].string
-            throw Restricted(message: desc.isEmpty ? title : "\(title)：\(desc)")
+            throw Restricted(message: desc.isEmpty ? title : "\(title): \(desc)")
         }
     }
 
@@ -156,9 +156,9 @@ struct InstagramParser: VideoParser {
                                 url: "https://www.instagram.com/p/\(code)/", medias: medias)
     }
 
-    // MARK: 账号校验
+    // MARK: Account validation
 
-    /// 网页「编辑资料」页用的当前用户接口：未登录时 302 到登录页或返回 login_required
+    /// Current-user API used by the web "Edit profile" page: when not logged in, 302 to the login page or returns login_required
     static let currentUserURL = "https://www.instagram.com/api/v1/accounts/current_user/?edit=true"
 
     static func validate(cookie: String) async -> String? {
@@ -175,45 +175,45 @@ struct InstagramParser: VideoParser {
 
     static func probeResult(status: Int, location: String = "", json: JSON?) -> OverseasAccount.Probe {
         if (300..<400).contains(status) {
-            // 仅跳转回登录页时明确判失效；跳到 onetap / challenge 等非登录页时归为 unknown 交由 Cookie 兜底
+            // Only a redirect back to the login page counts as clearly invalid; redirects to non-login pages like onetap / challenge are unknown, left to the cookie fallback
             if !location.isEmpty && !location.lowercased().contains("login") { return .unknown }
             return .invalid
         }
         if status == 401 { return .invalid }
         let message = json?["message"].string ?? ""
-        // checkpoint_required：账号需要在官方应用里完成验证，登录态暂不可用
+        // checkpoint_required: the account needs verification in the official app; login state is unusable for now
         if message == "login_required" || message == "checkpoint_required" { return .invalid }
         guard (200..<300).contains(status), let json, json.isObject else { return .unknown }
         let name = json["user"]["username"].string
         return name.isEmpty ? .unknown : .valid(name)
     }
 
-    // MARK: 纯逻辑
+    // MARK: Pure logic
 
     static func shortcode(from url: String) -> String? {
         Rx(#"/(?:p|reels?|tv)/([A-Za-z0-9_\-]+)"#).first(in: url)
     }
 
-    /// GraphQL 响应 → 帖子：兼容旧版 xdt_shortcode_media 与新版 web_info.items（v1 结构）
+    /// GraphQL response → post: supports both the old xdt_shortcode_media and the new web_info.items (v1 structure)
     static func extractPost(_ payload: JSON) throws -> Post {
         let data = payload["data"]
         guard data.isObject else {
             let msg = payload["errors"][0]["message"].string
-            throw VideoParseError(.unknown, msg.isEmpty ? "Instagram 响应缺少 data" : "Instagram 返回错误：\(msg)")
+            throw VideoParseError(.unknown, msg.isEmpty ? "The Instagram response is missing data" : "Instagram returned an error: \(msg)")
         }
         if data["xdt_shortcode_media"].isObject { return try graphPost(data["xdt_shortcode_media"]) }
         if data.has("xdt_shortcode_media") {
-            throw Restricted(message: "受限内容无法匿名解析（可能需年满 18 周岁或帖子为私密）")
+            throw Restricted(message: "Restricted content can't be resolved anonymously (may require being 18+ or the post is private)")
         }
         let webInfo = data["xdt_api__v1__media__shortcode__web_info"]
-        guard webInfo.isObject else { throw VideoParseError(.unknown, "Instagram 响应缺少帖子数据（接口可能已变更）") }
+        guard webInfo.isObject else { throw VideoParseError(.unknown, "The Instagram response is missing post data (the API may have changed)") }
         guard let item = webInfo["items"].array.first, item.isObject else {
-            throw Restricted(message: "受限内容无法匿名解析（可能需年满 18 周岁或帖子为私密）")
+            throw Restricted(message: "Restricted content can't be resolved anonymously (may require being 18+ or the post is private)")
         }
         return try v1Post(item)
     }
 
-    /// 旧 GraphQL 节点（GraphImage / GraphVideo / GraphSidecar，可能带 XDT 前缀）
+    /// Old GraphQL nodes (GraphImage / GraphVideo / GraphSidecar, possibly with an XDT prefix)
     static func graphPost(_ node: JSON) throws -> Post {
         var post = Post()
         post.code = node.string("shortcode", "code")
@@ -231,7 +231,7 @@ struct InstagramParser: VideoParser {
         } else if let m = graphMedia(node) {
             post.medias.append(m)
         }
-        if post.medias.isEmpty { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        if post.medias.isEmpty { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         return post
     }
 
@@ -242,7 +242,7 @@ struct InstagramParser: VideoParser {
         return image.isEmpty ? nil : Media(kind: .image, url: image)
     }
 
-    /// 新版 v1 结构：media_type 1 图 / 2 视频 / 8 轮播
+    /// New v1 structure: media_type 1 image / 2 video / 8 carousel
     static func v1Post(_ item: JSON) throws -> Post {
         var post = Post()
         post.code = item["code"].string
@@ -260,7 +260,7 @@ struct InstagramParser: VideoParser {
         } else if let m = v1Media(item) {
             post.medias.append(m)
         }
-        if post.medias.isEmpty { throw VideoParseError(.unsupported, "这条内容没有可下载的图片或视频") }
+        if post.medias.isEmpty { throw VideoParseError(.unsupported, "This content has no downloadable images or videos") }
         return post
     }
 
@@ -271,17 +271,17 @@ struct InstagramParser: VideoParser {
     }
 }
 
-/// Instagram / Threads 共用的 shortcode ↔ 数字 ID（base64 字母表 `A-Za-z0-9-_`）。
-/// 结果可能超出 Int64，按十进制大数逐位计算。
+/// Shortcode ↔ numeric ID shared by Instagram / Threads (base64 alphabet `A-Za-z0-9-_`).
+/// The result may exceed Int64, so it's computed digit by digit as a big decimal number.
 enum MetaShortcode {
     static let alphabet = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
-    /// truncate：Instagram 私密帖的 shortcode 超过 28 位时只取去掉末 28 位的前缀
+    /// truncate: for private Instagram post shortcodes over 28 characters, take only the prefix without the last 28
     static func decimal(_ code: String, truncate: Bool = false) -> String? {
         var chars = Array(code)
         if truncate && chars.count > 28 { chars = Array(chars.dropLast(28)) }
         guard !chars.isEmpty else { return nil }
-        // 小端存储的十进制位
+        // Decimal digits stored little-endian
         var digits: [Int] = [0]
         for ch in chars {
             guard let v = alphabet.firstIndex(of: ch) else { return nil }

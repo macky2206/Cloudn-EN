@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 YunX（AGPL-3.0）的 DouyinParser。
+// Based on YunX's (AGPL-3.0) DouyinParser.
 import Foundation
 
-/// 抖音：纯 HTTP 拿到的是 byted_acrawler JS 挑战页，作品数据只有在真实浏览器内核跑完挑战后才出现。
-/// 主路线：隐藏 WKWebView 打开 www.douyin.com/{video|note}/{id}，在文档开始前钩住页面自己发出的
-/// aweme/detail 响应（视频直链在那里）；图文的作品图从 DOM 取。
-/// 回退：iesdouyin 分享页的 window._ROUTER_DATA（抖音偶尔会放行）。
+/// Douyin: plain HTTP gets the byted_acrawler JS challenge page; post data only appears after a real browser engine passes the challenge.
+/// Main route: a hidden WKWebView opens www.douyin.com/{video|note}/{id}, hooking before document start the
+/// aweme/detail response the page sends itself (the direct video link is there); image posts' images are taken from the DOM.
+/// Fallback: window._ROUTER_DATA from the iesdouyin share page (Douyin occasionally lets it through).
 struct DouyinParser: VideoParser {
     let platform = VideoPlatform.douyin
     let extractor: WebPageExtractor?
@@ -26,8 +26,8 @@ struct DouyinParser: VideoParser {
         return await build(link, payload)
     }
 
-    /// 两条路线同时跑：隐藏浏览器要过 JS 挑战，稳但慢（最长等 40 秒）；分享页只要一次普通请求，抖音放行时一秒左右就有结果。
-    /// 谁先拿到带媒体的结果用谁，另一条随即取消。都没拿到媒体时与以前一致：浏览器失败后用分享页的结果，或报分享页的错
+    /// Both routes run at once: the hidden browser has to pass the JS challenge, reliable but slow (waits up to 40 seconds); the share page needs one plain request and returns in about a second when Douyin lets it through.
+    /// Whichever gets a result with media first wins, and the other is cancelled. When neither gets media, same as before: use the share page's result after the browser fails, or report the share page's error
     static func race(web: @escaping @Sendable () async -> VideoParseResult?,
                      share: @escaping @Sendable () async throws -> VideoParseResult) async throws -> VideoParseResult {
         enum Route: Sendable {
@@ -46,21 +46,21 @@ struct DouyinParser: VideoParser {
                 switch route {
                 case .web(let result?):
                     group.cancelAll()
-                    Log.info("抖音：隐藏浏览器先拿到结果，用时 \(String(format: "%.1f", Date().timeIntervalSince(start))) 秒")
+                    Log.info("Douyin: hidden browser got the result first in \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
                     return result
                 case .web(nil):
                     webFailed = true
                 case .share(let outcome):
                     if case .success(let result) = outcome, !result.medias.isEmpty {
                         group.cancelAll()
-                        Log.info("抖音：分享页先拿到结果，用时 \(String(format: "%.1f", Date().timeIntervalSince(start))) 秒")
+                        Log.info("Douyin: share page got the result first in \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
                         return result
                     }
                     shareOutcome = outcome
                 }
                 if webFailed, let shareOutcome { return try shareOutcome.get() }
             }
-            throw VideoParseError(.unknown, "抖音解析失败")
+            throw VideoParseError(.unknown, "Douyin parse failed")
         }
     }
 
@@ -70,7 +70,7 @@ struct DouyinParser: VideoParser {
 
     private func build(_ link: DetectedVideoLink, _ p: JSON) async -> VideoParseResult? {
         var images = p["images"].array.map { $0.string }.filter { !$0.isEmpty }
-        // 与 images 一一对应：实况照片的那段视频，没有为空串
+        // One-to-one with images: the video part of a live photo; empty string if none
         var lives = p["lives"].array.map { $0.string }
         if images.isEmpty {
             images = p["domImages"].array.map { $0.string }.filter { !$0.isEmpty }
@@ -101,14 +101,14 @@ struct DouyinParser: VideoParser {
     private func parseSSR(_ link: DetectedVideoLink, type: String) async throws -> VideoParseResult {
         let html = try await VideoHTTP.getText("https://www.iesdouyin.com/share/\(type)/\(link.id)/",
                                                headers: ["User-Agent": VideoHTTP.uaIPhone, "Referer": "https://www.iesdouyin.com/"],
-                                               what: "抖音分享页")
+                                               what: "Douyin share page")
         guard let routerText = VideoHTTP.extractInlineJSON(html, key: "window._ROUTER_DATA"), let router = JSON(text: routerText) else {
-            throw VideoParseError(.blocked, "抖音拦截了本次请求（需要网页验证），请稍后重试")
+            throw VideoParseError(.blocked, "Douyin blocked this request (web verification required); try again later")
         }
         let loader = router["loaderData"]
         let page = loader["video_(id)/page"].isObject ? loader["video_(id)/page"] : loader["note_(id)/page"]
         let item = page.object("videoInfoRes", "video_info_res").arrayValue("item_list", "itemList").first ?? JSON(nil)
-        guard item.isObject else { throw VideoParseError(.notFound, "抖音没有返回该作品的数据（可能已删除或被风控）") }
+        guard item.isObject else { throw VideoParseError(.notFound, "Douyin returned no data for this post (it may be deleted or blocked by risk control)") }
         let title = item["desc"].string
         let base = FileNames.base(title, fallback: "douyin_\(link.id)")
         var medias: [VideoMedia] = []
@@ -118,13 +118,13 @@ struct DouyinParser: VideoParser {
             for (i, img) in images.enumerated() {
                 guard let url = img.arrayValue("url_list", "urlList").map({ $0.string }).first(where: { !$0.isEmpty }) else { continue }
                 if cover.isEmpty { cover = url }
-                medias.append(VideoMedia(url: url, kind: .image, fileName: "\(base)_\(i + 1).jpg", headers: mediaHeaders, quality: "原图"))
+                medias.append(VideoMedia(url: url, kind: .image, fileName: "\(base)_\(i + 1).jpg", headers: mediaHeaders, quality: "Original"))
                 let live = Self.liveVideoURL(in: img)
                 if let media = Self.liveMedia(live, stem: "\(base)_\(i + 1)", headers: mediaHeaders) { medias.append(media) }
             }
         } else {
             let play = item["video"].object("play_addr", "playAddr")
-            // playwm → play：去水印的关键一步
+            // playwm → play: the key step to remove the watermark
             let url = play.arrayValue("url_list", "urlList").map({ $0.string }).first(where: { !$0.isEmpty }) ?? ""
             let uri = [play["uri"].string, item["video"]["vid"].string, item["video"]["download_addr"]["uri"].string].first { !$0.isEmpty } ?? ""
             medias += await videoMedias(base: base, bitRates: item["video"].arrayValue("bit_rate", "bitRate"),
@@ -140,7 +140,7 @@ struct DouyinParser: VideoParser {
                                 fileBase: base)
     }
 
-    /// 实况图里的视频地址：字段名各版本不一，在这张图的数据里找第一个视频地址
+    /// Video URL in a live photo: field names vary across versions, so find the first video URL in this image's data
     static func liveVideoURL(in node: JSON, depth: Int = 0) -> String {
         guard depth <= 6 else { return "" }
         if let text = node.raw as? String { return isVideoURL(text) ? text : "" }
@@ -166,11 +166,11 @@ struct DouyinParser: VideoParser {
         return ["douyinvod", "aweme/v1/play", "video_id=", "mime_type=video", ".mp4"].contains { url.contains($0) }
     }
 
-    /// 实况照片的视频部分：与图片同名加 _live 后缀，App 据此把两者配成一张实况照片存入相册
+    /// The video part of a live photo: same name as the image plus a _live suffix, which the app uses to pair them into one Live Photo in Photos
     static func liveMedia(_ url: String, stem: String, headers: [String: String]) -> VideoMedia? {
         guard !url.isEmpty else { return nil }
         return VideoMedia(url: url.replacingOccurrences(of: "/playwm/", with: "/play/").replacingOccurrences(of: "playwm", with: "play"),
-                          kind: .video, fileName: "\(stem)_live.mp4", headers: headers, quality: "实况")
+                          kind: .video, fileName: "\(stem)_live.mp4", headers: headers, quality: "Live")
     }
 
     struct Quality: Equatable {
@@ -180,15 +180,15 @@ struct DouyinParser: VideoParser {
         let size: Int64
         let hevc: Bool
 
-        var label: String { (shortSide > 0 ? "\(shortSide)P" : "默认") + (hevc ? " · HEVC" : "") }
+        var label: String { (shortSide > 0 ? "\(shortSide)P" : "Default") + (hevc ? " · HEVC" : "") }
     }
 
-    /// 作品数据里的 bit_rate 列表 → 各档清晰度（最高在前）。同一分辨率只留一条：优先 H.264（兼容最好），同编码取码率高的
+    /// bit_rate list in the post data → qualities (highest first). Only one per resolution: H.264 preferred (best compatibility), then the higher bitrate for the same codec
     static func qualities(_ bitRates: [JSON]) -> [Quality] {
         var best: [Int: Quality] = [:]
         for item in bitRates {
             let play = item.object("play_addr", "playAddr")
-            // 图文作品的 video 其实是背景音乐（mp3 / douyinstatic），不算清晰度
+            // An image post's video is actually background music (mp3 / douyinstatic), not a quality
             guard let url = play.arrayValue("url_list", "urlList").map({ $0.string }).first(where: { !$0.isEmpty }),
                   !url.contains("douyinstatic"), !url.substringBefore("?").hasSuffix(".mp3") else { continue }
             let side = min(play["width"].int, play["height"].int)
@@ -205,9 +205,9 @@ struct DouyinParser: VideoParser {
         return best.keys.sorted(by: >).compactMap { best[$0] }
     }
 
-    /// 视频的各档清晰度：有 bit_rate 列表就全列出来（最高画质默认选中）；
-    /// 同时探测「原画」（上传者的原始文件，见 probeOriginal），比列表里最高档大时排在最前、默认选中。
-    /// 列表为空时按分辨率逐档探测播放接口，取文件最大的那一档（参考 ParseHub）
+    /// Video qualities: list them all when there's a bit_rate list (highest selected by default);
+    /// also probe the "Original" (the uploader's original file, see probeOriginal); if larger than the list's highest, it goes first and is selected by default.
+    /// With an empty list, probe the playback API resolution by resolution and take the largest file (based on ParseHub)
     private func videoMedias(base: String, bitRates: [JSON], fallback: String, uri: String, needCookie: Bool = false) async -> [VideoMedia] {
         async let probedOriginal = Self.probeOriginal(uri: uri, needCookie: needCookie)
         var list = Self.qualities(bitRates)
@@ -218,10 +218,10 @@ struct DouyinParser: VideoParser {
             list = [Quality(url: fallback, shortSide: 0, bitrate: 0, size: -1, hevc: false)]
         }
         var labels = list.map(\.label)
-        if list.count == 1 && list[0].shortSide == 0 { labels = [list[0].size > 0 ? "最高画质" : ""] }
+        if list.count == 1 && list[0].shortSide == 0 { labels = [list[0].size > 0 ? "Highest quality" : ""] }
         if let original = await probedOriginal, Self.shouldPromote(original: original.size, top: list.first?.size ?? -1) {
             list.insert(Quality(url: original.url, shortSide: 0, bitrate: 0, size: original.size, hevc: original.hevc), at: 0)
-            labels.insert("原画" + (original.hevc ? " · HEVC" : ""), at: 0)
+            labels.insert("Original" + (original.hevc ? " · HEVC" : ""), at: 0)
         }
         let group = list.count > 1 ? "video" : ""
         return list.enumerated().map { i, q in
@@ -231,14 +231,14 @@ struct DouyinParser: VideoParser {
         }
     }
 
-    /// 原画只在比列表里最高一档大（或那档大小未知）时提到最前：有的作品「超分」档反而比原文件大（参考 jiji262/douyin-downloader）
+    /// The original is moved first only when larger than the list's highest (or that one's size is unknown): some posts' "super resolution" quality is larger than the original file (based on jiji262/douyin-downloader)
     static func shouldPromote(original: Int64, top: Int64) -> Bool {
         original > 1024 && (top <= 0 || original > top)
     }
 
-    /// 原画：播放接口 ratio=default 会跳到上传者的原始文件（可能是 4K / 60 帧 HEVC），bit_rate 列表里没有它
-    /// （参考 zyipeng/video-downloader、jiji262/douyin-downloader，MIT）。用 HEAD 跟随跳转，只认视频类型，
-    /// 取跳转后的 CDN 地址与大小；不需要登录
+    /// Original: the playback API with ratio=default redirects to the uploader's original file (possibly 4K / 60fps HEVC), which isn't in the bit_rate list
+    /// (based on zyipeng/video-downloader, jiji262/douyin-downloader, MIT). HEAD follows redirects, only video types count,
+    /// taking the redirected CDN URL and size; no login needed
     static func probeOriginal(uri: String, needCookie: Bool) async -> (url: String, size: Int64, hevc: Bool)? {
         guard !uri.isEmpty else { return nil }
         var url = "https://aweme.snssdk.com/aweme/v1/play/?video_id=\(uri.formEncoded)&ratio=default&line=0&is_play_url=1"
@@ -254,7 +254,7 @@ struct DouyinParser: VideoParser {
         return (final, size, lower.contains("bytevc1") || lower.contains("hevc") || lower.contains("h265"))
     }
 
-    /// 各档同时 HEAD 探测无水印播放接口，取 Content-Length 最大的（一样大时取清晰度高的，与以前逐档探测的结果相同）
+    /// HEAD-probe the watermark-free playback API for all qualities at once, taking the largest Content-Length (ties take the higher quality, same result as the old one-by-one probing)
     static func probeBest(uri: String) async -> (url: String, size: Int64)? {
         let ratios = ["1080p", "720p", "540p"]
         let probed = await withTaskGroup(of: (index: Int, url: String, size: Int64).self) { group in
@@ -282,7 +282,7 @@ struct DouyinParser: VideoParser {
         return ".jpg"
     }
 
-    /// 文档开始前注入：把页面自己发出的 aweme/detail 响应原文存到 window.__cloudnAwemeDetail
+    /// Injected before document start: store the raw aweme/detail response the page sends itself in window.__cloudnAwemeDetail
     static let detailHookJS = #"""
     (function () {
       try {
@@ -324,9 +324,9 @@ struct DouyinParser: VideoParser {
     })();
     """#
 
-    /// 视频：等到钩住作品接口的响应。图文：作品接口的响应（实况图的视频只在那里）到了就好；
-    /// 页面没自己请求时，图片出现 1.5 秒后由页面代发一次（页面的安全脚本会给它补上签名参数），
-    /// 再等不到就在图片出现 8 秒后只用页面上的图片
+    /// Video: wait until the post API response is hooked. Image post: done once the post API response arrives (live photo videos are only there);
+    /// if the page doesn't request it itself, the page sends one 1.5 seconds after images appear (the page's security script adds the signature parameters),
+    /// and if it still doesn't arrive, use only the page's images 8 seconds after they appear
     static func readyJS(_ type: String, id: String) -> String {
         if type == "video" {
             return "(function(){var r=window.__cloudnAwemeDetail;return (typeof r==='string'&&r.length>0);})()"
@@ -359,14 +359,14 @@ struct DouyinParser: VideoParser {
         """#
     }
 
-    /// 返回 JSON 字符串（WKWebView 回传对象会变成字典，统一 stringify 便于两端解析）
+    /// Returns a JSON string (WKWebView returns objects as dictionaries; stringify for parsing on both sides)
     static let extractJS = #"""
     (function () {
       try {
         var raw = window.__cloudnAwemeDetail || '';
         var d = null;
         if (raw) { try { var root = JSON.parse(raw); d = root.aweme_detail || (root.data && root.data.aweme_detail) || null; } catch (e) {} }
-        // 没钩到接口时，试页面内嵌的 RENDER_DATA（URL 编码的 JSON），找带 images 的作品对象
+        // When the API wasn't hooked, try the page's embedded RENDER_DATA (URL-encoded JSON) for a post object with images
         function findAweme(n, depth) {
           if (!n || typeof n !== 'object' || depth > 8) return null;
           if (!Array.isArray(n) && Array.isArray(n.images) && n.images.length && (n.awemeId || n.aweme_id || n.desc !== undefined)) return n;
@@ -381,7 +381,7 @@ struct DouyinParser: VideoParser {
           } catch (e) {}
         }
         function firstUrl(n) { if (!n) return ''; var l = n.url_list || n.urlList; return (l && l.length) ? String(l[0] || '') : ''; }
-        // 实况图的视频：字段名各版本不一（video.play_addr / playAddr / bit_rate…），在这张图的数据里找第一个视频地址
+        // Live photo video: field names vary across versions (video.play_addr / playAddr / bit_rate…), find the first video URL in this image's data
         function isVideoUrl(u) { return /^https?:/.test(u) && /douyinvod|aweme\/v1\/play|video_id=|mime_type=video|\.mp4/.test(u) && !/\.(jpe?g|png|webp|heic|image)/.test(u.split('?')[0]); }
         function liveVideo(n, depth) {
           depth = depth || 0;

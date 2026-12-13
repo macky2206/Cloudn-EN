@@ -2,11 +2,11 @@
 import CloudnKit
 import Foundation
 
-/// 网页 MSE 视频流录制：页面每次追加给 SourceBuffer 的数据，按追加顺序写进该轨道（每个 SourceBuffer 一条）自己的临时文件。
-/// base64 解码与文件写入都在一个串行队列上，主线程只负责转交消息。
+/// Web MSE stream recording: the data the page appends to each SourceBuffer is written, in append order, to that track's own temp file (one per SourceBuffer).
+/// base64 decoding and file writes happen on one serial queue; the main thread only passes messages along.
 ///
-/// 页面切换清晰度时会追加一个新的初始化段：同一轨道从这里另起一段（run），保存时只取最长的那段；
-/// 与上一个完全相同的初始化段（有的播放器每次切片前都重发一遍）直接跳过。
+/// When the page switches quality it appends a new init segment: the same track starts a new run from there, and only the longest run is kept on save;
+/// an init segment identical to the previous one (some players resend it before every segment) is skipped.
 final class MSERecorder: @unchecked Sendable {
     struct Progress: Sendable {
         var bytes: Int64
@@ -14,7 +14,7 @@ final class MSERecorder: @unchecked Sendable {
         var capped: Bool
     }
 
-    /// 一段连续数据：一个初始化段 + 其后的媒体段
+    /// One continuous run of data: an init segment + the media segments after it
     struct Run: Sendable {
         let url: URL
         let mime: String
@@ -23,18 +23,18 @@ final class MSERecorder: @unchecked Sendable {
 
     struct TrackResult: Sendable {
         let id: String
-        /// 该轨道里最长的那段
+        /// The longest run in this track
         let best: Run
-        /// 录制中途换过初始化段（多半是切换了清晰度）
+        /// The init segment changed mid-recording (most likely a quality switch)
         let switched: Bool
     }
 
-    /// 录制总量上限
+    /// Total recording size limit
     static let maxBytes: Int64 = 2 * 1024 * 1024 * 1024
     static let directoryPrefix = "mse-record-"
 
     let directory: URL
-    /// 进度回调（在录制队列上调用，约 4 次 / 秒）
+    /// Progress callback (called on the recording queue, about 4 times / second)
     var onProgress: (@Sendable (Progress) -> Void)?
 
     private let queue = DispatchQueue(label: "cloudn.mse-recorder", qos: .utility)
@@ -62,8 +62,8 @@ final class MSERecorder: @unchecked Sendable {
         }
     }
 
-    /// 上次没清掉的录制临时文件（例如录制中应用被杀）：每个进程只在第一次录制前清一次，
-    /// 免得新建的录制把本进程里另一个还在录 / 正在保存的录制目录删掉
+    /// Recording temp files left over from last time (e.g. the app was killed mid-recording): cleaned only once per process before the first recording,
+    /// so a new recording doesn't delete the directory of another recording in this process that's still recording / saving
     private static let sweepStale: Void = {
         let fm = FileManager.default
         if let old = try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil) {
@@ -79,14 +79,14 @@ final class MSERecorder: @unchecked Sendable {
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
-    /// 页面换了 SourceBuffer 的格式（changeType）
+    /// The page changed the SourceBuffer's format (changeType)
     func setMime(_ mime: String, track id: String) {
         queue.async { [self] in
             tracks[id]?.mime = mime
         }
     }
 
-    /// part 为 0 表示这是页面一次追加的开头（后面可能还有同一次追加拆出来的若干片）
+    /// part 0 means the start of one page append (possibly followed by more pieces split from the same append)
     func append(track id: String, mime: String, part: Int, base64: String) {
         queue.async { [self] in
             guard !closed, !capped, var data = Data(base64Encoded: base64), !data.isEmpty else { return }
@@ -102,11 +102,11 @@ final class MSERecorder: @unchecked Sendable {
             if part == 0, MSESegments.startsWithInit(data) {
                 let length = MSESegments.initLength(data)
                 if let length, let last = track.lastInit, data.prefix(length) == last {
-                    // 重复追加的同一个初始化段
+                    // The same init segment appended again
                     data = Data(data.dropFirst(length))
                     if data.isEmpty { return }
                 } else {
-                    // 新的初始化段（开始录制 / 切换清晰度）：另起一段
+                    // New init segment (recording started / quality switched): start a new run
                     if track.currentBytes > 0 { closeRun(track) }
                     if let length {
                         track.lastInit = Data(data.prefix(length))
@@ -116,7 +116,7 @@ final class MSERecorder: @unchecked Sendable {
                     track.hasInit = true
                 }
             }
-            // 没有初始化段的媒体数据单独无法播放，等到初始化段出现再记
+            // Media data without an init segment can't play on its own; record it once an init segment appears
             guard track.hasInit else { return }
             if total + Int64(data.count) > Self.maxBytes {
                 capped = true
@@ -129,13 +129,13 @@ final class MSERecorder: @unchecked Sendable {
                 track.currentBytes += Int64(data.count)
                 total += Int64(data.count)
             } catch {
-                Log.error("网页录制写入失败：\(error.localizedDescription)")
+                Log.error("Web recording write failed: \(error.localizedDescription)")
             }
             report(force: false)
         }
     }
 
-    /// 停止录制：关闭所有文件，返回每条轨道最长的那段
+    /// Stop recording: close all files, return each track's longest run
     func finish() async -> [TrackResult] {
         await withCheckedContinuation { (cont: CheckedContinuation<[TrackResult], Never>) in
             queue.async { [self] in
@@ -152,7 +152,7 @@ final class MSERecorder: @unchecked Sendable {
         }
     }
 
-    /// 丢弃录制内容并删除临时文件
+    /// Discard the recording and delete temp files
     func discard() {
         queue.async { [self] in
             closed = true
@@ -164,7 +164,7 @@ final class MSERecorder: @unchecked Sendable {
         }
     }
 
-    // MARK: 录制队列内部
+    // MARK: Recording queue internals
 
     private func openRun(_ track: Track) throws {
         let ext = Self.fileExtension(for: track.mime)
@@ -198,7 +198,7 @@ final class MSERecorder: @unchecked Sendable {
         onProgress?(Progress(bytes: total, tracks: count, capped: capped))
     }
 
-    /// 按 MIME 取扩展名：video/mp4 → mp4，audio/mp4 → m4a，webm → webm
+    /// Extension by MIME: video/mp4 → mp4, audio/mp4 → m4a, webm → webm
     static func fileExtension(for mime: String) -> String {
         let lower = mime.lowercased()
         if lower.contains("webm") { return "webm" }
@@ -212,7 +212,7 @@ final class MSERecorder: @unchecked Sendable {
     static func isMP4(_ mime: String) -> Bool { mime.lowercased().contains("mp4") }
 }
 
-/// 录制结果存入下载列表
+/// Save the recording to the download list
 @MainActor
 enum MSERecordingSaver {
     struct Outcome {
@@ -220,21 +220,21 @@ enum MSERecordingSaver {
         let message: String
     }
 
-    static let source = "网页录制"
+    static let source = "Web recording"
 
-    /// 一条视频轨 + 一条音轨（都是 MP4）合成一个 mp4；只有一条轨道（或音视频已混合）就直接保存；
-    /// WebM 或合并失败时分别保存
+    /// One video track + one audio track (both MP4) are combined into one mp4; with only one track (or already muxed audio/video) save directly;
+    /// WebM or a failed merge saves them separately
     static func save(_ results: [MSERecorder.TrackResult], base: String, page: String, workDirectory: URL,
                      downloads: DownloadStore) async throws -> Outcome {
         let usable = results.filter { $0.best.bytes >= 4096 }
         guard !usable.isEmpty else {
-            throw CloudnError("没录到视频，请开始录制后在网页里播放")
+            throw CloudnError("No video was recorded; start recording, then play the video in the web page")
         }
         let videos = usable.filter { MSERecorder.isVideo($0.best.mime) }.sorted { $0.best.bytes > $1.best.bytes }
         let audios = usable.filter { MSERecorder.isAudio($0.best.mime) }.sorted { $0.best.bytes > $1.best.bytes }
         var notes: [String] = []
         if usable.contains(where: { $0.switched }) {
-            notes.append("中途切换过清晰度，只保留了最长一段")
+            notes.append("Quality was switched mid-recording; only the longest part was kept")
         }
 
         if let video = videos.first, let audio = audios.first, MSERecorder.isMP4(video.best.mime), MSERecorder.isMP4(audio.best.mime) {
@@ -242,19 +242,19 @@ enum MSERecordingSaver {
             do {
                 try await MediaTools.merger(video.best.url, audio.best.url, output)
                 try await downloads.importLocalFile(output, name: base + ".mp4", source: source, page: page)
-                return Outcome(saved: 1, message: joined("录制的视频已存到下载", notes))
+                return Outcome(saved: 1, message: joined("Recorded video saved to Downloads", notes))
             } catch {
-                Log.error("网页录制合并失败：\(error.localizedDescription)")
-                notes.append("音视频合并失败，已分别保存")
+                Log.error("Web recording merge failed: \(error.localizedDescription)")
+                notes.append("Merging audio and video failed; saved separately")
             }
         }
 
         var picks: [(MSERecorder.TrackResult, String)] = []
-        if let video = videos.first { picks.append((video, audios.isEmpty ? "" : "（画面）")) }
-        if let audio = audios.first { picks.append((audio, videos.isEmpty ? "" : "（声音）")) }
+        if let video = videos.first { picks.append((video, audios.isEmpty ? "" : " (video)")) }
+        if let audio = audios.first { picks.append((audio, videos.isEmpty ? "" : " (audio)")) }
         if picks.isEmpty, let other = usable.max(by: { $0.best.bytes < $1.best.bytes }) { picks.append((other, "")) }
-        if picks.count > 1, !notes.contains(where: { $0.contains("分别保存") }) {
-            notes.append("WebM 无法合并，画面和声音分成两个文件")
+        if picks.count > 1, !notes.contains(where: { $0.contains("saved separately") }) {
+            notes.append("WebM can't be merged; video and audio are in two files")
         }
 
         var saved = 0
@@ -263,7 +263,7 @@ enum MSERecordingSaver {
             let ext = track.best.url.pathExtension.isEmpty ? MSERecorder.fileExtension(for: track.best.mime) : track.best.url.pathExtension
             var file = track.best.url
             if MSERecorder.isMP4(track.best.mime) {
-                // 中途开始录制：时间戳平移到 0 起，失败就按原样保存
+                // Recording started midway: shift timestamps to start at 0; save as-is on failure
                 let rebased = workDirectory.appendingPathComponent("rebased-\(saved).\(ext)")
                 if (try? await MediaTools.rebase(file, to: rebased)) == true { file = rebased }
             }
@@ -274,14 +274,14 @@ enum MSERecordingSaver {
                 if firstError == nil { firstError = error }
             }
         }
-        if saved == 0 { throw firstError ?? CloudnError("保存失败") }
+        if saved == 0 { throw firstError ?? CloudnError("Save failed") }
         if picks.contains(where: { $0.0.best.mime.lowercased().contains("webm") }) {
-            notes.append("WebM 需用 VLC 等播放器打开")
+            notes.append("WebM needs a player like VLC to open")
         }
-        return Outcome(saved: saved, message: joined(saved > 1 ? "已存 \(saved) 个文件到下载" : "录制的视频已存到下载", notes))
+        return Outcome(saved: saved, message: joined(saved > 1 ? "Saved \(saved) files to Downloads" : "Recorded video saved to Downloads", notes))
     }
 
     private static func joined(_ head: String, _ notes: [String]) -> String {
-        notes.isEmpty ? head : head + "。" + notes.joined(separator: "；")
+        notes.isEmpty ? head : head + ". " + notes.joined(separator: "; ")
     }
 }

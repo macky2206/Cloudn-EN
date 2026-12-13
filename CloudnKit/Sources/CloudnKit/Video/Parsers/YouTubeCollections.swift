@@ -1,12 +1,12 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 参考 yt-dlp（Unlicense）的 youtube 解析（extractor/youtube/_video.py 的字幕、_tab.py 的播放列表）。
+// Based on yt-dlp's (Unlicense) youtube parser (subtitles from extractor/youtube/_video.py, playlists from _tab.py).
 import Foundation
 
-// MARK: 字幕
+// MARK: Subtitles
 
 extension YouTubeParser {
-    /// 播放器响应里的字幕轨：人工字幕在前，自动生成（kind == "asr"）在后；统一取 WebVTT。
-    /// 地址带 `exp=xpe` / `exp=xpv` 实验标记的轨需要 PO Token（与 yt-dlp 的检测一致），拿不到就跳过
+    /// Subtitle tracks in the player response: manual subtitles first, auto-generated (kind == "asr") after; always WebVTT.
+    /// Tracks whose URL has the `exp=xpe` / `exp=xpv` experiment flag need a PO Token (same detection as yt-dlp) and are skipped when unavailable
     static func subtitles(_ pr: JSON) -> [SubtitleTrack] {
         let tracks = pr["captions"]["playerCaptionsTracklistRenderer"]["captionTracks"].array
         var manual: [SubtitleTrack] = []
@@ -19,7 +19,7 @@ extension YouTubeParser {
             let vss = t["vssId"].string
             var language = t["languageCode"].string
             if language.isEmpty {
-                // vssId 形如 ".en"、"a.en"、".zh-Hans.xyz"
+                // vssId looks like ".en", "a.en", ".zh-Hans.xyz"
                 let trimmed = vss.hasPrefix("a.") ? String(vss.dropFirst(2)) : (vss.hasPrefix(".") ? String(vss.dropFirst()) : vss)
                 language = trimmed.substringBefore(".")
             }
@@ -29,7 +29,7 @@ extension YouTubeParser {
             seen.insert(key)
             var name = text(t["name"]).trimmed
             if name.isEmpty { name = language }
-            if isAuto && !name.lowercased().contains("auto") && !name.contains("自动") { name += "（自动生成）" }
+            if isAuto && !name.lowercased().contains("auto") && !name.contains("自动") { name += " (auto-generated)" }
             let track = SubtitleTrack(name: name, language: language, url: captionURL(base), format: .vtt,
                                       headers: mediaHeaders, automatic: isAuto)
             if isAuto {
@@ -41,7 +41,7 @@ extension YouTubeParser {
         return manual + automatic
     }
 
-    /// 相对地址补全；去掉 xosf（会带上不需要的位置信息）并指定 fmt
+    /// Complete relative URLs; remove xosf (carries unneeded position info) and set fmt
     static func captionURL(_ base: String, format: String = "vtt") -> String {
         let absolute = base.hasPrefix("/") ? "https://www.youtube.com" + base : base
         let noFragment = absolute.substringBefore("#")
@@ -58,36 +58,36 @@ extension YouTubeParser {
         return path + "?" + kept.joined(separator: "&")
     }
 
-    /// yt-dlp：`exp` 参数里出现 xpe / xpv 实验时字幕需要 PO Token
+    /// yt-dlp: subtitles need a PO Token when the xpe / xpv experiment appears in the `exp` parameter
     static func captionRequiresPOToken(_ base: String) -> Bool {
         let values = Rx(#"[?&]exp=([^&#]*)"#).allMatches(in: base).map { $0[1] }
         return values.contains("xpe") || values.contains("xpv")
     }
 }
 
-// MARK: 播放列表
+// MARK: Playlists
 
 extension YouTubeParser {
     static let browseAPI = "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false"
-    /// 与 yt-dlp INNERTUBE_CLIENTS["web"] 一致
+    /// Same as yt-dlp INNERTUBE_CLIENTS["web"]
     static let webClientVersion = "2.20260708.00.00"
-    /// 最多列出的条数
+    /// Maximum entries listed
     static let playlistLimit = 500
 
     static func playlistID(from url: String) -> String? {
         Rx(#"[?&]list=([0-9A-Za-z_\-]+)"#).first(in: url)
     }
 
-    /// 合辑（Mix，RD 开头）按观看记录动态生成，browse 接口拿不到
+    /// Mixes (starting with RD) are generated dynamically from watch history and can't be fetched via browse
     static func isMixPlaylist(_ id: String) -> Bool {
         id.hasPrefix("RD") || id.hasPrefix("UL")
     }
 
     func parsePlaylist(_ link: DetectedVideoLink) async throws -> VideoParseResult {
         let id = link.id.nilIfBlank ?? Self.playlistID(from: link.url) ?? ""
-        guard !id.isEmpty else { throw VideoParseError(.unsupported, "无法从链接中识别 YouTube 播放列表 ID") }
+        guard !id.isEmpty else { throw VideoParseError(.unsupported, "Couldn't recognize a YouTube playlist ID in the link") }
         if Self.isMixPlaylist(id) {
-            throw VideoParseError(.unsupported, "YouTube 合辑（Mix）是按观看记录动态生成的，无法整体下载，请复制其中单个视频的链接")
+            throw VideoParseError(.unsupported, "YouTube Mixes are generated dynamically from watch history and can't be downloaded as a whole; copy the link of a single video in it")
         }
 
         let first = try await browse(["browseId": "VL" + id], visitorData: "")
@@ -100,7 +100,7 @@ extension YouTubeParser {
             entries.append(e)
         }
         if entries.isEmpty, let error = Self.alertError(first) { throw error }
-        // 页头的「N videos」含已隐藏的不可用视频，只作进度参考；超过上限的按上限算
+        // The header's "N videos" includes hidden unavailable videos, so it's only a progress reference; anything over the limit counts as the limit
         let total = Self.playlistVideoCount(first).map { min($0, Self.playlistLimit) }
         CollectionProgress.report(fetched: entries.count, total: total)
 
@@ -135,18 +135,18 @@ extension YouTubeParser {
         }
         let truncated = entries.count >= Self.playlistLimit && (entries.count > Self.playlistLimit || !token.isEmpty)
         if entries.count > Self.playlistLimit { entries = Array(entries.prefix(Self.playlistLimit)) }
-        guard !entries.isEmpty else { throw VideoParseError(.unsupported, "这个 YouTube 播放列表里没有可下载的视频") }
+        guard !entries.isEmpty else { throw VideoParseError(.unsupported, "This YouTube playlist has no downloadable videos") }
 
         var notice = ""
         if stopped {
-            notice = "已停止加载，列出了已获取的 \(entries.count) 个视频"
+            notice = "Loading stopped; listed the \(entries.count) videos fetched so far"
         } else if truncated {
-            notice = "播放列表较长，只列出了前 \(Self.playlistLimit) 个视频"
+            notice = "The playlist is long; only the first \(Self.playlistLimit) videos are listed"
         } else if incomplete {
-            notice = "播放列表后面的部分加载失败，只列出了 \(entries.count) 个视频"
+            notice = "The rest of the playlist failed to load; only \(entries.count) videos are listed"
         }
         let info = Self.playlistInfo(first)
-        let title = info.title.isEmpty ? "YouTube 播放列表 \(id)" : info.title
+        let title = info.title.isEmpty ? "YouTube playlist \(id)" : info.title
         return VideoParseResult(platform: platform, title: title, author: info.author,
                                 cover: info.cover.isEmpty ? entries[0].cover : info.cover, text: info.description,
                                 url: "https://www.youtube.com/playlist?list=\(id)", notice: notice, entries: entries)
@@ -158,12 +158,12 @@ extension YouTubeParser {
         let r = try await OverseasHTTP.send(.postJSON(Self.browseAPI, body, headers: headers.sortedPairs), site: "YouTube")
         if r.isSuccess, let json = r.json { return json }
         switch r.status {
-        case 429: throw VideoParseError(.blocked, "YouTube 请求过于频繁（HTTP 429）")
+        case 429: throw VideoParseError(.blocked, "Too many requests to YouTube (HTTP 429)")
         case 400, 404:
             if let json = r.json, let error = Self.alertError(json) { throw error }
-            throw VideoParseError(.notFound, "YouTube 播放列表不存在或不可见（HTTP \(r.status)）")
-        case 403: throw VideoParseError(.unknown, "YouTube 拒绝了请求（HTTP 403），所在网络的 IP 可能被风控，可更换代理节点后重试")
-        default: throw VideoParseError(.unknown, "YouTube 播放列表接口请求失败（HTTP \(r.status)）")
+            throw VideoParseError(.notFound, "The YouTube playlist doesn't exist or isn't visible (HTTP \(r.status))")
+        case 403: throw VideoParseError(.unknown, "YouTube refused the request (HTTP 403); your network's IP may be flagged; try a different proxy node and retry")
+        default: throw VideoParseError(.unknown, "YouTube playlist API request failed (HTTP \(r.status))")
         }
     }
 
@@ -183,11 +183,11 @@ extension YouTubeParser {
         return h
     }
 
-    // MARK: 纯逻辑：browse 响应
+    // MARK: Pure logic: browse responses
 
     struct PlaylistPage {
         let entries: [VideoEntry]
-        /// 下一页的 continuation token，没有为空串
+        /// Next page's continuation token; empty string if none
         let continuation: String
     }
 
@@ -198,7 +198,7 @@ extension YouTubeParser {
         let cover: String
     }
 
-    /// 递归收集指定键的值（字典按键名排序遍历，数组保持原顺序）
+    /// Recursively collect values of the given key (dictionaries traversed in key order, arrays in original order)
     static func collect(_ raw: Any?, keys: Set<String>, into out: inout [(String, JSON)]) {
         if let dict = raw as? [String: Any] {
             for k in dict.keys.sorted() {
@@ -214,9 +214,9 @@ extension YouTubeParser {
         }
     }
 
-    /// 首页 / 续页响应 → 视频条目 + 下一页 token。
-    /// 视频在 playlistVideoRenderer（新版布局可能是 contentType 为视频的 lockupViewModel）里；
-    /// 下一页在 continuationItemRenderer 的 continuationCommand.token
+    /// First page / continuation response → video entries + next page token.
+    /// Videos are in playlistVideoRenderer (the new layout may use lockupViewModel with a video contentType);
+    /// the next page is in continuationItemRenderer's continuationCommand.token
     static func playlistPage(_ json: JSON) -> PlaylistPage {
         var found: [(String, JSON)] = []
         collect(json.raw, keys: ["playlistVideoRenderer", "playlistPanelVideoRenderer", "lockupViewModel"], into: &found)
@@ -250,7 +250,7 @@ extension YouTubeParser {
     static func playlistVideoEntry(_ r: JSON) -> VideoEntry? {
         let id = r["videoId"].string
         guard isVideoID(id) else { return nil }
-        // 已删除 / 私享视频：isPlayable == false
+        // Deleted / private videos: isPlayable == false
         if r.has("isPlayable") && !r["isPlayable"].bool { return nil }
         var title = text(r["title"]).trimmed
         if title.isEmpty { title = id }
@@ -301,7 +301,7 @@ extension YouTubeParser {
         return best.isEmpty ? "https://i.ytimg.com/vi/\(fallbackID)/hqdefault.jpg" : best
     }
 
-    /// `1:02:03` / `4:05` → 秒；不是时钟格式返回 nil
+    /// `1:02:03` / `4:05` → seconds; nil if not clock format
     static func parseClock(_ s: String) -> Double? {
         let t = s.trimmed
         guard !t.isEmpty else { return nil }
@@ -348,7 +348,7 @@ extension YouTubeParser {
                 }
             }
         }
-        // 「by X and 2 others」
+        // "by X and 2 others"
         if let main = Rx(#"^(?:by )?(.+?) and \d+ others?$"#).first(in: author) { author = main }
         if author.hasPrefix("by ") { author = String(author.dropFirst(3)) }
 
@@ -364,7 +364,7 @@ extension YouTubeParser {
         return PlaylistInfo(title: title, author: author, description: description, cover: cover)
     }
 
-    /// 页头报告的视频数（请求带 hl=en，形如「1,234 videos」）：旧版页头 numVideosText / stats、侧栏 stats、新版页头元数据行
+    /// Video count reported by the header (request has hl=en, like "1,234 videos"): old header numVideosText / stats, sidebar stats, new header metadata rows
     static func playlistVideoCount(_ json: JSON) -> Int? {
         let header = json["header"]["playlistHeaderRenderer"]
         var candidates = [text(header["numVideosText"])] + header["stats"].array.map { text($0) }
@@ -383,15 +383,15 @@ extension YouTubeParser {
         return nil
     }
 
-    /// alerts 里的 ERROR（播放列表不存在 / 私享）
+    /// ERROR in alerts (playlist doesn't exist / private)
     static func alertError(_ json: JSON) -> VideoParseError? {
         for alert in json["alerts"].array {
             for key in alert.keys.sorted() {
                 let a = alert[key]
                 guard a["type"].string.uppercased() == "ERROR" else { continue }
                 let message = text(a["text"]).trimmed
-                let suffix = message.isEmpty ? "" : "（\(message)）"
-                return VideoParseError(.notFound, "YouTube 播放列表不存在、已删除或为私享\(suffix)")
+                let suffix = message.isEmpty ? "" : " (\(message))"
+                return VideoParseError(.notFound, "The YouTube playlist doesn't exist, was deleted or is private\(suffix)")
             }
         }
         return nil

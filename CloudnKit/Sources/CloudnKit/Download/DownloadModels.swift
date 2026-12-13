@@ -2,21 +2,21 @@
 import Foundation
 
 public enum DownloadKind: Codable, Sendable, Hashable {
-    /// 普通直链（支持 Range 时多连接分片）
+    /// Plain direct link (multi-connection segments when Range is supported)
     case file
-    /// m3u8：分片下载后按序拼接
+    /// m3u8: segments downloaded then concatenated in order
     case hls
-    /// 音视频分轨（B 站 DASH）：两路分别下载，完成后由后处理合轨
+    /// Separate audio/video tracks (Bilibili DASH): both downloaded separately, muxed by post-processing when done
     case dash(audioURL: String)
-    /// BT（url 为磁力链接）：files 为选中的文件序号，nil 表示全部
+    /// BT (url is a magnet link): files are the selected file indices, nil means all
     case torrent(files: [Int]?)
 }
 
-/// 下载完成后要交还给网盘解析器清理的令牌
+/// Token handed back to the drive resolver for cleanup after the download finishes
 public struct CleanupToken: Codable, Sendable, Hashable {
     public let platform: String
     public let token: String
-    /// 产生该令牌的账号序号（多账号下载时清理要用同一个账号）；旧数据没有该字段
+    /// Index of the account that produced the token (cleanup for multi-account downloads must use the same account); missing in old data
     public let slot: Int?
 
     public init(platform: String, token: String, slot: Int? = nil) {
@@ -26,7 +26,7 @@ public struct CleanupToken: Codable, Sendable, Hashable {
     }
 }
 
-/// 网盘文件的来源信息：直链过期后据此重新解析取链
+/// Drive file source info: used to re-resolve the link after the direct link expires
 public struct ShareOrigin: Codable, Sendable, Hashable {
     public let platform: SharePlatform
     public let shareURL: String
@@ -53,7 +53,7 @@ public struct ShareOrigin: Codable, Sendable, Hashable {
     }
 }
 
-/// 自己网盘里的文件（我的网盘下载）：直链过期后按它重新取链
+/// A file in your own drive (My Drive download): used to re-fetch the link after the direct link expires
 public struct DriveFileRef: Codable, Sendable, Hashable {
     public let fid: String
     public let name: String
@@ -74,15 +74,15 @@ public struct DriveFileRef: Codable, Sendable, Hashable {
     }
 }
 
-/// 不是从分享链接来的下载（我的网盘、短视频 / 图集）：直链过期后据此重新取链
+/// Downloads not from share links (My Drive, short videos / galleries): used to re-fetch the link after the direct link expires
 public enum RefreshSource: Codable, Sendable, Hashable {
-    /// 自己网盘里的文件
+    /// A file in your own drive
     case drive(platform: SharePlatform, file: DriveFileRef)
-    /// 作品页地址 + 媒体文件名（找不到同名的再按序号）
+    /// Post page URL + media file name (by index when no same-named one is found)
     case video(pageURL: String, fileName: String, index: Int)
 }
 
-/// 一次批量下载（整个文件夹、一组图片）：下载页把同组任务收成一个可折叠分组
+/// One batch download (a whole folder, a set of images): the Downloads page collapses the batch's tasks into one group
 public struct DownloadGroup: Codable, Sendable, Hashable {
     public let id: UUID
     public let title: String
@@ -93,7 +93,7 @@ public struct DownloadGroup: Codable, Sendable, Hashable {
     }
 }
 
-/// 同一文件的另一条直链（多账号各自取到的链接），多源分片下载时分摊分片
+/// Another direct link for the same file (links each account got in multi-account mode), sharing segments in multi-source downloads
 public struct DownloadSource: Codable, Sendable, Hashable {
     public var url: String
     public var headers: [String: String]
@@ -108,22 +108,22 @@ public struct DownloadRequest: Codable, Sendable, Hashable {
     public var url: String
     public var headers: [String: String]
     public var fileName: String
-    /// 下载目录下的相对子目录（文件夹下载时保留层级），可为空
+    /// Relative subfolder under the downloads folder (keeps hierarchy for folder downloads); may be empty
     public var folder: String
     public var kind: DownloadKind
     public var expectedSize: Int64
-    /// 来源展示名（如「夸克网盘」「抖音」）
+    /// Source display name (e.g. "Quark Drive", "Douyin")
     public var source: String
     public var cleanup: CleanupToken?
     public var origin: ShareOrigin?
-    /// 所属批次（可选；旧任务表里没有这个字段）
+    /// Batch it belongs to (optional; missing in old task tables)
     public var group: DownloadGroup?
-    /// 同一文件的其他直链（多源分片；旧任务表里没有这个字段）
+    /// Other direct links for the same file (multi-source segments; missing in old task tables)
     public var mirrors: [DownloadSource]?
-    /// 非分享来源的重新取链信息（旧任务表里没有这个字段）
+    /// Re-fetch info for non-share sources (missing in old task tables)
     public var refresh: RefreshSource?
 
-    /// 直链过期后能否重新取链
+    /// Whether the link can be re-fetched after the direct link expires
     public var canRefresh: Bool { origin != nil || refresh != nil }
 
     public init(url: String, headers: [String: String] = [:], fileName: String, folder: String = "", kind: DownloadKind = .file,
@@ -150,7 +150,7 @@ public enum DownloadStatus: String, Codable, Sendable {
     public var isActive: Bool { self == .queued || self == .running || self == .merging }
 }
 
-/// 分片：[start, end]（end = -1 表示长度未知、读到流结束）
+/// Segment: [start, end] (end = -1 means unknown length, read until the stream ends)
 public struct DownloadChunk: Codable, Sendable, Hashable {
     public var start: Int64
     public var end: Int64
@@ -168,24 +168,24 @@ public struct DownloadItem: Codable, Identifiable, Sendable, Hashable {
     public var errorMessage: String?
     public let createdAt: Date
     public var finishedAt: Date?
-    /// 完成后的文件路径（相对下载目录）
+    /// File path when done (relative to the downloads folder)
     public var outputPath: String?
-    /// 断点续传用的分片计划（当前阶段）
+    /// Segment plan for resuming (current stage)
     public var chunks: [DownloadChunk]
-    /// 分轨下载阶段：0 视频轨 / 1 音轨 / 2 合轨
+    /// Separate-track download stage: 0 video track / 1 audio track / 2 muxing
     public var phase: Int
     public var segmentsDone: Int
     public var segmentsTotal: Int
-    /// 剩余分片已交给系统后台下载会话（状态仍为 running）
+    /// Remaining segments handed to the system background download session (state stays running)
     public var backgrounded: Bool = false
-    /// 完成后已移动到用户选择的文件夹（展示用的位置描述）；此时 outputPath 为空
+    /// Moved to the user-chosen folder when done (location description for display); outputPath is empty then
     public var exportedTo: String?
-    /// 瞬时速度（不落盘）
+    /// Instantaneous speed (not saved)
     public var speed: Double = 0
-    /// BT：已连接 / 已知的 peer 数（不落盘）
+    /// BT: connected / known peer counts (not saved)
     public var peers = 0
     public var knownPeers = 0
-    /// BT：找节点的诊断信息（不落盘）
+    /// BT: peer-search diagnostics (not saved)
     public var note: String?
 
     enum CodingKeys: String, CodingKey {
@@ -193,7 +193,7 @@ public struct DownloadItem: Codable, Identifiable, Sendable, Hashable {
         case backgrounded, exportedTo
     }
 
-    /// 兼容旧版任务表：新增字段缺失时取默认值
+    /// Compatibility with old task tables: default values when new fields are missing
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -228,7 +228,7 @@ public struct DownloadItem: Codable, Identifiable, Sendable, Hashable {
 
     public var displayName: String { request.fileName }
 
-    /// 0...1；未知总大小返回 nil
+    /// 0...1; nil when total size is unknown
     public var fraction: Double? {
         if status == .completed { return 1 }
         if segmentsTotal > 0 { return Double(segmentsDone) / Double(segmentsTotal) }
@@ -243,11 +243,11 @@ public struct DownloadSettings: Sendable {
     public var maxConcurrentTasks: Int
     public var connectionsPerTask: Int
     public var retryCount: Int
-    /// 全局限速（字节 / 秒），0 表示不限
+    /// Global speed limit (bytes / second), 0 means unlimited
     public var speedLimit: Int64
-    /// 按来源（DownloadRequest.source，即平台显示名）覆盖单任务连接数
+    /// Per-task connection count override by source (DownloadRequest.source, i.e. the platform display name)
     public var connectionsBySource: [String: Int]
-    /// BT 下载时附加内置的公共 tracker
+    /// Append the built-in public trackers for BT downloads
     public var useExtraTrackers = true
 
     public init(maxConcurrentTasks: Int = 3, connectionsPerTask: Int = 8, retryCount: Int = 3,
@@ -259,12 +259,12 @@ public struct DownloadSettings: Sendable {
         self.connectionsBySource = connectionsBySource
     }
 
-    /// 没单独设置时，对并发敏感的平台默认最多用几条连接：
-    /// 百度多连接下载会被判「异常下载」限速 / 风控，115 的 CDN 同一文件并发多了会 403
+    /// When not set individually, the default maximum connections for concurrency-sensitive platforms:
+    /// Baidu flags multi-connection downloads as "abnormal downloads" with throttling / risk control; 115's CDN returns 403 with too much concurrency on one file
     public static let defaultCaps: [String: Int] = [
         SharePlatform.baidu.displayName: 2,
         SharePlatform.pan115.displayName: 2,
-        // 迅雷 CDN 同一文件并发超过约 8 条会忽略 Range、整文件返回，整任务只能退回单流
+        // Xunlei's CDN ignores Range and returns the whole file with more than about 8 concurrent connections on one file, forcing the whole task back to a single stream
         SharePlatform.xunlei.displayName: 8,
     ]
 
@@ -274,7 +274,7 @@ public struct DownloadSettings: Sendable {
     }
 }
 
-/// 交给系统后台下载会话的一个分片：从 offset 下载到 end（end = -1 表示长度未知、整文件）
+/// One segment handed to the system background download session: download from offset to end (end = -1 means unknown length, whole file)
 public struct BackgroundChunkJob: Codable, Sendable, Hashable {
     public let itemId: UUID
     public let chunkIndex: Int
@@ -292,20 +292,20 @@ public struct BackgroundChunkJob: Codable, Sendable, Hashable {
         self.end = end
     }
 
-    /// Range 请求头的值；整文件下载返回 nil
+    /// Value of the Range request header; nil for whole-file downloads
     public var rangeHeader: String? {
         if end >= 0 { return "bytes=\(offset)-\(end)" }
         return offset > 0 ? "bytes=\(offset)-" : nil
     }
 
-    /// 写进 URLSessionTask.taskDescription，进程被系统回收后重新启动也能对上号
+    /// Written into URLSessionTask.taskDescription, so it still matches after the process is reclaimed by the system and relaunched
     public var taskDescription: String { "\(itemId.uuidString)|\(chunkIndex)|\(offset)|\(end)" }
 
     public static func parse(taskDescription: String?) -> (itemId: UUID, chunkIndex: Int, offset: Int64, end: Int64)? {
         let parts = (taskDescription ?? "").components(separatedBy: "|")
         guard parts.count == 4, let id = UUID(uuidString: parts[0]), let index = Int(parts[1]),
               let offset = Int64(parts[2]), let end = Int64(parts[3]),
-              // 下标、偏移直接用于数组访问和文件定位：负数会崩溃
+              // Indices and offsets are used directly for array access and file positioning: negative values would crash
               index >= 0, offset >= 0 else { return nil }
         return (id, index, offset, end)
     }

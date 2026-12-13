@@ -1,11 +1,11 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// PikPak 我的网盘 / 转存 / 上传 / 离线下载。
-// 参考 OpenList（AGPL-3.0）drivers/pikpak（files 列目录与翻页、files/{id} 取直链、files:batchMove / batchTrash、PATCH 重命名、
-// drive/v1/about 容量、UPLOAD_TYPE_RESUMABLE + 阿里云 OSS 直传、UPLOAD_TYPE_URL 离线下载、drive/v1/tasks 任务列表 / 删除）
-// 与 internal/offline_download/pikpak；share/restore、POST drive/v1/share 参考 Quan666/PikPakAPI（MIT）。
+// PikPak My Drive / save to drive / upload / offline download.
+// Based on OpenList (AGPL-3.0) drivers/pikpak (files listing and paging, files/{id} direct links, files:batchMove / batchTrash, PATCH rename,
+// drive/v1/about quota, UPLOAD_TYPE_RESUMABLE + Aliyun OSS direct upload, UPLOAD_TYPE_URL offline download, drive/v1/tasks list / delete)
+// and internal/offline_download/pikpak; share/restore and POST drive/v1/share based on Quan666/PikPakAPI (MIT).
 import Foundation
 
-// MARK: - 我的网盘
+// MARK: - My Drive
 
 extension PikPakResolver: DriveManager {
     public var driveRootId: String { "" }
@@ -14,13 +14,13 @@ extension PikPakResolver: DriveManager {
         try await driveFiles(Self.driveParent(folderId), foldersOnly: false)
     }
 
-    /// files/{id}?usage=FETCH：web_content_link，没有时用媒体链接
+    /// files/{id}?usage=FETCH: web_content_link, or the media link when missing
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹不能直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         let id = try await identity()
         let url = api + "/drive/v1/files/\(file.fid)?_magic=2021&usage=FETCH&thumbnail_size=SIZE_LARGE"
         let detail = try await call("GET", url, identity: id)
-        guard let link = Self.fileLink(detail) else { throw CloudnError("PikPak 未返回下载链接") }
+        guard let link = Self.fileLink(detail) else { throw CloudnError("PikPak returned no download link") }
         let size = detail["size"].int64
         return DownloadLink(fileName: file.name, url: link, size: size > 0 ? size : file.size, headers: ["User-Agent": Self.downloadUA])
     }
@@ -40,11 +40,11 @@ extension PikPakResolver: DriveManager {
         let id = try await identity()
         _ = try await call("POST", api + "/drive/v1/files:batchMove", body: Self.moveBody(ids: files.map(\.fid), to: Self.driveParent(folderId)),
                            identity: id)
-        // 批量操作在服务端异步执行，稍等再让调用方刷新
+        // Batch operations run asynchronously on the server; wait a moment before letting the caller refresh
         try? await Task.sleep(nanoseconds: 1_000_000_000)
     }
 
-    /// files:batchTrash：移入回收站
+    /// files:batchTrash: move to trash
     public func delete(_ files: [ShareFile]) async throws {
         guard !files.isEmpty else { return }
         let id = try await identity()
@@ -52,14 +52,14 @@ extension PikPakResolver: DriveManager {
         try? await Task.sleep(nanoseconds: 1_000_000_000)
     }
 
-    /// POST /drive/v1/share（公开链接，不设提取码）；expiration_days -1 = 永久
+    /// POST /drive/v1/share (public link, no extraction code); expiration_days -1 = never expires
     public func createShare(_ files: [ShareFile], expiry: ShareExpiry) async throws -> DriveShareLink {
-        guard !files.isEmpty else { throw CloudnError("请选择要分享的文件") }
+        guard !files.isEmpty else { throw CloudnError("Select files to share") }
         try expiry.require(in: shareExpiryOptions)
         let id = try await identity()
         let data = try await call("POST", api + "/drive/v1/share",
                                   body: Self.shareBody(ids: files.map(\.fid), days: expiry.isForever ? -1 : expiry.days), identity: id)
-        guard let link = Self.parseShareLink(data) else { throw CloudnError("PikPak 创建分享失败") }
+        guard let link = Self.parseShareLink(data) else { throw CloudnError("PikPak failed to create the share") }
         return link
     }
 
@@ -68,9 +68,9 @@ extension PikPakResolver: DriveManager {
         return Self.parseQuota(data)
     }
 
-    // MARK: 列目录
+    // MARK: Listing
 
-    /// drive/v1/files（parent_id 为空 = 根目录），next_page_token 翻页
+    /// drive/v1/files (empty parent_id = root), paged by next_page_token
     func driveFiles(_ parent: String, foldersOnly: Bool) async throws -> [ShareFile] {
         let id = try await identity()
         var all: [ShareFile] = []
@@ -84,7 +84,7 @@ extension PikPakResolver: DriveManager {
         return foldersOnly ? all.filter(\.isDirectory) : all
     }
 
-    // MARK: 请求体 / 解析
+    // MARK: Request body / parsing
 
     static func driveParent(_ folderId: String) -> String { folderId == "0" ? "" : folderId }
 
@@ -128,7 +128,7 @@ extension PikPakResolver: DriveManager {
     }
 }
 
-// MARK: - 转存到我的网盘
+// MARK: - Save to My Drive
 
 extension PikPakResolver: ShareSaver {
     public var rootFolderId: String { "" }
@@ -137,7 +137,7 @@ extension PikPakResolver: ShareSaver {
         try await driveFiles(Self.driveParent(parentId), foldersOnly: true)
     }
 
-    /// share/restore：服务端异步转存，每次最多 100 项
+    /// share/restore: the server saves asynchronously, up to 100 items at a time
     public func save(_ session: ShareSession, files: [ShareFile], to folderId: String) async throws {
         guard !files.isEmpty else { return }
         let id = try await identity()
@@ -150,23 +150,23 @@ extension PikPakResolver: ShareSaver {
         }
     }
 
-    /// 与迅雷同一套接口（Xbase）：parent_id + specify_parent_id 指定转存目录
+    /// Same API family as Xunlei (Xbase): parent_id + specify_parent_id set the destination folder
     static func restoreBody(shareId: String, passToken: String, ids: [String], to parent: String) -> OrderedJSON {
         .object([("share_id", .string(shareId)), ("pass_code_token", .string(passToken)), ("file_ids", .array(ids.map { .string($0) })),
                  ("parent_id", .string(parent)), ("ancestor_ids", .array([])), ("specify_parent_id", .bool(true))])
     }
 }
 
-// MARK: - 离线下载
+// MARK: - Offline download
 
 extension PikPakResolver: DriveOfflineDownloader {
     public var offlineSchemes: [String] { ["magnet:", "http", "ed2k:"] }
-    public var offlineNote: String { "免费账号每天的离线次数与空间有限，超出需开通会员" }
+    public var offlineNote: String { "Free accounts have limited daily offline downloads and space; more requires membership" }
 
-    /// POST /drive/v1/files（upload_type UPLOAD_TYPE_URL）；存到根目录时交给服务端放进「My Pack」
+    /// POST /drive/v1/files (upload_type UPLOAD_TYPE_URL); when saving to the root, the server puts it in "My Pack"
     public func addOfflineTask(_ url: String, to folderId: String) async throws -> String? {
         let link = url.trimmed
-        guard acceptsOffline(link) else { throw CloudnError("PikPak 只支持磁力链、http(s) 与 ed2k 链接") }
+        guard acceptsOffline(link) else { throw CloudnError("PikPak only supports magnet, http(s) and ed2k links") }
         let id = try await identity()
         let data = try await call("POST", api + "/drive/v1/files", body: Self.offlineBody(url: link, parent: Self.driveParent(folderId)), identity: id)
         return data["task"].string("name", "file_name").nilIfBlank ?? data["file"]["name"].string.nilIfBlank
@@ -178,7 +178,7 @@ extension PikPakResolver: DriveOfflineDownloader {
         return data["tasks"].array.compactMap(Self.parseOfflineTask)
     }
 
-    /// DELETE /drive/v1/tasks?task_ids=a,b&delete_files=false（保留已下载的文件）
+    /// DELETE /drive/v1/tasks?task_ids=a,b&delete_files=false (keeps downloaded files)
     public func removeOfflineTasks(_ ids: [String]) async throws {
         guard !ids.isEmpty else { return }
         let id = try await identity()
@@ -205,21 +205,21 @@ extension PikPakResolver: DriveOfflineDownloader {
         switch t["phase"].string {
         case "PHASE_TYPE_COMPLETE": state = .done
         case "PHASE_TYPE_RUNNING": state = .running
-        case "PHASE_TYPE_ERROR": state = .failed(t["message"].string.nilIfBlank ?? "下载失败")
+        case "PHASE_TYPE_ERROR": state = .failed(t["message"].string.nilIfBlank ?? "Download failed")
         default: state = .waiting
         }
         let progress = state == .done ? 1 : min(1, max(0, t["progress"].double / 100))
-        let name = t.string("name", "file_name").nilIfBlank ?? t["reference_resource"]["name"].string.nilIfBlank ?? "离线任务"
+        let name = t.string("name", "file_name").nilIfBlank ?? t["reference_resource"]["name"].string.nilIfBlank ?? "Offline task"
         let size = t["file_size"].int64 > 0 ? t["file_size"].int64 : t["reference_resource"]["size"].int64
         return OfflineTask(id: taskId, name: name, progress: progress, size: size, state: state,
                            folderId: t["reference_resource"]["parent_id"].string.nilIfBlank)
     }
 }
 
-// MARK: - 上传到我的网盘
+// MARK: - Upload to My Drive
 
-/// OpenList Put：算 GCID → POST drive/v1/files（UPLOAD_TYPE_RESUMABLE，同 GCID 已存在即秒传）→
-/// 用 resumable.params 的 STS 临时凭证直传阿里云 OSS（≤10MB 单次 PUT，否则分片）
+/// OpenList Put: compute GCID → POST drive/v1/files (UPLOAD_TYPE_RESUMABLE; instant upload if the same GCID exists) →
+/// upload directly to Aliyun OSS with the STS temporary credentials in resumable.params (single PUT for ≤10MB, otherwise multipart)
 extension PikPakResolver: DriveUploader {
     static let ossUA = "aliyun-sdk-android/2.9.13(Linux/Android 14/M2004j7ac;UKQ1.231108.001)"
     static let singlePutLimit: Int64 = 10 << 20
@@ -234,9 +234,9 @@ extension PikPakResolver: DriveUploader {
 
         let created = try await call("POST", api + "/drive/v1/files",
                                      body: Self.uploadBody(name: name, parent: Self.driveParent(folderId), size: size, gcid: hash), identity: id)
-        // 没有 resumable：服务端已有同 GCID 的文件，秒传完成
+        // No resumable: the server already has a file with the same GCID, instant upload done
         guard created["resumable"].isObject else { progress(.finishing, 1); return }
-        guard let ticket = Self.parseUploadTicket(created) else { throw CloudnError("PikPak 未返回上传凭证，请稍后重试") }
+        guard let ticket = Self.parseUploadTicket(created) else { throw CloudnError("PikPak returned no upload credentials; try again later") }
         try await putObject(file, size: size, ticket: ticket, progress: progress)
         progress(.finishing, 1)
         try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -250,7 +250,7 @@ extension PikPakResolver: DriveUploader {
 
     struct UploadTicket: Equatable {
         let bucket: String
-        /// 对象存储域名（不含 bucket 前缀）
+        /// Object storage domain (without the bucket prefix)
         let endpoint: String
         let key: String
         let accessKeyId: String
@@ -260,7 +260,7 @@ extension PikPakResolver: DriveUploader {
         var objectURL: String { "https://" + bucket + "." + endpoint + "/" + UploadUtil.encodePath(key) }
     }
 
-    /// 安卓端返回的 endpoint 形如 vip-lixian-07.mypikpak.net，OpenList 统一改成 mypikpak.net（虚拟主机风格再拼 bucket）
+    /// The Android client returns endpoints like vip-lixian-07.mypikpak.net; OpenList changes them all to mypikpak.net (virtual-host style then prepends the bucket)
     static func parseUploadTicket(_ json: JSON) -> UploadTicket? {
         let p = json["resumable"]["params"]
         let bucket = p["bucket"].string.trimmed
@@ -285,7 +285,7 @@ extension PikPakResolver: DriveUploader {
         }
         let initiated = try await ossRequest(ticket, signer: signer, method: "POST", query: [("uploads", "")], contentType: octet, body: .data(Data()))
         guard let uploadId = UploadUtil.xmlValue("UploadId", in: initiated.text)?.nilIfBlank else {
-            throw CloudnError("PikPak 对象存储未返回分片上传 ID")
+            throw CloudnError("PikPak object storage returned no multipart upload ID")
         }
         var etags: [String] = []
         var sent: Int64 = 0
@@ -296,18 +296,18 @@ extension PikPakResolver: DriveUploader {
                                          body: .file(file, offset: part.offset, length: part.length)) { done in
                 progress(.uploading, Double(base + done) / total)
             }
-            guard let etag = r.header("ETag")?.nilIfBlank else { throw CloudnError("PikPak 分片上传未返回 ETag") }
+            guard let etag = r.header("ETag")?.nilIfBlank else { throw CloudnError("PikPak multipart upload returned no ETag") }
             etags.append(etag)
             sent += part.length
         }
         progress(.finishing, 0)
-        // 合并接口返回的可能是 JSON（OpenList 注释），只看 HTTP 状态
+        // The completion API may return JSON (per OpenList's comment); only the HTTP status matters
         let xml = UploadUtil.completeXML(etags)
         _ = try await ossRequest(ticket, signer: signer, method: "POST", query: [("uploadId", uploadId)], contentType: "application/xml",
                                  body: .data(Data(xml.utf8)))
     }
 
-    /// OSS V1 签名请求；非 2xx 时重新签名重试，共 3 次
+    /// OSS V1 signed request; re-sign and retry on non-2xx, 3 times in total
     private func ossRequest(_ ticket: UploadTicket, signer: OSSSigner, method: String, query: [(String, String)], contentType: String,
                             body: UploadBody, onSent: (@Sendable (Int64) -> Void)? = nil) async throws -> HTTPResponse {
         let q = XunleiResolver.objectQuery(query, oss: true)
@@ -321,6 +321,6 @@ extension PikPakResolver: DriveUploader {
             last = r
         }
         let code = last.flatMap { UploadUtil.xmlValue("Code", in: $0.text) } ?? ""
-        throw CloudnError("PikPak 上传失败（HTTP \(last?.status ?? 0)\(code.isEmpty ? "" : " " + code)）")
+        throw CloudnError("PikPak upload failed (HTTP \(last?.status ?? 0)\(code.isEmpty ? "" : " " + code))")
     }
 }

@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**0 / 302 files done · 0 / 8744 source lines (0.0%)**
+**18 / 302 files done · 361 / 8744 source lines (4.1%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -290,23 +290,23 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnWidget/CloudnWidgetBundle.swift` | 32 | 32 | ⬜ todo |
 | `CloudnWidget/DownloadActivityAttributes.swift` | 11 | 11 | ⬜ todo |
 | `Config/Info.plist` | 3 | 3 | ⬜ todo |
-| `PRIVACY.md` | 36 | 36 | ⬜ todo |
-| `README.md` | 130 | 130 | ⬜ todo |
-| `altstore.json` | 8 | 8 | ⬜ todo |
+| `PRIVACY.md` | 36 | 0 | ✅ done |
+| `README.md` | 130 | 1 | ✅ done |
+| `altstore.json` | 8 | 0 | ✅ done |
 | `design/icon/gen_appicon.py` | 2 | 2 | ⬜ todo |
 | `design/icons/gen_solid.py` | 17 | 17 | ⬜ todo |
-| `docs/release-notes/v1.0.0.md` | 25 | 25 | ⬜ todo |
-| `docs/release-notes/v1.1.0.md` | 18 | 18 | ⬜ todo |
-| `docs/release-notes/v1.1.1.md` | 7 | 7 | ⬜ todo |
-| `docs/release-notes/v1.2.0.md` | 15 | 15 | ⬜ todo |
-| `docs/release-notes/v1.2.1.md` | 6 | 6 | ⬜ todo |
-| `docs/release-notes/v1.2.2.md` | 9 | 9 | ⬜ todo |
-| `docs/release-notes/v1.2.3.md` | 9 | 9 | ⬜ todo |
-| `docs/release-notes/v1.2.4.md` | 18 | 18 | ⬜ todo |
-| `docs/release-notes/v1.3.0.md` | 16 | 16 | ⬜ todo |
-| `docs/release-notes/v1.3.1.md` | 10 | 10 | ⬜ todo |
-| `docs/release-notes/v1.3.2.md` | 6 | 6 | ⬜ todo |
-| `docs/release-notes/v1.3.3.md` | 4 | 4 | ⬜ todo |
-| `docs/release-notes/v1.4.0.md` | 25 | 25 | ⬜ todo |
-| `docs/release-notes/v1.4.1.md` | 12 | 12 | ⬜ todo |
-| `docs/release-notes/v1.4.2.md` | 7 | 7 | ⬜ todo |
+| `docs/release-notes/v1.0.0.md` | 25 | 0 | ✅ done |
+| `docs/release-notes/v1.1.0.md` | 18 | 0 | ✅ done |
+| `docs/release-notes/v1.1.1.md` | 7 | 0 | ✅ done |
+| `docs/release-notes/v1.2.0.md` | 15 | 0 | ✅ done |
+| `docs/release-notes/v1.2.1.md` | 6 | 0 | ✅ done |
+| `docs/release-notes/v1.2.2.md` | 9 | 0 | ✅ done |
+| `docs/release-notes/v1.2.3.md` | 9 | 0 | ✅ done |
+| `docs/release-notes/v1.2.4.md` | 18 | 0 | ✅ done |
+| `docs/release-notes/v1.3.0.md` | 16 | 0 | ✅ done |
+| `docs/release-notes/v1.3.1.md` | 10 | 0 | ✅ done |
+| `docs/release-notes/v1.3.2.md` | 6 | 0 | ✅ done |
+| `docs/release-notes/v1.3.3.md` | 4 | 0 | ✅ done |
+| `docs/release-notes/v1.4.0.md` | 25 | 0 | ✅ done |
+| `docs/release-notes/v1.4.1.md` | 12 | 0 | ✅ done |
+| `docs/release-notes/v1.4.2.md` | 7 | 0 | ✅ done |

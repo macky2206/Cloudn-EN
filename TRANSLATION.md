@@ -78,8 +78,8 @@ Use the glossary for platform names so the UI stays consistent.
 |---|---|
 | 分享链接 | share link |
 | 提取码 / 访问码 | access code |
-| 口令 | share code (text passphrase) |
-| 解析 | parse / resolve |
+| 口令 | passcode (Chinese text passcode) |
+| 解析 | resolve (tab: "Resolve", settings section: "Resolving") |
 | 转存 | save to drive |
 | 免转存下载 | download without saving |
 | 直链 | direct link |
@@ -88,6 +88,10 @@ Use the glossary for platform names so the UI stays consistent.
 | 侧载 | sideload |
 | 软件源 | source (SideStore/AltStore) |
 | 「我的」页 | the "Me" tab |
+| 「下载」页 | the "Downloads" tab |
+| 我的网盘 | My Drive |
+| 收藏 | Bookmarks |
+| 嗅探 | sniff |
 | 灵动岛 | Dynamic Island |
 | 合轨 | mux (merge audio/video) |
 | 分片 | chunk |

@@ -1,7 +1,7 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 蓝奏云匿名分享解析：分享页 HTML → 文件夹分页（filemoreajax）/ 单文件 → ajaxm 取下载参数 → 探测直链。
-// 登录后的「我的网盘」：Cookie → mydisk.php 取 uid/vei → doupload.php 各 task；个人文件下载先 task=22 取分享链接再走分享取链。
-// 协议细节参考 YunX（AGPL-3.0）的 LanzouApi；我的网盘管理参考 YunX（AGPL-3.0）的 LanzouCloudViewModel。
+// Lanzou Cloud anonymous share parsing: share page HTML → folder paging (filemoreajax) / single file → ajaxm for download params → probe the direct link.
+// Signed-in "My Drive": cookie → mydisk.php for uid/vei → doupload.php tasks; personal file downloads first get a share link via task=22, then go through share link fetching.
+// Protocol details based on YunX's (AGPL-3.0) LanzouApi; My Drive management based on YunX's (AGPL-3.0) LanzouCloudViewModel.
 import Foundation
 
 public final class LanzouResolver: ShareResolver, @unchecked Sendable {
@@ -39,7 +39,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         func set(_ k: String, _ p: Page) { pages[k] = p }
     }
 
-    /// 个人盘 doupload 参数（uid / vei）按登录 Cookie 缓存
+    /// Personal drive doupload params (uid / vei) cached per login cookie
     private actor LoginCache {
         var key = ""
         var uid = ""
@@ -49,7 +49,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         func clear() { key = ""; uid = ""; vei = "" }
     }
 
-    /// 按 host 记录的 Cookie（acw_sc__v2 挑战与 down_ip）
+    /// Cookies recorded per host (acw_sc__v2 challenge and down_ip)
     private actor CookieJar {
         var jar: [String: [String: String]] = [:]
         func set(_ host: String, _ name: String, _ value: String) { jar[host, default: [:]][name] = value }
@@ -76,14 +76,14 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         let effectivePwd = pwd?.nilIfBlank ?? share.pwd ?? ""
         let page = try await resolvePage(share.url)
         if page.needsPwd && effectivePwd.isEmpty {
-            throw CloudnError("此蓝奏分享需要提取码，请填写后重新解析")
+            throw CloudnError("This Lanzou share needs an access code; enter it and resolve again")
         }
         await pages.set(page.shareURL, page)
         return ShareSession(platform: .lanzou, shareId: page.shareURL, stoken: effectivePwd, title: page.title, rootId: "")
     }
 
     public func list(_ session: ShareSession, dirId: String) async throws -> [ShareFile] {
-        guard let page = await pages.get(session.shareId) else { throw CloudnError("蓝奏分享会话已失效，请重新解析") }
+        guard let page = await pages.get(session.shareId) else { throw CloudnError("The Lanzou share session expired; resolve again") }
         if !page.isFolder {
             return [ShareFile(fid: page.shareURL, name: page.title, size: page.displaySize, isDirectory: false, token: page.shareURL)]
         }
@@ -92,7 +92,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
 
     public func downloadLink(_ session: ShareSession, file: ShareFile) async throws -> DownloadLink {
         let pwd = session.stoken.nilIfBlank
-        // 文件夹里的文件各有独立的分享页（token 即其地址），要先解析该页再取下载参数
+        // Files in a folder each have their own share page (token is its URL); parse that page before getting download params
         let page: Page
         if let cached = await pages.get(file.token), !cached.isFolder {
             page = cached
@@ -103,12 +103,12 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         return try await link(for: page, file: file, pwd: page.needsPwd ? pwd : nil)
     }
 
-    // MARK: 分享页
+    // MARK: Share page
 
     func resolvePage(_ shareURL: String) async throws -> Page {
         let normalized = Self.normalize(shareURL)
         let html = try await fetchFollowingLanzou(normalized)
-        guard let u = URL(string: normalized), let host = u.host else { throw CloudnError("蓝奏分享链接无效") }
+        guard let u = URL(string: normalized), let host = u.host else { throw CloudnError("Invalid Lanzou share link") }
         let origin = "https://\(host)"
         let needsPwd = html.contains("请输入密码") || html.contains("id=\"pwbox\"") || html.contains("input_password") || html.contains("密码不正确")
         let isFolder = html.contains("filemoreajax") || html.contains("class=\"filemore\"") || html.contains("file_more")
@@ -122,12 +122,12 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         let sizeRx = Rx(#"(?:文件大小|大小)\s*[:：]\s*(?:<[^>]+>\s*)*([\d.]+\s*[KMGT]?)"#, ignoreCase: true)
         let displaySize = sizeRx.first(in: html).map(ByteFormat.parseDisplay) ?? 0
         let title = Self.extractTitle(html)
-        return Page(shareURL: normalized, origin: origin, title: title.isEmpty ? "蓝奏分享" : title, isFolder: isFolder,
+        return Page(shareURL: normalized, origin: origin, title: title.isEmpty ? "Lanzou share" : title, isFolder: isFolder,
                     needsPwd: needsPwd, html: html, folderParams: params, displaySize: displaySize)
     }
 
     private func listFolder(_ page: Page, pwd: String) async throws -> [ShareFile] {
-        guard let p = page.folderParams else { throw CloudnError("蓝奏分享分页异常，请重试") }
+        guard let p = page.folderParams else { throw CloudnError("Lanzou share paging error; try again") }
         var all: [ShareFile] = []
         var seen = Set<String>()
         var pg = 1
@@ -141,23 +141,23 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
                 ], referer: page.shareURL, origin: page.origin)
             } catch {
                 retries += 1
-                if retries > 2 { throw CloudnError("蓝奏请求过于频繁，请稍后再试") }
+                if retries > 2 { throw CloudnError("Too many requests to Lanzou; try again later") }
                 try await Task.sleep(nanoseconds: 400_000_000)
                 continue
             }
             switch json["zt"].int {
             case 1: break
             case 2: return all
-            case 3: throw CloudnError("蓝奏提取码错误，请检查后重新解析")
+            case 3: throw CloudnError("Wrong Lanzou access code; check it and resolve again")
             case 4:
-                // 频控：稍等后重试同一页
+                // Rate limited: wait a moment and retry the same page
                 retries += 1
-                if retries > 3 { throw CloudnError("蓝奏请求过于频繁，请稍后再试") }
+                if retries > 3 { throw CloudnError("Too many requests to Lanzou; try again later") }
                 try await Task.sleep(nanoseconds: 1_200_000_000)
                 continue
             default:
                 let info = json["info"].string
-                throw CloudnError(info.isEmpty ? "蓝奏解析失败，请确认分享链接和提取码后重试" : "蓝奏：\(info)")
+                throw CloudnError(info.isEmpty ? "Lanzou parsing failed; check the share link and access code and try again" : "Lanzou: \(info)")
             }
             let items = json["text"].array
             if items.isEmpty { break }
@@ -173,30 +173,30 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
             if added == 0 { break }
             pg += 1
             retries = 0
-            // 蓝奏对连续翻页频控很严
+            // Lanzou rate-limits consecutive paging strictly
             try await Task.sleep(nanoseconds: 300_000_000)
         }
         return all
     }
 
-    // MARK: 取直链
+    // MARK: Fetching direct links
 
     private func link(for page: Page, file: ShareFile, pwd: String?) async throws -> DownloadLink {
         var html = page.html
-        // 无密码文件：真实下载参数在同源 iframe 页里
+        // Files without a password: the real download params are in a same-origin iframe page
         if let src = Rx(#"<iframe[^>]+src=["']([^"']+)["']"#).first(in: html) {
             let iframe = VideoHTTP.absolutize(base: page.origin + "/", src)
             guard URL(string: iframe)?.host?.lowercased() == URL(string: page.shareURL)?.host?.lowercased() else {
-                throw CloudnError("蓝奏下载页面地址异常，请检查分享链接")
+                throw CloudnError("Unexpected Lanzou download page URL; check the share link")
             }
             html = try await fetchPage(iframe, referer: page.shareURL)
         }
         guard let fileId = Rx(#"(?:ajaxm|ajaxfile)\.php\?file=(\d+)"#).first(in: html) ?? Rx(#"file=(\d+)"#).first(in: html) else {
-            throw CloudnError("蓝奏解析失败，请确认分享链接和提取码后重试")
+            throw CloudnError("Lanzou parsing failed; check the share link and access code and try again")
         }
         let ajaxURL = Self.ajaxURL(html, origin: page.origin, fileId: fileId, withPwd: pwd != nil)
         guard let sign = Self.jsVar(html, "wp_sign") ?? Self.jsVar(html, "skdklds") ?? Self.jsVar(html, "sign") ?? Self.inputValue(html, "sign") else {
-            throw CloudnError("蓝奏分享页缺少下载参数，请重新解析")
+            throw CloudnError("The Lanzou share page is missing download params; resolve again")
         }
         var fields: [(String, String)] = [("action", "downprocess"), ("sign", sign)]
         if let pwd {
@@ -212,7 +212,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         let rel = json["url"].string
         guard !dom.isEmpty, !rel.isEmpty, !rel.hasPrefix("/"), !rel.contains("://"),
               let domURL = URL(string: dom), let domHost = domURL.host else {
-            throw CloudnError("蓝奏解析失败，请确认分享链接和提取码后重试")
+            throw CloudnError("Lanzou parsing failed; check the share link and access code and try again")
         }
         let jump = "https://\(domHost)/file/\(rel)"
         let (finalURL, size) = try await probe(jump, shareOrigin: page.origin)
@@ -222,25 +222,25 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
                             headers: ["User-Agent": Self.ua, "Referer": nodeOrigin + "/", "Cookie": "down_ip=1"])
     }
 
-    /// 跟随下载节点的跳转，处理 acw_sc__v2 挑战与「验证并下载」页，返回真实直链与大小
+    /// Follow the download node's redirects, handling the acw_sc__v2 challenge and the "verify and download" page; returns the real direct link and size
     private func probe(_ jump: String, shareOrigin: String) async throws -> (String, Int64) {
         var url = jump
         var visited = Set<String>()
         var challenged = Set<String>()
         var confirmed = Set<String>()
         for _ in 0..<8 {
-            guard let host = URL(string: url)?.host else { throw CloudnError("蓝奏下载地址暂时不可用，请稍后重试") }
-            guard visited.insert(url).inserted else { throw CloudnError("蓝奏下载地址循环跳转，请重新解析") }
+            guard let host = URL(string: url)?.host else { throw CloudnError("The Lanzou download URL is temporarily unavailable; try again later") }
+            guard visited.insert(url).inserted else { throw CloudnError("The Lanzou download URL redirects in a loop; resolve again") }
             let r = try await client.send(HTTPRequest(url: url, method: "HEAD", headers: await nodeHeaders(host: host, shareOrigin: shareOrigin), followRedirects: false))
             switch r.status {
             case 300..<400:
-                guard let loc = r.header("Location") else { throw CloudnError("蓝奏下载地址暂时不可用，请稍后重试") }
+                guard let loc = r.header("Location") else { throw CloudnError("The Lanzou download URL is temporarily unavailable; try again later") }
                 url = VideoHTTP.absolutize(base: url, loc)
             case 200, 206:
                 if (r.header("Content-Type") ?? "").contains("text/html") {
                     let body = try await client.send(HTTPRequest(url: url, headers: await nodeHeaders(host: host, shareOrigin: shareOrigin))).text
                     if let challenge = Self.challengeCookie(body) {
-                        guard challenged.insert(host).inserted else { throw CloudnError("蓝奏需要进一步验证，请稍后重试") }
+                        guard challenged.insert(host).inserted else { throw CloudnError("Lanzou requires further verification; try again later") }
                         await cookies.set(host, "acw_sc__v2", challenge)
                         visited.remove(url)
                         continue
@@ -249,20 +249,20 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
                         url = next
                         continue
                     }
-                    throw CloudnError("蓝奏返回的是验证页面，请稍后重试")
+                    throw CloudnError("Lanzou returned a verification page; try again later")
                 }
                 var size = Self.totalSize(r)
                 if size <= 0 { size = try await rangeProbe(url, host: host, shareOrigin: shareOrigin) }
                 return (url, size)
-            case 403, 404, 410: throw CloudnError("蓝奏下载地址已失效，请稍后重新解析")
-            case 429: throw CloudnError("蓝奏下载请求过于频繁，请稍后再试")
+            case 403, 404, 410: throw CloudnError("The Lanzou download URL expired; resolve again later")
+            case 429: throw CloudnError("Too many Lanzou download requests; try again later")
             default:
                 let size = try await rangeProbe(url, host: host, shareOrigin: shareOrigin)
                 if size > 0 { return (url, size) }
-                throw CloudnError("蓝奏下载地址暂时不可用，请稍后重试")
+                throw CloudnError("The Lanzou download URL is temporarily unavailable; try again later")
             }
         }
-        throw CloudnError("蓝奏下载地址暂时不可用，请稍后重试")
+        throw CloudnError("The Lanzou download URL is temporarily unavailable; try again later")
     }
 
     private func nodeHeaders(host: String, shareOrigin: String) async -> [(String, String)] {
@@ -276,7 +276,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         return Self.totalSize(r)
     }
 
-    /// 新版确认页：data : { 'file':'…','el':el,'sign':'…' }，等待 2 秒后 POST ajax.php
+    /// New confirmation page: data : { 'file':'…','el':el,'sign':'…' }; wait 2 seconds, then POST ajax.php
     private func submitVerify(_ nodeURL: String, html: String) async throws -> String? {
         guard let u = URL(string: nodeURL), let host = u.host else { return nil }
         let block = Rx(#"data\s*:\s*\{([^{}]*)\}"#, dotAll: true).allMatches(in: html).map { $0[1] }
@@ -289,8 +289,8 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         let ajax = URL(string: "ajax.php", relativeTo: u)?.absoluteString ?? "https://\(host)/ajax.php"
         let json = try await formPostJSON(ajax, [("file", file), ("el", "2"), ("sign", sign)], referer: nodeURL, origin: "https://\(host)")
         let next = json["url"].string
-        guard json["zt"].int == 1, !next.isEmpty else { throw CloudnError(next.isEmpty ? "蓝奏需要进一步验证，请稍后重试" : next) }
-        if next == "?SignError" { throw CloudnError("蓝奏下载验证已过期，请重新解析") }
+        guard json["zt"].int == 1, !next.isEmpty else { throw CloudnError(next.isEmpty ? "Lanzou requires further verification; try again later" : next) }
+        if next == "?SignError" { throw CloudnError("The Lanzou download verification expired; resolve again") }
         return next
     }
 
@@ -300,31 +300,31 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         var current = start
         var challenged = Set<String>()
         for _ in 0..<8 {
-            guard let host = URL(string: current)?.host else { throw CloudnError("蓝奏分享链接无效") }
+            guard let host = URL(string: current)?.host else { throw CloudnError("Invalid Lanzou share link") }
             var headers: [(String, String)] = [("User-Agent", Self.ua), ("Referer", current)]
             let c = await cookies.header(host)
             if !c.isEmpty { headers.append(("Cookie", c)) }
             let r = try await client.send(HTTPRequest(url: current, headers: headers, followRedirects: false))
             if (300..<400).contains(r.status) {
-                guard let loc = r.header("Location") else { throw CloudnError("蓝奏页面跳转异常") }
+                guard let loc = r.header("Location") else { throw CloudnError("Lanzou page redirect error") }
                 let next = VideoHTTP.absolutize(base: current, loc)
-                guard let nextHost = URL(string: next)?.host, Self.isLanzouHost(nextHost) else { throw CloudnError("蓝奏分享链接无效") }
+                guard let nextHost = URL(string: next)?.host, Self.isLanzouHost(nextHost) else { throw CloudnError("Invalid Lanzou share link") }
                 current = next
                 continue
             }
             let body = r.text
             if let challenge = Self.challengeCookie(body) {
-                guard challenged.insert(host).inserted else { throw CloudnError("蓝奏需要进一步验证，请稍后重试") }
+                guard challenged.insert(host).inserted else { throw CloudnError("Lanzou requires further verification; try again later") }
                 await cookies.set(host, "acw_sc__v2", challenge)
                 continue
             }
             if body.contains("文件取消分享了") || body.contains("文件已取消") || (body.contains("不存在") && !body.contains("filemore")) {
-                throw CloudnError("蓝奏文件已取消分享或不存在")
+                throw CloudnError("The Lanzou file's share was cancelled or it doesn't exist")
             }
-            if body.contains("请求过于频繁") { throw CloudnError("蓝奏请求过于频繁，请稍后再试") }
+            if body.contains("请求过于频繁") { throw CloudnError("Too many requests to Lanzou; try again later") }
             return body
         }
-        throw CloudnError("蓝奏页面跳转次数过多，请重新解析")
+        throw CloudnError("Too many Lanzou page redirects; resolve again")
     }
 
     private func fetchPage(_ url: String, referer: String) async throws -> String {
@@ -333,7 +333,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         let c = await cookies.header(host)
         if !c.isEmpty { headers.append(("Cookie", c)) }
         let r = try await client.send(HTTPRequest(url: url, headers: headers))
-        guard r.isSuccess else { throw CloudnError("蓝奏文件已取消分享或不存在") }
+        guard r.isSuccess else { throw CloudnError("The Lanzou file's share was cancelled or it doesn't exist") }
         return r.text
     }
 
@@ -343,23 +343,23 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         let c = await cookies.header(host)
         if !c.isEmpty { headers.append(("Cookie", c)) }
         let r = try await client.send(.postForm(url, fields, headers: headers, followRedirects: false))
-        if r.status == 429 { throw CloudnError("蓝奏请求过于频繁，请稍后再试") }
+        if r.status == 429 { throw CloudnError("Too many requests to Lanzou; try again later") }
         guard let json = r.json, json.isObject else {
-            if r.text.trimmed.hasPrefix("<") { throw CloudnError("蓝奏返回了验证页面，请稍后重试") }
-            throw CloudnError("蓝奏解析服务响应异常（HTTP \(r.status)），请稍后重试")
+            if r.text.trimmed.hasPrefix("<") { throw CloudnError("Lanzou returned a verification page; try again later") }
+            throw CloudnError("Unexpected response from the Lanzou parsing service (HTTP \(r.status)); try again later")
         }
         return json
     }
 
-    // MARK: 纯函数（便于单测）
+    // MARK: Pure functions (for unit tests)
 
     static func validateAjax(_ json: JSON) throws {
         if json["zt"].int == 1 { return }
         let inf = json["inf"].string
-        if inf.contains("密码") || inf.contains("提取码") { throw CloudnError("蓝奏提取码错误，请检查后重新解析") }
-        if ["不存在", "取消", "过期", "删除"].contains(where: inf.contains) { throw CloudnError("蓝奏文件已取消分享或不存在") }
-        if ["频繁", "次数", "稍后"].contains(where: inf.contains) { throw CloudnError("蓝奏请求过于频繁，请稍后再试") }
-        throw CloudnError("蓝奏解析失败，请确认分享链接和提取码后重试")
+        if inf.contains("密码") || inf.contains("提取码") { throw CloudnError("Wrong Lanzou access code; check it and resolve again") }
+        if ["不存在", "取消", "过期", "删除"].contains(where: inf.contains) { throw CloudnError("The Lanzou file's share was cancelled or it doesn't exist") }
+        if ["频繁", "次数", "稍后"].contains(where: inf.contains) { throw CloudnError("Too many requests to Lanzou; try again later") }
+        throw CloudnError("Lanzou parsing failed; check the share link and access code and try again")
     }
 
     static func totalSize(_ r: HTTPResponse) -> Int64 {
@@ -389,7 +389,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
             .trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
     }
 
-    /// 文件夹页的 't':变量名 这种间接引用：先找 data 里的变量名，再取该变量的值
+    /// Indirect references like 't':varName in folder pages: find the variable name in data first, then take that variable's value
     static func indirectVar(_ html: String, _ key: String) -> String? {
         guard let varName = Rx(#"['"]"# + Rx.escape(key) + #"['"]\s*:\s*([A-Za-z_][A-Za-z0-9_]*)"#).first(in: html) else { return nil }
         return jsVar(html, varName)
@@ -415,7 +415,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
         return acwScV2(arg1)
     }
 
-    /// acw_sc__v2：40 位十六进制 arg1 按固定位置重排后与掩码逐字节异或（公开的固定变换，不执行页面脚本）
+    /// acw_sc__v2: the 40-hex-digit arg1 is reordered by fixed positions and XORed byte by byte with a mask (a public fixed transform, no page script is run)
     static func acwScV2(_ arg1: String) -> String {
         let pos = [15, 35, 29, 24, 33, 16, 1, 38, 10, 9, 19, 31, 40, 27, 22, 23, 25, 13, 6, 11,
                    39, 18, 20, 8, 14, 21, 32, 26, 2, 30, 7, 4, 17, 5, 3, 28, 34, 37, 12, 36]
@@ -437,7 +437,7 @@ public final class LanzouResolver: ShareResolver, @unchecked Sendable {
     }
 }
 
-// MARK: 我的网盘管理
+// MARK: My Drive management
 
 extension LanzouResolver: DriveManager {
     static let diskOrigin = "https://pc.woozooo.com"
@@ -446,10 +446,10 @@ extension LanzouResolver: DriveManager {
     static let filePrefix = "f:"
 
     public var driveRootId: String { Self.rootFolder }
-    /// 无容量接口；文件夹不支持移动（move 里单独报错）
+    /// No quota API; folders can't be moved (move reports this separately)
     public var driveCapabilities: DriveCapabilities { .all }
 
-    /// 文件夹（task=47，一次返回全部）+ 文件（task=5，pg 翻页）
+    /// Folders (task=47, all at once) + files (task=5, paged by pg)
     public func listDrive(_ folderId: String) async throws -> [ShareFile] {
         let folder = Self.folderArg(folderId)
         let folderJSON = try await doupload([("task", "47"), ("folder_id", folder)], allowEnd: true)
@@ -465,13 +465,13 @@ extension LanzouResolver: DriveManager {
         return all
     }
 
-    /// 蓝奏没有个人盘直链接口：先 task=22 取该文件的分享链接，再走匿名分享取链
+    /// Lanzou has no personal drive direct-link API: first get the file's share link via task=22, then fetch the link through the anonymous share
     public func driveDownloadLink(_ file: ShareFile) async throws -> DownloadLink {
-        guard !file.isDirectory else { throw CloudnError("文件夹无法直接下载") }
+        guard !file.isDirectory else { throw CloudnError("Folders can't be downloaded directly") }
         let json = try await doupload([("task", "22"), ("file_id", Self.rawId(file.fid))])
-        guard let info = Self.parseShareInfo(json, folder: false) else { throw CloudnError("蓝奏未返回分享链接") }
+        guard let info = Self.parseShareInfo(json, folder: false) else { throw CloudnError("Lanzou returned no share link") }
         let page = try await resolvePage(info.url)
-        guard !page.isFolder else { throw CloudnError("蓝奏分享页异常，请稍后重试") }
+        guard !page.isFolder else { throw CloudnError("Lanzou share page error; try again later") }
         await pages.set(page.shareURL, page)
         let target = ShareFile(fid: page.shareURL, name: file.name, size: file.size, isDirectory: false, token: page.shareURL)
         return try await link(for: page, file: target, pwd: page.needsPwd ? info.pwd.nilIfBlank : nil)
@@ -479,7 +479,7 @@ extension LanzouResolver: DriveManager {
 
     public func createFolder(_ name: String, in parentId: String) async throws {
         let json = try await doupload([("task", "2"), ("parent_id", Self.folderArg(parentId)), ("folder_name", name), ("folder_description", "")])
-        guard Rx(#"^\d+$"#).matches(json["text"].string) else { throw CloudnError("蓝奏未返回新文件夹信息，请刷新确认") }
+        guard Rx(#"^\d+$"#).matches(json["text"].string) else { throw CloudnError("Lanzou returned no info for the new folder; refresh to check") }
     }
 
     public func rename(_ file: ShareFile, to name: String) async throws {
@@ -490,9 +490,9 @@ extension LanzouResolver: DriveManager {
         }
     }
 
-    /// 只能逐个移动文件
+    /// Files can only be moved one at a time
     public func move(_ files: [ShareFile], to folderId: String) async throws {
-        if files.contains(where: \.isDirectory) { throw CloudnError("蓝奏云暂不支持移动文件夹") }
+        if files.contains(where: \.isDirectory) { throw CloudnError("Lanzou Cloud doesn't support moving folders yet") }
         let target = Self.folderArg(folderId)
         for f in files { _ = try await doupload([("task", "20"), ("folder_id", target), ("file_id", Self.rawId(f.fid))]) }
     }
@@ -507,33 +507,33 @@ extension LanzouResolver: DriveManager {
         }
     }
 
-    /// 蓝奏的分享链接没有有效期
+    /// Lanzou share links have no expiry
     public var shareExpiryOptions: [ShareExpiry] { [.forever] }
 
-    /// 文件 task=22、文件夹 task=18（参数名都是 file_id）；一次只能分享一项
+    /// Files task=22, folders task=18 (both use the file_id param); only one item can be shared at a time
     public func createShare(_ files: [ShareFile], expiry: ShareExpiry) async throws -> DriveShareLink {
-        guard let file = files.first else { throw CloudnError("请选择要分享的文件") }
+        guard let file = files.first else { throw CloudnError("Select files to share") }
         try expiry.require(in: shareExpiryOptions)
-        guard files.count == 1 else { throw CloudnError("蓝奏一次只能分享一个文件或文件夹") }
+        guard files.count == 1 else { throw CloudnError("Lanzou can only share one file or folder at a time") }
         let json = try await doupload([("task", file.isDirectory ? "18" : "22"), ("file_id", Self.rawId(file.fid))])
-        guard let info = Self.parseShareInfo(json, folder: file.isDirectory) else { throw CloudnError("蓝奏未返回分享链接") }
+        guard let info = Self.parseShareInfo(json, folder: file.isDirectory) else { throw CloudnError("Lanzou returned no share link") }
         return DriveShareLink(url: info.url, pwd: info.enabled ? info.pwd : "")
     }
 
-    // MARK: 账号与请求
+    // MARK: Account and requests
 
-    /// 登录 Cookie + mydisk.php 里的 uid / vei
+    /// Login cookie + uid / vei from mydisk.php
     private func diskAccount() async throws -> (cookie: String, uid: String, vei: String) {
         guard let cookie = await credentials.cookie(for: .lanzou)?.nilIfBlank else { throw SharePlatform.lanzou.loginRequired }
         if let cached = await login.get(cookie) { return (cookie, cached.uid, cached.vei) }
         guard let params = await LanzouAccount.loginParams(cookie: cookie, client: client) else {
-            throw CloudnError("蓝奏登录已过期，请到「我的」页重新登录")
+            throw CloudnError("Lanzou login expired; sign in again on the \"Me\" tab")
         }
         await login.set(cookie, uid: params.uid, vei: params.vei)
         return (cookie, params.uid, params.vei)
     }
 
-    /// doupload.php 统一请求；allowEnd 时 zt==2（列表结束）也算成功
+    /// Common doupload.php request; with allowEnd, zt==2 (end of list) also counts as success
     private func doupload(_ fields: [(String, String)], allowEnd: Bool = false) async throws -> JSON {
         let acc = try await diskAccount()
         let url = "\(Self.diskOrigin)/doupload.php?uid=\(acc.uid)&vei=\(acc.vei.formEncoded)"
@@ -542,9 +542,9 @@ extension LanzouResolver: DriveManager {
         let r = try await client.send(.postForm(url, fields, headers: headers))
         if r.status == 401 || r.status == 403 {
             await login.clear()
-            throw CloudnError("蓝奏登录已过期，请到「我的」页重新登录")
+            throw CloudnError("Lanzou login expired; sign in again on the \"Me\" tab")
         }
-        guard let json = r.json, json.isObject else { throw CloudnError("蓝奏文件操作失败，请在官网检查权限和文件类型") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Lanzou file operation failed; check permissions and file type on the official site") }
         do {
             try Self.checkDoupload(json, allowEnd: allowEnd)
         } catch let e as CloudnError where e.code == 9 {
@@ -554,7 +554,7 @@ extension LanzouResolver: DriveManager {
         return json
     }
 
-    // MARK: 纯函数（便于单测）
+    // MARK: Pure functions (for unit tests)
 
     static func rawId(_ id: String) -> String {
         if id.hasPrefix(folderPrefix) { return String(id.dropFirst(folderPrefix.count)) }
@@ -562,18 +562,18 @@ extension LanzouResolver: DriveManager {
         return id
     }
 
-    /// 目录参数：去前缀，空串视为根目录 -1
+    /// Folder param: strip the prefix; an empty string means the root -1
     static func folderArg(_ id: String) -> String { rawId(id).nilIfBlank ?? rootFolder }
 
     static func checkDoupload(_ json: JSON, allowEnd: Bool) throws {
         let zt = json.has("zt") ? json["zt"].int : -1
         if zt == 1 || (zt == 2 && allowEnd) { return }
         switch zt {
-        case 4: throw CloudnError("蓝奏请求频繁，请稍后重试", code: 4)
-        case 9: throw CloudnError("蓝奏登录已过期，请到「我的」页重新登录", code: 9)
+        case 4: throw CloudnError("Too many requests to Lanzou; try again later", code: 4)
+        case 9: throw CloudnError("Lanzou login expired; sign in again on the \"Me\" tab", code: 9)
         default:
             let info = json["info"].isObject ? "" : json["info"].string
-            throw CloudnError(info.isEmpty ? "蓝奏文件操作失败（\(zt)），请在官网检查权限和文件类型" : "蓝奏：\(info)", code: zt)
+            throw CloudnError(info.isEmpty ? "Lanzou file operation failed (\(zt)); check permissions and file type on the official site" : "Lanzou: \(info)", code: zt)
         }
     }
 
@@ -595,7 +595,7 @@ extension LanzouResolver: DriveManager {
         }
     }
 
-    /// task=22 / 18 的 info：文件取 f_id，文件夹取 new_url；is_newd 为分享域名；onof == "1" 表示开启了提取码
+    /// info from task=22 / 18: files take f_id, folders new_url; is_newd is the share domain; onof == "1" means an access code is enabled
     static func parseShareInfo(_ json: JSON, folder: Bool) -> (url: String, pwd: String, enabled: Bool)? {
         let info = json["info"]
         guard info.isObject else { return nil }
@@ -617,16 +617,16 @@ extension LanzouResolver: DriveManager {
     }
 }
 
-// MARK: - 上传到我的网盘（html5up.php，参考 OpenList drivers/lanzou，AGPL-3.0）
+// MARK: - Upload to My Drive (html5up.php, based on OpenList drivers/lanzou, AGPL-3.0)
 
 extension LanzouResolver: DriveUploader {
-    /// 普通账号单文件 100MB；文件类型由服务端判断（视频、图片等大多不允许）
+    /// Regular accounts: 100MB per file; file type is decided by the server (most videos, images etc. aren't allowed)
     public var uploadSizeLimit: Int64? { 100 << 20 }
 
     public func upload(_ file: URL, name: String, to folderId: String, progress: UploadProgress) async throws {
         let acc = try await diskAccount()
         let size = FileChunks.size(of: file)
-        guard size <= 100 << 20 else { throw CloudnError("蓝奏云普通账号单个文件最大 100MB") }
+        guard size <= 100 << 20 else { throw CloudnError("Regular Lanzou Cloud accounts allow at most 100MB per file") }
         let form = MultipartForm(fields: [("task", "1"), ("vie", "2"), ("ve", "2"), ("id", "WU_FILE_0"), ("name", name),
                                           ("folder_id_bb_n", Self.folderArg(folderId))])
         let body = try form.write(fileField: "upload_file", fileName: name, file: file)
@@ -639,7 +639,7 @@ extension LanzouResolver: DriveUploader {
                                         body: .file(body, offset: 0, length: total)) { done in
             progress(.uploading, Double(done) / Double(max(1, total)))
         }
-        guard let json = r.json, json.isObject else { throw CloudnError("蓝奏上传失败（HTTP \(r.status)），可能是文件类型不被允许") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Lanzou upload failed (HTTP \(r.status)); the file type may not be allowed") }
         try Self.checkDoupload(json, allowEnd: false)
         progress(.finishing, 1)
     }

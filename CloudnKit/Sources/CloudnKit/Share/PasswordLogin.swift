@@ -1,44 +1,44 @@
 // Cloudn · SPDX-License-Identifier: AGPL-3.0-or-later
-// 应用内账号密码 / 短信验证码登录。协议细节参考 YunX（AGPL-3.0）的
-// Pan123Api.passwordLogin、GuangYaApi、XunleiApi（v3/login、sendsms、smslogin、signin/token）、ILanzouApi.login、LanzouApi.login。
+// In-app password / SMS code sign-in. Protocol details based on YunX's (AGPL-3.0)
+// Pan123Api.passwordLogin, GuangYaApi, XunleiApi (v3/login, sendsms, smslogin, signin/token), ILanzouApi.login, LanzouApi.login.
 import Foundation
 
-/// 短信验证码挑战：发码时返回，提交验证码时原样带回（附带平台需要的中间状态）
+/// SMS code challenge: returned when sending the code, passed back unchanged when submitting it (with intermediate state the platform needs)
 public struct SMSChallenge: Sendable {
     public let phone: String
     public let state: [String: String]
     public let message: String
 
-    public init(phone: String, state: [String: String], message: String = "验证码已发送") {
+    public init(phone: String, state: [String: String], message: String = "Verification code sent") {
         self.phone = phone
         self.state = state
         self.message = message
     }
 }
 
-/// 平台要求先在网页里完成一次安全验证（如迅雷新设备 review_panel）；验证通过后重新登录即可
+/// The platform requires completing a security check in a web page first (like Xunlei's new-device review_panel); sign in again once it passes
 public struct LoginVerificationRequired: Error, LocalizedError, Sendable {
-    /// 验证页地址（已拼好所需参数）
+    /// Verification page URL (with the required params already appended)
     public let url: String
-    /// 页面加载完后注入的初始化脚本
+    /// Init script injected after the page loads
     public let script: String
-    /// 加载验证页用的 UA
+    /// UA for loading the verification page
     public let userAgent: String
 
-    public var errorDescription: String? { "需要完成安全验证" }
+    public var errorDescription: String? { "Security verification required" }
 }
 
-/// 应用内验证页的地址校验：只放行迅雷 https 页面，识别验证完成的回调
+/// URL check for the in-app verification page: only allows Xunlei https pages and recognizes the completion callback
 public enum LoginVerificationPolicy {
     public static func isTrustedPage(_ url: String?) -> Bool { XunleiLogin.isTrustedVerifyPage(url) }
     public static func isCallback(_ url: String?) -> Bool { XunleiLogin.isVerifyCallback(url) }
 }
 
-/// 应用内登录：成功时返回要存进账号的凭据串（Cookie / 令牌 / 凭据 JSON）
+/// In-app sign-in: on success returns the credential string to store in the account (cookie / token / credential JSON)
 public protocol PasswordLogin: Sendable {
     var supportsPassword: Bool { get }
     var supportsSMS: Bool { get }
-    /// 账号输入框的提示（手机号 / 邮箱 / 用户名）
+    /// Placeholder for the account field (phone / email / username)
     var accountHint: String { get }
     func login(account: String, password: String) async throws -> String
     func sendSMS(phone: String) async throws -> SMSChallenge
@@ -48,9 +48,9 @@ public protocol PasswordLogin: Sendable {
 public extension PasswordLogin {
     var supportsPassword: Bool { true }
     var supportsSMS: Bool { false }
-    var accountHint: String { "手机号 / 邮箱 / 用户名" }
-    func sendSMS(phone: String) async throws -> SMSChallenge { throw CloudnError("该平台不支持短信验证码登录") }
-    func loginSMS(_ challenge: SMSChallenge, code: String) async throws -> String { throw CloudnError("该平台不支持短信验证码登录") }
+    var accountHint: String { "Phone / email / username" }
+    func sendSMS(phone: String) async throws -> SMSChallenge { throw CloudnError("This platform doesn't support SMS code sign-in") }
+    func loginSMS(_ challenge: SMSChallenge, code: String) async throws -> String { throw CloudnError("This platform doesn't support SMS code sign-in") }
 }
 
 public enum PasswordLogins {
@@ -72,44 +72,44 @@ public enum PasswordLogins {
     }
 }
 
-// MARK: - 123 云盘
+// MARK: - 123Pan
 
-/// user.123pan.cn/api/user/sign_in → data.token（与网页 localStorage 的 authorToken 同源同形）
+/// user.123pan.cn/api/user/sign_in → data.token (same source and shape as the web's localStorage authorToken)
 struct Pan123Login: PasswordLogin {
     let client: HTTPClient
 
     func login(account: String, password: String) async throws -> String {
         let passport = account.trimmed
-        guard !passport.isEmpty, !password.isEmpty else { throw CloudnError("请输入账号和密码") }
+        guard !passport.isEmpty, !password.isEmpty else { throw CloudnError("Enter your account and password") }
         let r = try await client.send(.postJSON("https://user.123pan.cn/api/user/sign_in",
                                                 ["passport": passport, "password": password, "remember": false] as [String: Any],
                                                 headers: [("platform", "web"), ("app-version", "132"), ("loginuuid", PasswordLogins.randomHex(32)),
                                                           ("Origin", "https://user.123pan.cn"), ("Referer", "https://user.123pan.cn/"),
                                                           ("User-Agent", Pan123Resolver.webUA)]))
-        guard let json = r.json, json.isObject else { throw CloudnError("123 云盘登录失败（HTTP \(r.status)）") }
-        // 登录接口成功码是 200（其它接口是 0）
+        guard let json = r.json, json.isObject else { throw CloudnError("123Pan sign-in failed (HTTP \(r.status))") }
+        // The sign-in API's success code is 200 (other APIs use 0)
         guard json["code"].int == 200, case let token = json["data"]["token"].string, !token.isEmpty else {
             let msg = json["message"].string
-            throw CloudnError(msg.contains("密码") || msg.contains("账号") ? msg : "123 云盘登录失败，请检查账号和密码")
+            throw CloudnError(msg.contains("密码") || msg.contains("账号") ? msg : "123Pan sign-in failed; check your account and password")
         }
         return token
     }
 }
 
-// MARK: - 光鸭云盘
+// MARK: - GuangYa Drive
 
-/// 光鸭登录凭据（JSON 存储）：令牌对 + 设备签名（账号接口与业务接口都要用同一台设备）
+/// GuangYa login credentials (stored as JSON): token pair + device signature (account and business APIs must use the same device)
 public struct GuangYaCredential: Equatable, Sendable {
     public var accessToken: String
     public var refreshToken: String
     public var deviceId: String
     public var deviceSign: String
-    /// 访问令牌过期时间（秒级时间戳，0 表示未知）
+    /// Access token expiry (timestamp in seconds, 0 means unknown)
     public var expiresAt: Int64
 
     public static func parse(_ raw: String) -> GuangYaCredential? {
         guard let json = JSON(text: raw.trimmed), json.isObject else {
-            // 手动粘贴裸 access_token
+            // A bare access_token pasted manually
             let token = raw.trimmed
             guard token.count >= 16, !token.contains(" ") else { return nil }
             let device = PasswordLogins.randomHex(32)
@@ -140,7 +140,7 @@ struct GuangYaLogin: PasswordLogin {
     func login(account: String, password: String) async throws -> String {
         let device = Self.newDevice()
         let username = Self.normalize(account)
-        guard !username.isEmpty, !password.isEmpty else { throw CloudnError("请输入账号和密码") }
+        guard !username.isEmpty, !password.isEmpty else { throw CloudnError("Enter your account and password") }
         let meta = Self.meta(for: username)
         for _ in 0..<3 {
             let captcha = try await initCaptcha(device: device, meta: meta, action: "POST:/v1/auth/signin")
@@ -154,7 +154,7 @@ struct GuangYaLogin: PasswordLogin {
             guard Self.isSuccess(json) else { throw CloudnError(Self.signinError(json)) }
             return try Self.credential(json, device: device).serialized
         }
-        throw CloudnError("光鸭安全验证未通过，请稍后重试或改用短信登录")
+        throw CloudnError("GuangYa security verification failed; try again later or use SMS sign-in")
     }
 
     func sendSMS(phone: String) async throws -> SMSChallenge {
@@ -163,34 +163,34 @@ struct GuangYaLogin: PasswordLogin {
         let meta: [String: Any] = ["phone_number": number]
         for _ in 0..<3 {
             let captcha = try await initCaptcha(device: device, meta: meta, action: "POST:/v1/auth/verification")
-            if captcha.needsWeb { throw CloudnError("光鸭需要网页人机验证，请稍后重试或改用账号密码登录") }
-            // 始终带 X-Captcha-Token（即使为空串）：服务端以这个头是否存在判断流程
+            if captcha.needsWeb { throw CloudnError("GuangYa requires a web CAPTCHA; try again later or use password sign-in") }
+            // Always send X-Captcha-Token (even as an empty string): the server decides the flow by whether this header exists
             let headers = Self.accountHeaders(device) + [("X-Captcha-Token", captcha.token ?? "")]
             let r = try await client.send(.postJSON(Self.accountBase + "/v1/auth/verification",
                                                     ["client_id": Self.clientId, "phone_number": number, "target": "ANY"], headers: headers))
             let json = r.json ?? JSON(nil)
             let code = json.string("code", "error")
             if code == "captcha_required" || code == "captcha_invalid" { continue }
-            try Self.ensure(json, fallback: "发送验证码失败")
+            try Self.ensure(json, fallback: "Failed to send the verification code")
             let node = json["data"].isObject ? json["data"] : json
             let id = node["verification_id"].string
-            guard !id.isEmpty else { throw CloudnError("验证码请求过于频繁，请稍后重试") }
+            guard !id.isEmpty else { throw CloudnError("Too many verification code requests; try again later") }
             return SMSChallenge(phone: number, state: ["verification_id": id, "is_user": node["is_user"].bool ? "1" : "0",
                                                        "device_id": device.id, "device_sign": device.sign])
         }
-        throw CloudnError("光鸭安全验证未通过，请稍后重试")
+        throw CloudnError("GuangYa security verification failed; try again later")
     }
 
     func loginSMS(_ challenge: SMSChallenge, code: String) async throws -> String {
-        guard Rx(#"^[0-9]{4,8}$"#).matches(code) else { throw CloudnError("短信验证码错误或已过期，请重新获取") }
+        guard Rx(#"^[0-9]{4,8}$"#).matches(code) else { throw CloudnError("The SMS code is wrong or expired; request a new one") }
         let device = (id: challenge.state["device_id"] ?? "", sign: challenge.state["device_sign"] ?? "")
         let verify = try await client.send(.postJSON(Self.accountBase + "/v1/auth/verification/verify", [
             "client_id": Self.clientId, "verification_id": challenge.state["verification_id"] ?? "", "verification_code": code
         ], headers: Self.accountHeaders(device)))
         let vjson = verify.json ?? JSON(nil)
-        try Self.ensure(vjson, fallback: "短信验证码错误或已过期，请重新获取")
+        try Self.ensure(vjson, fallback: "The SMS code is wrong or expired; request a new one")
         let token = (vjson["data"].isObject ? vjson["data"] : vjson)["verification_token"].string
-        guard !token.isEmpty else { throw CloudnError("短信验证码错误或已过期，请重新获取") }
+        guard !token.isEmpty else { throw CloudnError("The SMS code is wrong or expired; request a new one") }
         let phone = challenge.phone
         let isUser = challenge.state["is_user"] == "1"
         let body: [String: Any]
@@ -199,23 +199,23 @@ struct GuangYaLogin: PasswordLogin {
             path = "/v1/auth/signin"
             body = ["client_id": Self.clientId, "username": phone, "verification_code": code, "verification_token": token]
         } else {
-            // 新用户短信注册：昵称取前 3 位 + **** + 后 4 位
+            // New-user SMS registration: nickname is the first 3 digits + **** + last 4
             let digits = phone.filter(\.isNumber)
             let local = digits.count > 11 ? String(digits.suffix(11)) : digits
             let name = local.count >= 7 ? String(local.prefix(3)) + "****" + String(local.suffix(4)) : local
             path = "/v1/auth/signup"
             body = ["client_id": Self.clientId, "phone_number": phone, "name": name, "verification_code": code, "verification_token": token]
         }
-        // 登录 / 注册也要带人机验证令牌：缺了它服务端会按机密客户端处理，报「Please add client_secret field」
+        // Sign-in / registration also needs the CAPTCHA token: without it the server treats this as a confidential client and reports "Please add client_secret field"
         let captcha = try await initCaptcha(device: device, meta: ["phone_number": phone], action: "POST:" + path)
         let headers = Self.accountHeaders(device) + [("X-Captcha-Token", captcha.token ?? "")]
         let r = try await client.send(.postJSON(Self.accountBase + path, body, headers: headers))
         let json = r.json ?? JSON(nil)
-        try Self.ensure(json, fallback: "短信验证码错误或已过期，请重新获取")
+        try Self.ensure(json, fallback: "The SMS code is wrong or expired; request a new one")
         return try Self.credential(json, device: device).serialized
     }
 
-    /// 用 refresh_token 续期（GuangYaResolver 调用）
+    /// Renew with refresh_token (called by GuangYaResolver)
     static func refresh(_ cred: GuangYaCredential, client: HTTPClient) async -> GuangYaCredential? {
         guard !cred.refreshToken.isEmpty else { return nil }
         let device = (id: cred.deviceId, sign: cred.deviceSign)
@@ -226,17 +226,17 @@ struct GuangYaLogin: PasswordLogin {
         return renewed
     }
 
-    /// 账号信息：GET /v1/user/me，返回昵称（令牌无效返回 nil）
+    /// Account info: GET /v1/user/me, returns the nickname (nil for an invalid token)
     static func nickname(_ cred: GuangYaCredential, client: HTTPClient) async -> String? {
         let device = (id: cred.deviceId, sign: cred.deviceSign)
         guard let r = try? await client.send(.get(accountBase + "/v1/user/me", headers: accountHeaders(device) + [("Authorization", "Bearer " + cred.accessToken)])),
               r.isSuccess, let json = r.json, isSuccess(json) else { return nil }
         let node = json["data"].isObject ? json["data"] : json
         guard !node.string("sub", "user_id", "userId").isEmpty else { return nil }
-        return node.string("nickname", "nick_name", "name", "username").nilIfBlank ?? "光鸭云盘用户"
+        return node.string("nickname", "nick_name", "name", "username").nilIfBlank ?? "GuangYa Drive user"
     }
 
-    // MARK: 内部
+    // MARK: Internal
 
     struct Captcha {
         let token: String?
@@ -251,13 +251,13 @@ struct GuangYaLogin: PasswordLogin {
         return Captcha(token: json["captcha_token"].string.nilIfBlank, needsWeb: !json["url"].string.isEmpty)
     }
 
-    /// 本机固定的光鸭设备（设备号 + 签名都持久化）
+    /// This device's fixed GuangYa device (device ID + signature both persisted)
     static func newDevice() -> (id: String, sign: String) {
         let id = DeviceFingerprint.hex("guangya.device")
         return (id, "wdi10." + id + DeviceFingerprint.hex("guangya.sign"))
     }
 
-    /// 账号接口要求的一整套 X-Device-* 头（X-Device-Id 取签名里 "." 之后的 32 位）
+    /// The full set of X-Device-* headers the account API requires (X-Device-Id is the 32 characters after "." in the signature)
     static func accountHeaders(_ device: (id: String, sign: String)) -> [(String, String)] {
         let afterDot = device.sign.split(separator: ".", maxSplits: 1).last.map(String.init) ?? ""
         let headerId = afterDot.count >= 32 ? String(afterDot.prefix(32)) : device.id
@@ -269,7 +269,7 @@ struct GuangYaLogin: PasswordLogin {
         ]
     }
 
-    /// 11 位手机号 → "+86 1xxxxxxxxxx"；带 +86 前缀的去掉多余空格
+    /// 11-digit phone number → "+86 1xxxxxxxxxx"; extra spaces removed when it already has a +86 prefix
     static func normalize(_ raw: String) -> String {
         let s = raw.trimmed
         let digits = s.filter(\.isNumber)
@@ -295,26 +295,26 @@ struct GuangYaLogin: PasswordLogin {
         guard !isSuccess(json) else { return }
         let code = json.string("code", "error")
         let msg = json.string("msg", "message", "error_description")
-        if (msg + code).lowercased().contains("captcha") { throw CloudnError("光鸭安全验证未通过，请重试") }
-        if code.lowercased().contains("frequent") || code == "429" || msg.contains("频繁") { throw CloudnError("验证码请求过于频繁，请稍后重试") }
+        if (msg + code).lowercased().contains("captcha") { throw CloudnError("GuangYa security verification failed; try again") }
+        if code.lowercased().contains("frequent") || code == "429" || msg.contains("频繁") { throw CloudnError("Too many verification code requests; try again later") }
         throw CloudnError(msg.isEmpty ? fallback : msg)
     }
 
     static func signinError(_ json: JSON) -> String {
         switch json.string("code", "error") {
-        case "too_many_requests": return "光鸭登录尝试过于频繁，请稍后重试"
+        case "too_many_requests": return "Too many GuangYa sign-in attempts; try again later"
         case "invalid_password", "invalid_account_or_password", "invalid_credentials", "unauthenticated", "user_not_found":
-            return "光鸭账号或密码不正确，请检查后重试"
-        case "password_required", "password_not_set": return "该光鸭账号尚未设置密码，请改用短信验证码登录"
-        case "verification_required", "verification_code_required": return "光鸭要求短信验证，请改用短信验证码登录"
-        default: return json.string("msg", "message", "error_description").nilIfBlank ?? "光鸭登录失败，请检查账号密码"
+            return "Wrong GuangYa account or password; check and try again"
+        case "password_required", "password_not_set": return "This GuangYa account has no password set; use SMS code sign-in"
+        case "verification_required", "verification_code_required": return "GuangYa requires SMS verification; use SMS code sign-in"
+        default: return json.string("msg", "message", "error_description").nilIfBlank ?? "GuangYa sign-in failed; check your account and password"
         }
     }
 
     static func credential(_ json: JSON, device: (id: String, sign: String)) throws -> GuangYaCredential {
         let data = json["data"].isObject ? json["data"] : json
         let access = data.string("access_token", "accessToken")
-        guard !access.isEmpty else { throw CloudnError("光鸭登录失败，未返回令牌") }
+        guard !access.isEmpty else { throw CloudnError("GuangYa sign-in failed: no token returned") }
         let expiresIn = data["expires_in"].int64
         return GuangYaCredential(accessToken: access, refreshToken: data.string("refresh_token", "refreshToken"),
                                  deviceId: device.id, deviceSign: device.sign,
@@ -322,10 +322,10 @@ struct GuangYaLogin: PasswordLogin {
     }
 }
 
-// MARK: - 迅雷
+// MARK: - Xunlei
 
-/// 迅雷 App 通道登录：v3/login（密码）或 sendsms + smslogin → sessionID → signin/token 换 access_token。
-/// 新设备第一次密码登录几乎必然触发短信验证（review_panel），此时提示改用短信登录。
+/// Xunlei app-channel sign-in: v3/login (password) or sendsms + smslogin → sessionID → signin/token for access_token.
+/// A new device's first password sign-in almost always triggers SMS verification (review_panel); then suggest SMS sign-in.
 struct XunleiLogin: PasswordLogin {
     let client: HTTPClient
     static let appClientSecret = "Xp6vsy4tN9toTVdMSpomVdXpRmES"
@@ -333,19 +333,19 @@ struct XunleiLogin: PasswordLogin {
     static let authBase = "https://xluser-ssl.xunlei.com"
 
     var supportsSMS: Bool { true }
-    var accountHint: String { "手机号 / 邮箱 / 迅雷账号" }
+    var accountHint: String { "Phone / email / Xunlei account" }
 
     struct Device {
         let id: String
         let peer: String
         var sign: String { "div101." + id + Crypto.md5Hex(Crypto.sha1Hex(id + XunleiResolver.appPackage + "40" + XunleiLogin.appKey)) }
 
-        /// 本机固定的设备号与 peerId：重复登录不被当成新设备
+        /// This device's fixed device ID and peerId: repeat sign-ins aren't treated as a new device
         static var local: Device { Device(id: DeviceFingerprint.hex("xunlei.device"), peer: DeviceFingerprint.hex("xunlei.peer")) }
     }
 
     func login(account: String, password: String) async throws -> String {
-        guard !account.trimmed.isEmpty, !password.isEmpty else { throw CloudnError("请输入账号和密码") }
+        guard !account.trimmed.isEmpty, !password.isEmpty else { throw CloudnError("Enter your account and password") }
         let device = Device.local
         var body = Self.baseBody(device, clientVersion: "25.0.5.25", sdkVersion: "513006")
         body += [("userName", .string(account.trimmed)), ("passWord", .string(password)), ("verifyKey", .string("")),
@@ -361,11 +361,11 @@ struct XunleiLogin: PasswordLogin {
         let json = try await post("/xluser.core.login/v3/sendsms", body, ua: "android-ok-http-client/xl-acc-sdk/version-5.0.12.512000")
         let token = json["token"].string
         guard json["errorCode"].string == "0" || !token.isEmpty else {
-            throw CloudnError(json["errorDesc"].string.nilIfBlank ?? "发送验证码失败，请稍后重试")
+            throw CloudnError(json["errorDesc"].string.nilIfBlank ?? "Failed to send the verification code; try again later")
         }
         return SMSChallenge(phone: phone.trimmed, state: ["creditkey": json["creditkey"].string, "token": token,
                                                           "device_id": device.id, "peer_id": device.peer],
-                            message: json["errorDesc"].string.nilIfBlank ?? "验证码已发送")
+                            message: json["errorDesc"].string.nilIfBlank ?? "Verification code sent")
     }
 
     func loginSMS(_ challenge: SMSChallenge, code: String) async throws -> String {
@@ -377,20 +377,20 @@ struct XunleiLogin: PasswordLogin {
         return try await finish(json, device: device, username: challenge.phone)
     }
 
-    /// 登录成功拿 sessionID → captcha/init → signin/token 换 access_token
+    /// Successful sign-in gives sessionID → captcha/init → signin/token for access_token
     private func finish(_ json: JSON, device: Device, username: String) async throws -> String {
         let ok = json["errorCode"].string == "0" || json["error"].string == "success"
         guard ok, case let session = json["sessionID"].string, !session.isEmpty else {
             if json["error"].string == "review_panel" || json["errorCode"].string == "1007" || !json["verifyType"].string.isEmpty {
-                // 有验证页就在应用内完成网页验证（设备随之受信任，再登录即可），否则只能改用短信
+                // With a verification page, complete the web verification in-app (the device becomes trusted; sign in again), otherwise only SMS works
                 let review = json["reviewurl"].string
                 if Self.isTrustedVerifyPage(review) {
                     throw LoginVerificationRequired(url: Self.verifyURL(review, deviceId: device.id),
                                                     script: Self.verifyInitScript(deviceId: device.id), userAgent: XunleiResolver.appUA)
                 }
-                throw CloudnError("迅雷要求短信验证，请改用短信验证码登录")
+                throw CloudnError("Xunlei requires SMS verification; use SMS code sign-in")
             }
-            throw CloudnError(json.string("errorDesc", "error_description").nilIfBlank ?? "迅雷登录失败，请检查账号密码")
+            throw CloudnError(json.string("errorDesc", "error_description").nilIfBlank ?? "Xunlei sign-in failed; check your account and password")
         }
         let ts = String(Int64(Date().timeIntervalSince1970 * 1000))
         let captchaBody = OrderedJSON.object([
@@ -415,33 +415,33 @@ struct XunleiLogin: PasswordLogin {
                                                   body: Data(tokenBody.text.utf8)))
         let tokens = r.json ?? JSON(nil)
         let access = tokens.string("access_token", "accessToken")
-        guard !access.isEmpty else { throw CloudnError(tokens.string("error_description", "error").nilIfBlank ?? "迅雷换取令牌失败，请重试") }
+        guard !access.isEmpty else { throw CloudnError(tokens.string("error_description", "error").nilIfBlank ?? "Xunlei token exchange failed; try again") }
         return XunleiCredential(accessToken: access, refreshToken: tokens.string("refresh_token", "refreshToken"),
                                 deviceId: device.id, captchaToken: captcha, source: "app").serialized
     }
 
-    // MARK: 网页安全验证（参考 YunX 的 XunleiVerifyWebViewScreen / XunleiVerificationPolicy）
+    // MARK: Web security verification (based on YunX's XunleiVerifyWebViewScreen / XunleiVerificationPolicy)
 
-    /// 只信任 https 的 xunlei.com 及其子域
+    /// Only trust https xunlei.com and its subdomains
     static func isTrustedVerifyPage(_ url: String?) -> Bool {
         guard let url, let u = URL(string: url), u.scheme?.lowercased() == "https", let host = u.host?.lowercased() else { return false }
         return host == "xunlei.com" || host.hasSuffix(".xunlei.com")
     }
 
-    /// 验证完成后页面跳转的回调地址
+    /// Callback URL the page redirects to after verification
     static func isVerifyCallback(_ url: String?) -> Bool {
         guard let url, let u = URL(string: url) else { return false }
         return u.scheme?.lowercased() == "xlaccsdk01" && u.host?.lowercased() == "xunlei.com" && u.path == "/callback"
     }
 
-    /// 页面只从地址栏读 deviceid，必须拼进 URL，否则「获取验证码」报 deviceid 不能为空
+    /// The page only reads deviceid from the address bar, so it must be in the URL; otherwise "get verification code" reports that deviceid can't be empty
     static func verifyURL(_ review: String, deviceId: String) -> String {
         guard !deviceId.isEmpty else { return review }
         return review + (review.contains("?") ? "&" : "?") + "deviceid=" + deviceId.formEncoded
     }
 
-    /// 初始化验证面板：补齐 App 环境变量；init 必须带非空 IFRAME_BOX_ID（否则调用不存在的 isMobileSDK 报错、页面空白）；
-    /// 验证成功经 XLJSWebViewBridge.onVerifyResult 回传
+    /// Initialize the verification panel: fill in the app environment variables; init needs a non-empty IFRAME_BOX_ID (otherwise it calls the missing isMobileSDK, errors and the page goes blank);
+    /// a successful verification is reported back via XLJSWebViewBridge.onVerifyResult
     static func verifyInitScript(deviceId: String) -> String {
         let pkg = OrderedJSON.string("ANDROID-" + XunleiResolver.appPackage).text
         let cv = OrderedJSON.string(XunleiResolver.appClientVersion).text
@@ -473,11 +473,11 @@ struct XunleiLogin: PasswordLogin {
         let r = try await client.send(HTTPRequest(url: Self.authBase + path, method: "POST",
                                                   headers: [("User-Agent", ua), ("Content-Type", "application/json")],
                                                   body: Data(OrderedJSON.object(body).text.utf8)))
-        guard let json = r.json, json.isObject else { throw CloudnError("迅雷登录响应解析失败（HTTP \(r.status)）") }
+        guard let json = r.json, json.isObject else { throw CloudnError("Failed to parse the Xunlei sign-in response (HTTP \(r.status))") }
         return json
     }
 
-    /// 登录请求公共体（对齐官方 App 抓包字段）
+    /// Common sign-in request body (fields match the official app's captured traffic)
     static func baseBody(_ device: Device, clientVersion: String, sdkVersion: String, creditKey: String = "") -> [(String, OrderedJSON)] {
         [("protocolVersion", .string("301")), ("sequenceNo", .string(String(Int.random(in: 10_000_000...99_999_999)))),
          ("platformVersion", .string("10")), ("isCompressed", .string("0")), ("appid", .string("40")),
@@ -489,9 +489,9 @@ struct XunleiLogin: PasswordLogin {
     }
 }
 
-// MARK: - 蓝奏云优享版
+// MARK: - Lanzou Cloud Plus
 
-/// 蓝奏优享凭据（JSON 存储）：appToken + 设备 uuid + userId（取链的 downloadId 要用）
+/// Lanzou Plus credentials (stored as JSON): appToken + device uuid + userId (needed for the downloadId when fetching links)
 public struct ILanzouCredential: Equatable, Sendable {
     public var appToken: String
     public var uuid: String
@@ -509,39 +509,39 @@ public struct ILanzouCredential: Equatable, Sendable {
 
 struct ILanzouLogin: PasswordLogin {
     let client: HTTPClient
-    var accountHint: String { "蓝奏云优享版账号" }
+    var accountHint: String { "Lanzou Cloud Plus account" }
 
     func login(account: String, password: String) async throws -> String {
         let name = account.trimmed
-        guard !name.isEmpty, !password.isEmpty else { throw CloudnError("请输入蓝奏优享账号和密码") }
+        guard !name.isEmpty, !password.isEmpty else { throw CloudnError("Enter your Lanzou Plus account and password") }
         let base = "https://apis.ilanzou.com"
         let uuidURL = base + "/unproved/getUuid?" + ILanzouResolver.query(ILanzouResolver.commonParams(uuid: "", devModel: "chrome") + [("extra", "2")])
         let uuid = (try await client.send(.get(uuidURL, headers: ILanzouResolver.headers))).json?["uuid"].string ?? ""
-        guard ILanzouResolver.uuidRx.matches(uuid) else { throw CloudnError("蓝奏优享未返回有效设备标识，请稍后重试") }
+        guard ILanzouResolver.uuidRx.matches(uuid) else { throw CloudnError("Lanzou Plus returned no valid device ID; try again later") }
         let loginURL = base + "/unproved/login?" + ILanzouResolver.query(ILanzouResolver.commonParams(uuid: uuid, devModel: "chrome") + [("extra", "2")])
         let r = try await client.send(.postJSON(loginURL, ["loginName": name, "loginPwd": password], headers: ILanzouResolver.headers))
         guard let json = r.json, json.isObject else {
-            throw CloudnError(r.status == 409 ? "蓝奏优享的访问验证未通过，请稍后重试" : "蓝奏优享登录失败（HTTP \(r.status)）")
+            throw CloudnError(r.status == 409 ? "Lanzou Plus access verification failed; try again later" : "Lanzou Plus sign-in failed (HTTP \(r.status))")
         }
         guard json["code"].int == 200, case let token = json["data"]["appToken"].string, token.count >= 16 else {
-            throw CloudnError(json["msg"].string.nilIfBlank ?? "蓝奏优享登录失败，请检查账号密码")
+            throw CloudnError(json["msg"].string.nilIfBlank ?? "Lanzou Plus sign-in failed; check your account and password")
         }
         let info = await ILanzouResolver.accountInfo(appToken: token, uuid: uuid, client: client)
         return ILanzouCredential(appToken: token, uuid: uuid, userId: info?.userId ?? "").serialized
     }
 }
 
-// MARK: - 蓝奏云
+// MARK: - Lanzou Cloud
 
-/// accounts.woozooo.com 表单登录（可能先返回 acw_sc__v2 人机校验页）→ 中转地址下发 pc.woozooo.com 的登录 Cookie
+/// accounts.woozooo.com form sign-in (may first return an acw_sc__v2 CAPTCHA page) → a redirect URL issues the pc.woozooo.com login cookie
 struct LanzouLogin: PasswordLogin {
     let client: HTTPClient
-    var accountHint: String { "蓝奏云账号（手机号）" }
+    var accountHint: String { "Lanzou Cloud account (phone number)" }
     static let accounts = "https://accounts.woozooo.com/accounts.php"
 
     func login(account: String, password: String) async throws -> String {
         let name = account.trimmed
-        guard !name.isEmpty, !password.isEmpty else { throw CloudnError("请输入蓝奏云账号和密码") }
+        guard !name.isEmpty, !password.isEmpty else { throw CloudnError("Enter your Lanzou Cloud account and password") }
         var jar = CookieJar()
         let headers: [(String, String)] = [
             ("User-Agent", LanzouResolver.ua), ("Origin", "https://accounts.woozooo.com"),
@@ -555,22 +555,22 @@ struct LanzouLogin: PasswordLogin {
                                                     headers: headers + jar.header(for: Self.accounts)))
             jar.absorb(r)
             body = r.text
-            // 人机校验页：算出 acw_sc__v2 后重试
+            // CAPTCHA page: compute acw_sc__v2 and retry
             guard body.contains("arg1="), !body.contains("\"zt\""), let cookie = LanzouResolver.challengeCookie(body) else { break }
             jar.set("accounts.woozooo.com", "acw_sc__v2", cookie)
         }
-        guard let json = JSON(text: body), json.isObject else { throw CloudnError("蓝奏云登录失败，请稍后重试") }
-        guard json["zt"].string == "1" else { throw CloudnError(json["msgs"].string.nilIfBlank ?? "蓝奏云登录失败，请检查账号密码") }
+        guard let json = JSON(text: body), json.isObject else { throw CloudnError("Lanzou Cloud sign-in failed; try again later") }
+        guard json["zt"].string == "1" else { throw CloudnError(json["msgs"].string.nilIfBlank ?? "Lanzou Cloud sign-in failed; check your account and password") }
         let relay = json["msgs"].string
         if !relay.isEmpty { try await follow(relay, jar: &jar) }
-        // 再访问一次文件页：固定 PHPSESSID（vei 与该会话绑定）
+        // Visit the file page once more: pins PHPSESSID (vei is bound to that session)
         try await follow(LanzouAccount.filesPage, jar: &jar)
         let cookie = jar.cookieString(host: "pc.woozooo.com")
-        guard cookie.contains("ylogin"), cookie.contains("phpdisk_info") else { throw CloudnError("蓝奏云登录未获取到有效凭据，请重试") }
+        guard cookie.contains("ylogin"), cookie.contains("phpdisk_info") else { throw CloudnError("Lanzou Cloud sign-in got no valid credentials; try again") }
         return cookie
     }
 
-    /// 手动跟随跳转，逐跳收集 Set-Cookie（HTTPClient 不管理 Cookie，自动跳转会丢掉中间响应下发的 Cookie）
+    /// Follow redirects manually, collecting Set-Cookie at each hop (HTTPClient doesn't manage cookies, and automatic redirects would drop cookies issued by intermediate responses)
     private func follow(_ start: String, jar: inout CookieJar) async throws {
         var url = start
         for _ in 0..<8 {
@@ -582,7 +582,7 @@ struct LanzouLogin: PasswordLogin {
         }
     }
 
-    /// 按 host 保存的简易 Cookie 罐
+    /// Simple cookie jar stored per host
     struct CookieJar {
         var jar: [String: [String: String]] = [:]
 
@@ -605,13 +605,13 @@ struct LanzouLogin: PasswordLogin {
     }
 }
 
-/// 蓝奏云个人盘登录态：mydisk 文件页里能取到 uid / vei 才算有效
+/// Lanzou Cloud personal drive login state: only valid if uid / vei can be read from the mydisk file page
 public enum LanzouAccount {
     static let filesPage = "https://pc.woozooo.com/mydisk.php?item=files&action=index"
 
     public static func isValidCookie(_ cookie: String) -> Bool { cookie.contains("ylogin") && cookie.contains("phpdisk_info") }
 
-    /// 校验并返回 (uid, vei)
+    /// Validate and return (uid, vei)
     public static func loginParams(cookie: String, client: HTTPClient = .shared) async -> (uid: String, vei: String)? {
         guard isValidCookie(cookie),
               let r = try? await client.send(.get(filesPage, headers: [("Cookie", cookie), ("User-Agent", LanzouResolver.ua),

@@ -1,6 +1,6 @@
 # Translation progress (Chinese → English)
 
-**220 / 302 files done · 5502 / 8744 source lines (62.9%)**
+**223 / 302 files done · 5780 / 8744 source lines (66.1%)**
 
 Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATION.md](TRANSLATION.md).
 "Remaining" counts lines that still contain Chinese; a done file may keep some on purpose
@@ -72,7 +72,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Resolve/ResolveView.swift` | 159 | 159 | ⬜ todo |
 | `Cloudn/Views/Resolve/SaveToDriveView.swift` | 25 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/ShareBrowserModel.swift` | 45 | 2 | ✅ done |
-| `Cloudn/Views/Resolve/ShareBrowserView.swift` | 92 | 92 | ⬜ todo |
+| `Cloudn/Views/Resolve/ShareBrowserView.swift` | 92 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/SnifferView.swift` | 110 | 110 | ⬜ todo |
 | `Cloudn/Views/Resolve/TorrentView.swift` | 41 | 0 | ✅ done |
 | `Cloudn/Views/Resolve/VideoResultView.swift` | 90 | 0 | ✅ done |
@@ -107,14 +107,14 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/GuangYa.swift` | 90 | 2 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift` | 16 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/ILanzou.swift` | 53 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/Lanzou.swift` | 92 | 92 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/Lanzou.swift` | 92 | 10 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/OneDrive.swift` | 42 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift` | 41 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan115.swift` | 134 | 134 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift` | 27 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan123.swift` | 74 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift` | 22 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/PasswordLogin.swift` | 94 | 94 | ⬜ todo |
+| `CloudnKit/Sources/CloudnKit/Share/PasswordLogin.swift` | 94 | 2 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/PikPak.swift` | 95 | 95 | ⬜ todo |
 | `CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift` | 38 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/QuarkFamily.swift` | 86 | 1 | ✅ done |

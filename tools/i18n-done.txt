@@ -58,6 +58,7 @@ Cloudn/Views/Resolve/BookmarksView.swift
 Cloudn/Views/Resolve/Clipboard.swift
 Cloudn/Views/Resolve/SaveToDriveView.swift
 Cloudn/Views/Resolve/ShareBrowserModel.swift
+Cloudn/Views/Resolve/ShareBrowserView.swift
 Cloudn/Views/Resolve/TorrentView.swift
 Cloudn/Views/Resolve/VideoResultView.swift
 Cloudn/Views/Settings/AccentPicker.swift
@@ -85,11 +86,13 @@ CloudnKit/Sources/CloudnKit/Share/GoogleDriveAPI.swift
 CloudnKit/Sources/CloudnKit/Share/GuangYa.swift
 CloudnKit/Sources/CloudnKit/Share/GuangYaOffline.swift
 CloudnKit/Sources/CloudnKit/Share/ILanzou.swift
+CloudnKit/Sources/CloudnKit/Share/Lanzou.swift
 CloudnKit/Sources/CloudnKit/Share/OneDrive.swift
 CloudnKit/Sources/CloudnKit/Share/OneDriveGraph.swift
 CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123.swift
 CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift
+CloudnKit/Sources/CloudnKit/Share/PasswordLogin.swift
 CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift
 CloudnKit/Sources/CloudnKit/Share/QuarkFamily.swift
 CloudnKit/Sources/CloudnKit/Share/QuarkKouling.swift

@@ -59,26 +59,51 @@ struct SniffedMedia: Identifiable, Equatable {
 /// Good for sites without dedicated support; sites using MSE segmented playback (blob: URLs) can't be caught as whole files,
 /// but you can "Record Stream": the data the page feeds to its player is saved while it plays.
 struct SnifferView: View {
+    private let url: String
+    private var demo: SnifferBrowser?
+    @State private var session: BrowserSession?
+
+    init(url: String) { self.url = url }
+
+    #if DEBUG
+    init(browser: SnifferBrowser) {
+        url = browser.currentURL
+        demo = browser
+    }
+    #endif
+
+    var body: some View {
+        ZStack {
+            if let session {
+                SnifferPage(browser: session.browser, session: session)
+                    .id(session.tabs.selected)
+            } else {
+                ProgressView()
+            }
+        }
+        .sheet(isPresented: Binding(get: { session?.showingTabs ?? false },
+                                    set: { session?.showingTabs = $0 })) {
+            if let session { BrowserTabsView(session: session) }
+        }
+        .onAppear { if session == nil { session = BrowserSession(url: url, demo: demo) } }
+        .onDisappear {
+            session?.shutdown()
+            session = nil
+        }
+    }
+}
+
+private struct SnifferPage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @State private var browser: SnifferBrowser
+    @Bindable var browser: SnifferBrowser
+    let session: BrowserSession
     /// URLs being prepared for download (fetching cookies takes a moment): double taps don't queue twice
     @State private var enqueuing = Set<String>()
     /// Address bar text while editing; shows the current page URL otherwise
     @State private var address = ""
     @State private var showingHistory = false
     @FocusState private var addressFocused: Bool
-
-    init(url: String) {
-        _browser = State(initialValue: SnifferBrowser(url: url))
-    }
-
-    #if DEBUG
-    /// Screenshot mode: uses a browser preloaded with demo results
-    init(browser: SnifferBrowser) {
-        _browser = State(initialValue: browser)
-    }
-    #endif
 
     var body: some View {
         NavigationStack {
@@ -97,6 +122,19 @@ struct SnifferView: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Close") { dismiss() }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            addressFocused = false
+                            session.showingTabs = true
+                        } label: {
+                            Text("\(session.tabs.pages.count)").font(.caption.bold())
+                                .frame(minWidth: 23, minHeight: 23)
+                                .overlay(RoundedRectangle(cornerRadius: 5).stroke(lineWidth: 1.6))
+                        }
+                        .accessibilityLabel("Tabs")
+                        .accessibilityValue("\(session.tabs.pages.count)")
+                        .disabled(browser.recording || browser.savingRecording)
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
@@ -131,8 +169,8 @@ struct SnifferView: View {
         }
         // A light haptic the first time media is found (the bottom button goes from gray to lit)
         .sensoryFeedback(.success, trigger: browser.medias.isEmpty) { wasEmpty, isEmpty in wasEmpty && !isEmpty }
-        // Still recording when the sniffer closes: discard (saving in progress is unaffected), and fully stop the web page and background probing
-        .onDisappear { browser.shutdown() }
+        .onChange(of: browser.currentURL) { _, _ in session.remember(browser) }
+        .onChange(of: browser.title) { _, _ in session.remember(browser) }
     }
 
     private var adBlockControls: some View {
@@ -567,9 +605,17 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         applyAdRules()
     }
 
-    // Install before the first request. Keep the same web view, script handlers
-    // and download state even if WebKit cannot compile the local rules.
+    @ObservationIgnored private var appliedBlocking = false
+    @ObservationIgnored private var appliedExceptions = Set<String>()
+
+    func syncAdRules() {
+        if appliedBlocking != blocksAds || appliedExceptions != adExceptions { applyAdRules() }
+    }
+
+    // Install before the first request without replacing the web view or its handlers.
     private func applyAdRules() {
+        appliedBlocking = blocksAds
+        appliedExceptions = adExceptions
         updatingRules = true
         let startingURL = currentURL
         let finish: (WKContentRuleList?) -> Void = { [weak self] list in

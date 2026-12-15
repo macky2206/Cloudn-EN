@@ -15,7 +15,8 @@ Cloudn is an open-source iOS app ([source code](https://github.com/mengangs/Clou
 - **Sign-in credentials** (cookies, access tokens and refresh tokens) for accounts you sign in to within Cloudn are stored only in the iOS Keychain and are never sent to the developer or any third party. Signing out removes them.
 - **Downloaded files, bookmarks, recent history and settings** stay in the app's sandbox on your device and are deleted with the app.
 - **Browsing history** is enabled by default. The built-in browser stores the titles, full URLs (which may contain search terms or private links) and visit times of up to 100 distinct pages locally. Under More → History, you can stop saving new pages, swipe to remove individual entries or clear the list. Clearing this list leaves cookies, website data, bookmarks and Resolve recents intact.
-- **Diagnostic logs** are kept on the device for troubleshooting and leave it only if you explicitly copy and share them. They do not contain passwords or tokens.
+- **Open tabs** are saved locally, including page titles, full addresses and the selected tab, even when browsing history is off. Use the numbered tabs button to close individual tabs or choose Close All. Reopening the browser reloads the selected page.
+- **Diagnostic logs** are kept on the device for troubleshooting and leave it only if you explicitly copy and share them. Download addresses may contain private links. Review logs before sharing.
 
 ### 2. Communication with third parties
 

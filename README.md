@@ -112,7 +112,9 @@ Watermark-free videos and original-resolution images, with Live Photos, animated
 
 **Browser ad blocking** is on by default. It filters third-party scripts, images and styles from a local list of ad networks. It leaves media and streaming requests alone, so some video ads may still play. If a player needs a blocked script, choose **More → Allow Ads on [hostname]**. Cloudn remembers that exact host on this device and reloads the page. Switch the same option off to restore blocking, or use **Block Ads** to change the global setting. Finish recording before changing either setting. In **Settings → Ad Blocker → Website Exceptions**, enter a hostname or paste a link to add a site. Tap the minus button or swipe left to remove one.
 
-**More → History** lets you search and reopen the last 100 distinct pages in the built-in browser. Swipe left to delete one, use **Clear All** to remove every entry, or turn off **Save Browsing History**. Resolve recents and bookmarks are separate.
+**Tabs** are available from the numbered button next to More. Choose **New Tab** to open another page, tap a tab to switch, or use **Close All** to start fresh. Closing the browser saves your open tabs and selection. Reopening loads the selected page first. Websites cannot create tabs through this control. Finish recording before switching tabs.
+
+**More → History** lets you search and reopen the last 100 distinct pages in the built-in browser. Swipe left to delete one, use **Clear All** to remove every entry, or turn off **Save Browsing History**. Open tabs, Resolve recents and bookmarks are separate.
 
 ### Downloads
 

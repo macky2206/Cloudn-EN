@@ -26,6 +26,16 @@
       ],
       "versions": [
         {
+          "version": "1.4.5",
+          "buildVersion": "18",
+          "date": "2026-12-15T03:28:01Z",
+          "localizedDescription": "# Cloudn EN 1.4.5\n\nBuild 18 adds browsing history, ad blocking and bookmarks to the built-in browser.\n\n## Browser\n\n- Open **More → History** to search and revisit the last 100 distinct pages. History is saved on your device by default. Swipe to delete a page, clear the list or turn off **Save Browsing History**.\n- **Block Ads** filters third-party scripts, images and styles from known ad networks. Some video ads may still play. If a player stops working, choose **More → Allow Ads** for that site.\n- Manage allowed sites under **Settings → Ad Blocker → Website Exceptions**. Paste a link or enter a hostname. Each exception applies to that exact hostname.\n- Bookmark pages, open web bookmarks from Resolve, share a link or return home. Stop and reload are now in the address bar.\n\n## Fixes\n\n- Searches such as “C++” now retain plus signs.\n- Updated the English Douyin sign-in instructions and 123Pan sign-in error.\n\n## Installation\n\nAdd `https://raw.githubusercontent.com/macky2206/Cloudn-EN/main/altstore.json` as a source in AltStore or SideStore, or download and sign `Cloudn-v1.4.5.ipa`. Requires iOS 17 or later.",
+          "downloadURL": "https://github.com/macky2206/Cloudn-EN/releases/download/v1.4.5/Cloudn-v1.4.5.ipa",
+          "size": 9131923,
+          "sha256": "53f5a7dc26145d09b12b89074369419759aaeb89c4cd7758e10c5cd061571135",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4.4",
           "buildVersion": "17",
           "date": "2026-12-15T02:26:33Z",

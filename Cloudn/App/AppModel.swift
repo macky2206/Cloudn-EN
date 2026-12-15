@@ -23,6 +23,7 @@ final class AppModel {
     let settings: AppSettings
     let accounts: AccountStore
     let bookmarks: BookmarkStore
+    var browserHistory: BrowserHistory
     let downloads: DownloadStore
     let uploads: UploadStore
     let torrents: TorrentFetchStore
@@ -75,6 +76,7 @@ final class AppModel {
         if demo != nil { ScreenshotMode.accountsLoaded() }
         #endif
         bookmarks = BookmarkStore(directory: support)
+        browserHistory = BrowserHistory(directory: support)
         resolvers = ShareResolvers(credentials: accounts.vault, options: settings.resolverOptions)
         uploads = UploadStore(resolvers: resolvers)
         videoService = VideoParseService(credentials: accounts.vault, webExtractor: HeadlessWebExtractor())

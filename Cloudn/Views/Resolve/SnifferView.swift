@@ -66,6 +66,7 @@ struct SnifferView: View {
     @State private var enqueuing = Set<String>()
     /// Address bar text while editing; shows the current page URL otherwise
     @State private var address = ""
+    @State private var showingHistory = false
     @FocusState private var addressFocused: Bool
 
     init(url: String) {
@@ -104,6 +105,9 @@ struct SnifferView: View {
                                 Label("Home", systemImage: "house")
                             }
                             pageActions
+                            Button { showingHistory = true } label: {
+                                Label("History", systemImage: "clock.arrow.circlepath")
+                            }
                             Menu {
                                 ForEach(app.bookmarks.bookmarks.filter { BrowserAddress.webURL($0.text) != nil }) { bookmark in
                                     Button { browser.navigate(bookmark.text) } label: {
@@ -121,6 +125,9 @@ struct SnifferView: View {
                 }
                 .sheet(isPresented: $browser.showingList) { mediaList.presentationDetents([.medium, .large]) }
                 .sheet(isPresented: $browser.showingRecorder) { recorderSheet.presentationDetents([.medium, .large]) }
+                .sheet(isPresented: $showingHistory) {
+                    BrowserHistoryView { browser.navigate($0) }
+                }
         }
         // A light haptic the first time media is found (the bottom button goes from gray to lit)
         .sensoryFeedback(.success, trigger: browser.medias.isEmpty) { wasEmpty, isEmpty in wasEmpty && !isEmpty }
@@ -834,6 +841,9 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         refreshState()
+        if settings.saveBrowserHistory, !isShutDown, let url = webView.url {
+            AppModel.shared.browserHistory.record(url.absoluteString, title: title)
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

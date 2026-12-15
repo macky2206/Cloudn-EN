@@ -40,6 +40,9 @@ final class AppSettings {
     var clipboardHint: Bool {
         didSet { defaults.set(clipboardHint, forKey: "clipboardHint") }
     }
+    var saveBrowserHistory: Bool {
+        didSet { defaults.set(saveBrowserHistory, forKey: "browser.saveHistory") }
+    }
     var blocksAds: Bool {
         didSet { defaults.set(blocksAds, forKey: "browser.blocksAds") }
     }
@@ -149,6 +152,7 @@ final class AppSettings {
             "maxConcurrentTasks": 3,
             "clipboardHint": true,
             "browser.blocksAds": true,
+            "browser.saveHistory": true,
             "autoSaveToPhotos": false,
             "notifyOnFinish": true,
             "retryCount": 3,
@@ -167,6 +171,7 @@ final class AppSettings {
         exportFolderBookmark = defaults.data(forKey: "exportFolderBookmark")
         clipboardHint = defaults.bool(forKey: "clipboardHint")
         blocksAds = defaults.bool(forKey: "browser.blocksAds")
+        saveBrowserHistory = defaults.bool(forKey: "browser.saveHistory")
         adExceptions = Set(defaults.stringArray(forKey: "browser.adExceptions") ?? [])
         autoSaveToPhotos = defaults.bool(forKey: "autoSaveToPhotos")
         notifyOnFinish = defaults.bool(forKey: "notifyOnFinish")

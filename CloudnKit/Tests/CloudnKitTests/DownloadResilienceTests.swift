@@ -367,6 +367,11 @@ final class DownloadResilienceTests: XCTestCase {
         XCTAssertEqual(disguised.data, three)
         XCTAssertFalse(disguised.truncated)
 
+        let largePrefix = Data(repeating: 0, count: 80_000)
+        XCTAssertEqual(HLSTransfer.alignTS(largePrefix + three)?.data, three)
+        XCTAssertNil(HLSTransfer.alignTS(largePrefix + Data(packet)))
+        XCTAssertTrue(HLSTransfer.isErrorPage(Data(" \n<HTML>Not found".utf8)))
+
         let cut = try XCTUnwrap(HLSTransfer.alignTS(three + Data(packet.prefix(50))))
         XCTAssertEqual(cut.data, three)
         XCTAssertTrue(cut.truncated)

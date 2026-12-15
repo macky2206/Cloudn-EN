@@ -108,6 +108,27 @@ final class DownloadEngineTests: XCTestCase {
         XCTAssertEqual(item.segmentsTotal, 5)
     }
 
+    func testHLSRefreshesMissingAndInvalidSegments() async throws {
+        let engine = makeEngine(connections: 1)
+        for name in ["expired", "error-page"] {
+            let id = await engine.enqueue(DownloadRequest(url: "\(server!)/hls/\(name).m3u8", fileName: "\(name).mp4", kind: .hls))
+            let item = try await wait(engine, id, for: .completed)
+            let data = try Data(contentsOf: XCTUnwrap(engine.fileURL(for: item)))
+            XCTAssertEqual(data.count, 10 * 188)
+            XCTAssertEqual(data.dropFirst().first, 2, "Old segment zero must not survive the changed playlist")
+            XCTAssertEqual(data.last, 3)
+            XCTAssertEqual(item.segmentsDone, 2)
+        }
+    }
+
+    func testHLSDoesNotSavePermanentErrorPage() async throws {
+        let engine = makeEngine(connections: 1)
+        let id = await engine.enqueue(DownloadRequest(url: "\(server!)/hls/always-bad.m3u8", fileName: "bad.mp4", kind: .hls))
+        let item = try await wait(engine, id, for: .failed)
+        XCTAssertTrue(item.errorMessage?.contains("segment 2") == true)
+        XCTAssertNil(engine.fileURL(for: item))
+    }
+
     func testForbiddenFailsWithMessage() async throws {
         let engine = makeEngine()
         let id = await engine.enqueue(DownloadRequest(url: "\(server!)/forbidden", fileName: "x"))

@@ -55,6 +55,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "Content-Range": f"bytes {start}-{end}/{len(data)}", "Accept-Ranges": "bytes",
                     "Content-Type": "application/octet-stream"})
             return self.send_bytes(200, data, {"Content-Type": "application/octet-stream"})
+        if path in ("/hls/expired.m3u8", "/hls/error-page.m3u8", "/hls/always-bad.m3u8"):
+            # A revalidated playlist replaces stale CDN URLs. Also change
+            # segment zero to exercise resuming across a shifted playlist.
+            fresh = self.headers.get("Cache-Control") == "no-cache"
+            first, second = "seg0.ts", "missing.ts" if path == "/hls/expired.m3u8" else "error.ts"
+            if fresh and path != "/hls/always-bad.m3u8":
+                first, second = "seg2.ts", "seg3.ts"
+            return self.send_bytes(200, f"#EXTM3U\n#EXTINF:4,\n{first}\n#EXTINF:4,\n{second}\n#EXT-X-ENDLIST\n".encode())
+        if path == "/hls/error.ts":
+            return self.send_bytes(200, b"<!doctype html><html>Expired</html>")
         if path == "/hls/master.m3u8":
             body = b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=100000\nlow.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=900000\nmedia.m3u8\n"
             return self.send_bytes(200, body, {"Content-Type": "application/vnd.apple.mpegurl"})

@@ -213,6 +213,7 @@ struct HLSTransfer {
 
     private struct StaleSegment: LocalizedError {
         let message: String
+        var retryAlone = false
         var errorDescription: String? { message }
     }
 
@@ -242,7 +243,9 @@ struct HLSTransfer {
         guard !playlist.segments.isEmpty else { throw TransferError("The playlist has no segments") }
         if playlist.isDRMProtected { throw TransferError(M3U8.drmMessage, permanent: true) }
         var audioPlaylist: M3U8?
-        if let audioURL, let list = try? await load(audioURL), !list.segments.isEmpty {
+        if let audioURL {
+            let list = try await load(audioURL, variant: true)
+            guard !list.segments.isEmpty else { throw TransferError("The audio playlist has no segments") }
             if list.isDRMProtected { throw TransferError(M3U8.drmMessage, permanent: true) }
             audioPlaylist = list
         }
@@ -369,14 +372,26 @@ struct HLSTransfer {
         // Plain TS segments (no fMP4 init segment, no audio-only / fMP4 file types): each one is checked and cleaned before it's kept
         let ts = playlist.mapURL == nil
         let pending = segments.indices.filter { $0 >= state.count && !fm.fileExists(atPath: segmentURL($0, in: dir).path) }
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            var iterator = pending.makeIterator()
-            for _ in 0..<max(1, min(connections, 6, pending.count)) {
-                guard let i = iterator.next() else { break }
-                group.addTask { try await self.fetchSegment(i, segments[i], keys: keys, dir: dir, ts: ts) }
+        let width = refreshed ? 1 : max(1, min(connections, 6, pending.count))
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                var iterator = pending.makeIterator()
+                for _ in 0..<width {
+                    guard let i = iterator.next() else { break }
+                    group.addTask { try await self.fetchSegment(i, segments[i], keys: keys, dir: dir, ts: ts) }
+                }
+                while try await group.next() != nil {
+                    if let i = iterator.next() { group.addTask { try await self.fetchSegment(i, segments[i], keys: keys, dir: dir, ts: ts) } }
+                }
             }
-            while try await group.next() != nil {
-                if let i = iterator.next() { group.addTask { try await self.fetchSegment(i, segments[i], keys: keys, dir: dir, ts: ts) } }
+        } catch let error as StaleSegment where error.retryAlone && !refreshed && retryCount > 0 {
+            // Some servers answer concurrent requests with successful HTTP status
+            // but non-media bodies. Drain the group before retrying the original
+            // segment URLs, as the playlist itself may no longer be available.
+            try await RetryPolicy.sleep(attempt: 1)
+            for i in pending where !fm.fileExists(atPath: segmentURL(i, in: dir).path) {
+                try Task.checkCancellation()
+                try await fetchSegment(i, segments[i], keys: keys, dir: dir, ts: ts, serial: true)
             }
         }
 
@@ -445,9 +460,13 @@ struct HLSTransfer {
         dir.appendingPathComponent(String(format: "seg_%05d.bin", i))
     }
 
-    private func fetchSegment(_ index: Int, _ segment: M3U8.Segment, keys: [String: Data], dir: URL, ts: Bool) async throws {
+    private func fetchSegment(_ index: Int, _ segment: M3U8.Segment, keys: [String: Data], dir: URL, ts: Bool, serial: Bool = false) async throws {
         var attempt = 0
         var requestHeaders = self.requestHeaders
+        if serial || refreshed {
+            requestHeaders.removeAll { ["cache-control", "accept-encoding"].contains($0.0.lowercased()) }
+            requestHeaders += [("Cache-Control", "no-cache"), ("Accept-Encoding", "identity")]
+        }
         if let range = segment.range { requestHeaders.append(("Range", range.header)) }
         while true {
             do {
@@ -460,7 +479,7 @@ struct HLSTransfer {
                 }
                 try await limiter?.throttleAsync(r.body.count)
                 if r.body.isEmpty || Self.isErrorPage(r.body) {
-                    throw StaleSegment(message: "The server returned an empty response or an error page for segment \(index + 1). Reopen the video to get a fresh playlist.")
+                    throw StaleSegment(message: "The server returned an empty response or an error page for segment \(index + 1) (\(r.body.count) bytes).", retryAlone: true)
                 }
                 var data = try Self.slice(r.body, status: r.status, range: segment.range)
                 if let key = segment.key {
@@ -470,7 +489,8 @@ struct HLSTransfer {
                 if ts && Self.looksLikeTS(segment.url) {
                     // An error page, a cut-off body or a fake image header saved as a segment shows up as a broken spot in the video
                     guard let aligned = Self.alignTS(data) else {
-                        throw StaleSegment(message: "Segment \(index + 1) isn't valid MPEG-TS data. Reopen the video or try a different quality.")
+                        let type = Self.responseKind(data, contentType: r.header("Content-Type"))
+                        throw StaleSegment(message: "Segment \(index + 1) isn't valid MPEG-TS data (HTTP \(r.status), \(type), \(data.count) bytes).", retryAlone: true)
                     }
                     if aligned.truncated { throw TransferError("Video segment \(index + 1) arrived incomplete") }
                     data = aligned.data
@@ -480,7 +500,7 @@ struct HLSTransfer {
                 try data.write(to: segmentURL(index, in: dir), options: .atomic)
                 progress.segmentFinished(bytes: Int64(data.count))
                 return
-            } catch let e as StaleSegment where !refreshed {
+            } catch let e as StaleSegment where !refreshed && (!serial || !e.retryAlone) {
                 throw e
             } catch let e as TransferError where e.permanent {
                 throw e
@@ -488,11 +508,26 @@ struct HLSTransfer {
                 if Task.isCancelled { throw CancellationError() }
                 if DiskSpace.isOutOfSpace(error) { throw TransferError(DiskSpace.writeFailedMessage, permanent: true) }
                 attempt += 1
-                let retries = refreshed && error is StaleSegment ? retryCount - 1 : retryCount
+                let retries = error is StaleSegment ? retryCount - 1 : retryCount
                 if attempt > retries { throw error }
                 // Exponential backoff (capped at 30 seconds); follow Retry-After for 429 / 503 when present
                 try await RetryPolicy.sleep(attempt: attempt, retryAfter: (error as? TransferError)?.retryAfter)
             }
+        }
+    }
+
+    /// Describe an unexpected response without logging the address or body.
+    static func responseKind(_ data: Data, contentType: String?) -> String {
+        if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "PNG" }
+        if data.starts(with: [0xFF, 0xD8, 0xFF]) { return "JPEG" }
+        if data.starts(with: "ID3".utf8) { return "ID3" }
+        if data.starts(with: "#EXTM3U".utf8) { return "playlist" }
+        let box = String(decoding: data.dropFirst(4).prefix(4), as: UTF8.self)
+        if ["ftyp", "styp", "moof", "mdat"].contains(box) { return "MP4" }
+        let mime = contentType?.split(separator: ";").first?.lowercased() ?? ""
+        switch mime {
+        case "text/plain", "application/json", "video/mp2t", "application/octet-stream", "video/mp4": return mime
+        default: return "unknown format"
         }
     }
 
@@ -515,6 +550,22 @@ struct HLSTransfer {
         // Large image/metadata prefixes can exceed 64 KiB. Require a sustained
         // sync pattern so an incidental 0x47 near the end can't pass as video.
         for k in bytes.indices where bytes[k] == 0x47 {
+            // M2TS adds a four-byte timestamp before each packet. Some feeds
+            // instead include sixteen parity bytes after each TS packet.
+            for stride in [192, 204] {
+                let prefix = stride == 192 ? 4 : 0
+                let length = bytes.count - k + prefix
+                guard k >= prefix, length >= 3 * stride, length % stride == 0,
+                      bytes[k + stride] == 0x47 else { continue }
+                let count = length / stride
+                guard (2..<count).allSatisfy({ bytes[k + $0 * stride] == 0x47 }) else { continue }
+                var output = Data(capacity: count * packet)
+                for i in 0..<count {
+                    let offset = k + i * stride
+                    output.append(contentsOf: bytes[offset..<offset + packet])
+                }
+                return (output, false)
+            }
             let packets = (bytes.count - k) / packet
             guard packets >= 3 || (k == 0 && packets > 0 && bytes.count % packet == 0),
                   (1..<min(packets, 8)).allSatisfy({ bytes[k + $0 * packet] == 0x47 }) else { continue }

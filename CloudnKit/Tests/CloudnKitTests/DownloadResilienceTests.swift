@@ -361,6 +361,14 @@ final class DownloadResilienceTests: XCTestCase {
         let clean = try XCTUnwrap(HLSTransfer.alignTS(three))
         XCTAssertEqual(clean.data, three)
         XCTAssertFalse(clean.truncated)
+        let m2ts = [UInt8](repeating: 0, count: 4) + packet
+        let parity = packet + [UInt8](repeating: 0, count: 16)
+        for wrapped in [m2ts, parity] {
+            let aligned = try XCTUnwrap(HLSTransfer.alignTS(Data(wrapped + wrapped + wrapped)))
+            XCTAssertEqual(aligned.data, three)
+            XCTAssertFalse(aligned.truncated)
+        }
+        XCTAssertEqual(HLSTransfer.responseKind(Data("busy".utf8), contentType: "text/plain; charset=utf-8"), "text/plain")
 
         let fakePNG: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + [UInt8](repeating: 0, count: 60)
         let disguised = try XCTUnwrap(HLSTransfer.alignTS(Data(fakePNG) + three))

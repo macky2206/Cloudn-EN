@@ -55,6 +55,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "Content-Range": f"bytes {start}-{end}/{len(data)}", "Accept-Ranges": "bytes",
                     "Content-Type": "application/octet-stream"})
             return self.send_bytes(200, data, {"Content-Type": "application/octet-stream"})
+        if path == "/hls/burst.m3u8":
+            if self.headers.get("Cache-Control") == "no-cache":
+                return self.send_bytes(404, b"playlist expired")
+            lines = ["#EXTM3U"] + [f"#EXTINF:4,\nburst{i}.ts" for i in range(10)] + ["#EXT-X-ENDLIST"]
+            return self.send_bytes(200, "\n".join(lines).encode())
+        m = re.match(r"^/hls/burst(\d+)\.ts$", path)
+        if m:
+            i = int(m.group(1))
+            if i in (4, 7) and self.headers.get("Accept-Encoding") != "identity":
+                return self.send_bytes(200, b"busy", {"Content-Type": "text/plain"})
+            return self.send_bytes(200, (bytes([0x47]) + bytes([i]) * 187) * 5)
         if path in ("/hls/expired.m3u8", "/hls/error-page.m3u8", "/hls/always-bad.m3u8"):
             # A revalidated playlist replaces stale CDN URLs. Also change
             # segment zero to exercise resuming across a shifted playlist.

@@ -121,6 +121,22 @@ final class DownloadEngineTests: XCTestCase {
         }
     }
 
+    func testHLSRetriesBadBodiesBeforeReloadingExpiredPlaylist() async throws {
+        let engine = makeEngine()
+        let id = await engine.enqueue(DownloadRequest(url: "\(server!)/hls/burst.m3u8", fileName: "burst.mp4", kind: .hls))
+        let item = try await wait(engine, id, for: .completed)
+        let data = try Data(contentsOf: XCTUnwrap(engine.fileURL(for: item)))
+        var expected = Data()
+        for i in 0..<10 {
+            for _ in 0..<5 {
+                expected.append(0x47)
+                expected.append(Data(repeating: UInt8(i), count: 187))
+            }
+        }
+        XCTAssertEqual(data, expected)
+        XCTAssertEqual(item.segmentsDone, 10)
+    }
+
     func testHLSDoesNotSavePermanentErrorPage() async throws {
         let engine = makeEngine(connections: 1)
         let id = await engine.enqueue(DownloadRequest(url: "\(server!)/hls/always-bad.m3u8", fileName: "bad.mp4", kind: .hls))

@@ -194,6 +194,20 @@ struct RangeTransfer {
         return (total, true)
     }
 
+    /// A 206 must start exactly where this segment continues and belong to a file of the planned size:
+    /// otherwise the bytes land at the wrong place (a CDN rounding the range) or come from a different file (a mirror / refreshed link), and the video breaks at that point
+    static func rangeProblem(_ contentRange: String?, offset: Int64, total: Int64) -> String? {
+        guard let contentRange else { return nil }
+        let spec = contentRange.lowercased().replacingOccurrences(of: "bytes", with: "").trimmed
+        let parts = spec.split(separator: "/", maxSplits: 1)
+        guard let first = parts.first, let start = first.split(separator: "-").first.flatMap({ Int64(String($0).trimmed) }) else { return nil }
+        if start != offset { return "The server sent the wrong part of the file" }
+        if parts.count == 2, let size = Int64(String(parts[1]).trimmed), total > 0, size != total {
+            return "The file at this link changed (different size)"
+        }
+        return nil
+    }
+
     /// Probe without Range: only 200 + Content-Length counts (not a web page); otherwise the length is unknown and it downloads as a whole
     static func plainTotal(status: Int, headers: [String: String]) -> Int64 {
         if (headers["content-type"] ?? "").lowercased().contains("text/html") { return -1 }
@@ -391,6 +405,10 @@ struct RangeTransfer {
                 }
                 guard r.status == 200 || r.status == 206 else {
                     failure = TransferError(status: r.status, retryAfter: RetryPolicy.parseRetryAfter(r.headers["retry-after"]))
+                    return false
+                }
+                if r.status == 206, let problem = Self.rangeProblem(r.headers["content-range"], offset: offset, total: self.progress.total) {
+                    failure = TransferError(problem)
                     return false
                 }
                 return true

@@ -101,9 +101,10 @@ final class DownloadEngineTests: XCTestCase {
         let item = try await wait(engine, id, for: .completed)
         XCTAssertEqual(item.outputPath, "v.ts")
         let data = try Data(contentsOf: engine.fileURL(for: item)!)
-        XCTAssertEqual(data.count, 5000)
-        XCTAssertEqual(data[0], 0)
-        XCTAssertEqual(data[4999], 4)
+        XCTAssertEqual(data.count, 5 * 5 * 188)
+        XCTAssertEqual(data[0], 0x47)
+        XCTAssertEqual(data[1], 0)
+        XCTAssertEqual(data[data.count - 1], 4)
         XCTAssertEqual(item.segmentsTotal, 5)
     }
 

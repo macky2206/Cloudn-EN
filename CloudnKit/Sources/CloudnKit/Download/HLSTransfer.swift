@@ -305,15 +305,17 @@ struct HLSTransfer {
             keys[uri] = r.body
         }
 
+        // Plain TS segments (no fMP4 init segment, no audio-only / fMP4 file types): each one is checked and cleaned before it's kept
+        let ts = playlist.mapURL == nil
         let pending = segments.indices.filter { $0 >= state.count && !fm.fileExists(atPath: segmentURL($0, in: dir).path) }
         try await withThrowingTaskGroup(of: Void.self) { group in
             var iterator = pending.makeIterator()
             for _ in 0..<max(1, min(connections, 6, pending.count)) {
                 guard let i = iterator.next() else { break }
-                group.addTask { try await self.fetchSegment(i, segments[i], keys: keys, dir: dir) }
+                group.addTask { try await self.fetchSegment(i, segments[i], keys: keys, dir: dir, ts: ts) }
             }
             while try await group.next() != nil {
-                if let i = iterator.next() { group.addTask { try await self.fetchSegment(i, segments[i], keys: keys, dir: dir) } }
+                if let i = iterator.next() { group.addTask { try await self.fetchSegment(i, segments[i], keys: keys, dir: dir, ts: ts) } }
             }
         }
 
@@ -375,7 +377,7 @@ struct HLSTransfer {
         dir.appendingPathComponent(String(format: "seg_%05d.bin", i))
     }
 
-    private func fetchSegment(_ index: Int, _ segment: M3U8.Segment, keys: [String: Data], dir: URL) async throws {
+    private func fetchSegment(_ index: Int, _ segment: M3U8.Segment, keys: [String: Data], dir: URL, ts: Bool) async throws {
         var attempt = 0
         var requestHeaders = headers.sortedPairs
         if let range = segment.range { requestHeaders.append(("Range", range.header)) }
@@ -390,6 +392,12 @@ struct HLSTransfer {
                 if let key = segment.key {
                     guard key.method == "AES-128", let k = keys[key.uri] else { throw TransferError("Unsupported encryption method \(key.method)") }
                     data = try Self.decrypt(data, key: k, iv: key.iv ?? Self.sequenceIV(segment.sequence))
+                }
+                if ts && Self.looksLikeTS(segment.url) {
+                    // An error page, a cut-off body or a fake image header saved as a segment shows up as a broken spot in the video
+                    guard let aligned = Self.alignTS(data) else { throw TransferError("A video segment isn't valid video data") }
+                    if aligned.truncated && attempt < retryCount { throw TransferError("A video segment arrived incomplete") }
+                    data = aligned.data
                 }
                 // A paused round doesn't write to disk anymore; atomic writes use their own unique temp file, so two rounds never write the same .tmp on quick pause / resume
                 if Task.isCancelled { throw CancellationError() }
@@ -407,6 +415,26 @@ struct HLSTransfer {
                 try await RetryPolicy.sleep(attempt: attempt, retryAfter: (error as? TransferError)?.retryAfter)
             }
         }
+    }
+
+    /// Segment file types that aren't TS (audio-only, fMP4, subtitles): left as they are
+    static func looksLikeTS(_ url: String) -> Bool {
+        let ext = ((URL(string: url)?.path ?? "") as NSString).pathExtension.lowercased()
+        return !["aac", "mp3", "ac3", "ec3", "eac3", "m4s", "mp4", "m4a", "m4v", "cmfv", "cmfa", "vtt", "webvtt"].contains(ext)
+    }
+
+    /// Find where 188-byte TS packets start (some CDNs put a fake PNG/JPEG header in front) and drop a partial packet at the end.
+    /// nil when no run of packets is found (an error page, not video); truncated when the end was cut off
+    static func alignTS(_ data: Data) -> (data: Data, truncated: Bool)? {
+        let bytes = [UInt8](data)
+        let packet = 188
+        for k in 0..<min(bytes.count, 64 * 1024) where bytes[k] == 0x47 {
+            let packets = (bytes.count - k) / packet
+            guard packets > 0, (0..<min(packets, 3)).allSatisfy({ bytes[k + $0 * packet] == 0x47 }) else { continue }
+            let whole = packets * packet
+            return (Data(bytes[k ..< k + whole]), bytes.count - k != whole)
+        }
+        return nil
     }
 
     static func sequenceIV(_ sequence: Int) -> Data {

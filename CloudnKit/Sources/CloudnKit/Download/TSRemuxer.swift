@@ -502,7 +502,11 @@ final class VideoTrackBuilder {
                 if isKeyframe(pending[r.lowerBound]) { keyframe = true }
                 kept.append(r)
             case .parameterSet(let kind):
-                if !storeParameterSet(kind, Array(pending[r])) { kept.append(r) }
+                if !storeParameterSet(kind, Array(pending[r])) {
+                    // New settings midway (often inserted ads at another resolution): one MP4 sample description can't hold them, and players show garbage after that point; the engine keeps the original TS instead
+                    if started { throw TransferError("The video changes its encoding settings midway; keeping the original TS so it plays correctly") }
+                    kept.append(r)
+                }
             }
         }
         if !started {

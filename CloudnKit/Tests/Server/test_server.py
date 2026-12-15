@@ -66,7 +66,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.send_bytes(200, ("\n".join(lines) + "\n").encode())
         m = re.match(r"^/hls/seg(\d+)\.ts$", path)
         if m:
-            return self.send_bytes(200, bytes([int(m.group(1))]) * 1000)
+            # 5 TS packets (sync byte 0x47 + segment number) per segment
+            return self.send_bytes(200, (bytes([0x47]) + bytes([int(m.group(1))]) * 187) * 5)
         if path == "/1/clouddrive/share/sharepage/detail":
             q = self.path
             assert "stoken=ST%2B%2F%3D" in q, q

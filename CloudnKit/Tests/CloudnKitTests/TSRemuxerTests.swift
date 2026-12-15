@@ -279,6 +279,22 @@ final class TSRemuxerTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: out.path))
     }
 
+    /// A new SPS after the video started (an ad at another resolution) can't go into one MP4 sample description: remux refuses, so the engine keeps the TS
+    func testRemuxRefusesChangedParameterSets() throws {
+        var bytes = Self.makeTS(video: true, audio: true)
+        let sps = Self.baselineSPS
+        var hits: [Int] = []
+        var i = 0
+        while i + sps.count <= bytes.count {
+            if Array(bytes[i ..< i + sps.count]) == sps { hits.append(i); i += sps.count } else { i += 1 }
+        }
+        XCTAssertEqual(hits.count, 2)
+        bytes[hits[1] + 3] ^= 0x01  // second keyframe carries a different SPS (level changed)
+        let ts = base.appendingPathComponent("changed.ts")
+        try Data(bytes).write(to: ts)
+        XCTAssertThrowsError(try TSRemuxer.remux(video: ts, to: base.appendingPathComponent("changed.mp4")))
+    }
+
     // MARK: TS assembly
 
     static let startPTS: Int64 = (1 << 33) - 9000

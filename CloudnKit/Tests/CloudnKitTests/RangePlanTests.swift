@@ -31,4 +31,14 @@ final class RangePlanTests: XCTestCase {
         XCTAssertNil(DownloadEngine.sizeMismatch(expected: -1, actual: 1))
         XCTAssertNil(DownloadEngine.sizeMismatch(expected: 1000, actual: 1))
     }
+
+    /// A 206 that starts somewhere else, or belongs to a file of another size, must not be written into the file
+    func testRangeResponseMustMatchSegment() {
+        XCTAssertNil(RangeTransfer.rangeProblem("bytes 100-199/1000", offset: 100, total: 1000))
+        XCTAssertNil(RangeTransfer.rangeProblem("bytes 100-199/*", offset: 100, total: 1000))
+        XCTAssertNil(RangeTransfer.rangeProblem(nil, offset: 100, total: 1000))
+        XCTAssertNil(RangeTransfer.rangeProblem("bytes 100-199/1000", offset: 100, total: -1))
+        XCTAssertNotNil(RangeTransfer.rangeProblem("bytes 0-199/1000", offset: 100, total: 1000))
+        XCTAssertNotNil(RangeTransfer.rangeProblem("bytes 100-199/2000", offset: 100, total: 1000))
+    }
 }

@@ -352,4 +352,28 @@ final class DownloadResilienceTests: XCTestCase {
         }
         XCTAssertLessThan(Date().timeIntervalSince(started), 30)
     }
+
+    /// TS segments: a fake image header is cut off, a cut-off tail is flagged, an error page is rejected
+    func testAlignTSSegments() throws {
+        var packet = [UInt8](repeating: 0xFF, count: 188)
+        packet[0] = 0x47
+        let three = Data(packet + packet + packet)
+        let clean = try XCTUnwrap(HLSTransfer.alignTS(three))
+        XCTAssertEqual(clean.data, three)
+        XCTAssertFalse(clean.truncated)
+
+        let fakePNG: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + [UInt8](repeating: 0, count: 60)
+        let disguised = try XCTUnwrap(HLSTransfer.alignTS(Data(fakePNG) + three))
+        XCTAssertEqual(disguised.data, three)
+        XCTAssertFalse(disguised.truncated)
+
+        let cut = try XCTUnwrap(HLSTransfer.alignTS(three + Data(packet.prefix(50))))
+        XCTAssertEqual(cut.data, three)
+        XCTAssertTrue(cut.truncated)
+
+        XCTAssertNil(HLSTransfer.alignTS(Data("<html><body>403 Forbidden</body></html>".utf8)))
+        XCTAssertTrue(HLSTransfer.looksLikeTS("https://cdn.example/seg1.ts?t=1"))
+        XCTAssertTrue(HLSTransfer.looksLikeTS("https://cdn.example/seg1.png"))
+        XCTAssertFalse(HLSTransfer.looksLikeTS("https://cdn.example/audio/seg1.aac"))
+    }
 }

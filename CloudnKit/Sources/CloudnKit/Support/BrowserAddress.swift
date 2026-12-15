@@ -4,6 +4,15 @@ import Foundation
 public enum BrowserAddress {
     public static let home = "https://duckduckgo.com/"
 
+    /// Only a complete web address can be opened directly from a saved bookmark.
+    /// Share messages can include access codes and must never become a search.
+    public static func webURL(_ text: String) -> URL? {
+        guard !text.contains(where: { $0.isWhitespace }),
+              let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", let host = url.host, !host.isEmpty else { return nil }
+        return url
+    }
+
     /// "https://x.com/a" and "x.com/a" open the site; anything else (spaces, no dot, "localhost") becomes a DuckDuckGo search
     public static func url(for input: String) -> URL? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -17,6 +26,8 @@ public enum BrowserAddress {
         }
         var components = URLComponents(string: home)!
         components.queryItems = [URLQueryItem(name: "q", value: text)]
+        // Search forms interpret a literal plus as a space (for example, "C++").
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return components.url
     }
 }

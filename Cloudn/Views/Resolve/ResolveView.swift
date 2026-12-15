@@ -27,7 +27,7 @@ struct ResolveView: View {
     @State private var importingTorrent = false
     @State private var showBookmarks = false
     /// The item tapped in the bookmarks panel: opened after the panel closes, so the result / batch progress page isn't presented mid-dismissal and dropped by the system
-    @State private var bookmarkToOpen: String?
+    @State private var bookmarkToOpen: Bookmark?
     /// URL opened by the web sniffer
     @State private var sniffTarget: SniffTarget?
     /// After a platform parse fails, ask whether to use the web sniffer instead
@@ -181,12 +181,12 @@ struct ResolveView: View {
                 open(text: retry.text)
             }) { LoginSheet(kind: $0) }
             .sheet(isPresented: $showBookmarks, onDismiss: {
-                guard let text = bookmarkToOpen else { return }
+                guard let bookmark = bookmarkToOpen else { return }
                 bookmarkToOpen = nil
-                open(text: text)
+                open(bookmark)
             }) {
                 BookmarksView { bookmark in
-                    bookmarkToOpen = bookmark.text
+                    bookmarkToOpen = bookmark
                     showBookmarks = false
                 }
                 .presentationDetents([.medium, .large])
@@ -596,7 +596,7 @@ struct ResolveView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(app.bookmarks.bookmarks.prefix(12)) { b in
-                        Button { open(text: b.text) } label: {
+                        Button { open(b) } label: {
                             VStack(alignment: .leading, spacing: 14) {
                                 markView(for: b.text, size: 22)
                                 VStack(alignment: .leading, spacing: 2) {
@@ -738,6 +738,14 @@ struct ResolveView: View {
         // The share extension also puts the link on the clipboard: since it's already open, don't prompt "There's a link on the clipboard"
         markClipboardHandled()
         open(text: text)
+    }
+
+    private func open(_ bookmark: Bookmark) {
+        if bookmark.isBrowserPage, let url = BrowserAddress.webURL(bookmark.text) {
+            sniffTarget = SniffTarget(url: url.absoluteString)
+        } else {
+            open(text: bookmark.text)
+        }
     }
 
     private func open(text: String) {

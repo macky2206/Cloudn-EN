@@ -52,6 +52,19 @@ struct SettingsView: View {
                     }
 
                     Section {
+                        Toggle("Block Ads", isOn: $settings.blocksAds)
+                        NavigationLink {
+                            AdExceptionsView()
+                        } label: {
+                            LabeledContent("Website Exceptions", value: "\(settings.adExceptions.count)")
+                        }
+                    } header: {
+                        Text("Ad Blocker")
+                    } footer: {
+                        Text("Blocks ads in the built-in browser. If a video won’t play, try adding the website to the exceptions.")
+                    }
+
+                    Section {
                         Toggle("Add Public Trackers", isOn: $settings.useExtraTrackers)
                     } header: {
                         Text("Magnet / BT")

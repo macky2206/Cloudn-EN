@@ -40,6 +40,12 @@ final class AppSettings {
     var clipboardHint: Bool {
         didSet { defaults.set(clipboardHint, forKey: "clipboardHint") }
     }
+    var blocksAds: Bool {
+        didSet { defaults.set(blocksAds, forKey: "browser.blocksAds") }
+    }
+    var adExceptions: Set<String> {
+        didSet { defaults.set(adExceptions.sorted(), forKey: "browser.adExceptions") }
+    }
     /// Automatically save videos/images to Photos when downloaded
     var autoSaveToPhotos: Bool {
         didSet { defaults.set(autoSaveToPhotos, forKey: "autoSaveToPhotos") }
@@ -142,6 +148,7 @@ final class AppSettings {
         defaults.register(defaults: [
             "maxConcurrentTasks": 3,
             "clipboardHint": true,
+            "browser.blocksAds": true,
             "autoSaveToPhotos": false,
             "notifyOnFinish": true,
             "retryCount": 3,
@@ -159,6 +166,8 @@ final class AppSettings {
         directFirst = defaults.bool(forKey: "directFirst")
         exportFolderBookmark = defaults.data(forKey: "exportFolderBookmark")
         clipboardHint = defaults.bool(forKey: "clipboardHint")
+        blocksAds = defaults.bool(forKey: "browser.blocksAds")
+        adExceptions = Set(defaults.stringArray(forKey: "browser.adExceptions") ?? [])
         autoSaveToPhotos = defaults.bool(forKey: "autoSaveToPhotos")
         notifyOnFinish = defaults.bool(forKey: "notifyOnFinish")
         liveActivity = defaults.bool(forKey: "liveActivity")

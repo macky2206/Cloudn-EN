@@ -8,6 +8,18 @@ final class BrowserAddressTests: XCTestCase {
         XCTAssertEqual(BrowserAddress.url(for: "vimeo.com/123")?.absoluteString, "https://vimeo.com/123")
     }
 
+    func testWebBookmarksRequireStandaloneHTTPAddresses() {
+        XCTAssertEqual(BrowserAddress.webURL("https://example.com/a%20b")?.host, "example.com")
+        XCTAssertNotNil(BrowserAddress.webURL("HTTP://example.com"))
+        for text in ["https://example.com/ code 1234", "example.com", "file:///tmp/a", "magnet:?xt=abc", "about:blank"] {
+            XCTAssertNil(BrowserAddress.webURL(text))
+        }
+    }
+
+    func testSearchPreservesPlusSigns() {
+        XCTAssertEqual(BrowserAddress.url(for: "C++ guide")?.absoluteString, "https://duckduckgo.com/?q=C%2B%2B%20guide")
+    }
+
     func testEverythingElseSearches() {
         XCTAssertEqual(BrowserAddress.url(for: "cat videos")?.absoluteString, "https://duckduckgo.com/?q=cat%20videos")
         XCTAssertEqual(BrowserAddress.url(for: "localhost")?.absoluteString, "https://duckduckgo.com/?q=localhost")

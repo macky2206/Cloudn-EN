@@ -96,7 +96,7 @@ Watermark-free videos and original-resolution images, with Live Photos, animated
 
 ### Other links
 
-- **Any web page**: the built-in browser sniffs mp4 / m3u8 / audio, showing each video's size, duration and quality before you download.
+- **Any web page**: the built-in browser sniffs mp4 / m3u8 / audio, showing each video's size, duration and quality before you download. Choose **Open Browser** on Resolve to search DuckDuckGo or enter a URL. Use the **More** menu to go home, share a page or open web bookmarks. Pages bookmarked here also open in the browser from Resolve.
 - **GitHub**: repositories, releases and raw links; browse folders and download assets, with private repositories and download mirrors supported.
 - **Magnet / BT**: magnet links or .torrent files; pick the files to download, verified piece by piece.
 - **Direct links**: direct file links and m3u8 (including AES-128 encrypted).
@@ -109,6 +109,8 @@ Watermark-free videos and original-resolution images, with Live Photos, animated
 - **Quality selection**: every quality at a glance, with size and resolution; highest quality by default.
 - **Subtitles**: save YouTube and Bilibili CC subtitles as SRT with one tap; they appear in the download list alongside the video.
 - **Web recording**: for videos that only play in a web page (MSE / blob), start recording and play to save it; even recording from the middle produces an MP4 with correct timestamps.
+
+**Browser ad blocking** is on by default. It filters third-party scripts, images and styles from a local list of ad networks. It leaves media and streaming requests alone, so some video ads may still play. If a player needs a blocked script, choose **More → Allow Ads on [hostname]**. Cloudn remembers that exact host on this device and reloads the page. Switch the same option off to restore blocking, or use **Block Ads** to change the global setting. Finish recording before changing either setting. In **Settings → Ad Blocker → Website Exceptions**, enter a hostname or paste a link to add a site. Tap the minus button or swipe left to remove one.
 
 ### Downloads
 

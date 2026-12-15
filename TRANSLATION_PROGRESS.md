@@ -45,7 +45,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `Cloudn/Views/Accounts/PasswordLoginView.swift` | 23 | 0 | ✅ done |
 | `Cloudn/Views/Accounts/PlatformLayoutView.swift` | 20 | 0 | ✅ done |
 | `Cloudn/Views/Accounts/WebDAVLoginView.swift` | 13 | 0 | ✅ done |
-| `Cloudn/Views/Accounts/WebLoginView.swift` | 72 | 1 | ✅ done |
+| `Cloudn/Views/Accounts/WebLoginView.swift` | 72 | 0 | ✅ done |
 | `Cloudn/Views/Components/DocumentPicker.swift` | 19 | 0 | ✅ done |
 | `Cloudn/Views/Components/DownloadStateControl.swift` | 14 | 0 | ✅ done |
 | `Cloudn/Views/Components/FileIcon.swift` | 1 | 0 | ✅ done |
@@ -114,7 +114,7 @@ Regenerate with `python tools/i18n.py progress`. Rules and glossary: [TRANSLATIO
 | `CloudnKit/Sources/CloudnKit/Share/Pan115Offline.swift` | 27 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan123.swift` | 74 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/Pan123Offline.swift` | 22 | 0 | ✅ done |
-| `CloudnKit/Sources/CloudnKit/Share/PasswordLogin.swift` | 94 | 2 | ✅ done |
+| `CloudnKit/Sources/CloudnKit/Share/PasswordLogin.swift` | 94 | 1 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/PikPak.swift` | 95 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/PikPakDrive.swift` | 38 | 0 | ✅ done |
 | `CloudnKit/Sources/CloudnKit/Share/QuarkFamily.swift` | 86 | 1 | ✅ done |

@@ -8,6 +8,9 @@ struct Bookmark: Codable, Identifiable, Hashable {
     var text: String
     var source: String
     var createdAt = Date()
+
+    static let browserSource = "Browser"
+    var isBrowserPage: Bool { source == Self.browserSource }
 }
 
 /// Bookmarked links and recent resolve history (JSON file)

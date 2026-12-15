@@ -102,7 +102,7 @@ struct WebLoginView: View {
             case .quark: "You can sign in with a phone verification code; if only a QR code shows, switch the sign-in method on the page"
             case .xunlei, .pan123: "Detected automatically after signing in; if not, tap \"Done\""
             case .aliyun: "Switch to SMS code or password sign-in (the QR code needs another device to scan); detected automatically after signing in"
-            case .douyin: "Tap \"登录\" (Log in) at the top right and sign in with a phone verification code; detected automatically after signing in"
+            case .douyin: "Tap Log in at the top right and enter the verification code sent to your phone. Cloudn detects when you sign in."
             case .pixiv: "Sign in with your pixiv account and password; Google / Apple sign-in doesn't work in an embedded web page"
             case .tiktok: "Choose \"Use phone / email / username\"; Google / Apple sign-in doesn't work in an embedded web page"
             case .twitter, .instagram, .threads, .reddit, .facebook: "Sign in with your account and password; Google / Apple sign-in doesn't work in an embedded web page"

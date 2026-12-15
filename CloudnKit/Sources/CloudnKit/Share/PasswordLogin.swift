@@ -89,8 +89,7 @@ struct Pan123Login: PasswordLogin {
         guard let json = r.json, json.isObject else { throw CloudnError("123Pan sign-in failed (HTTP \(r.status))") }
         // The sign-in API's success code is 200 (other APIs use 0)
         guard json["code"].int == 200, case let token = json["data"]["token"].string, !token.isEmpty else {
-            let msg = json["message"].string
-            throw CloudnError(msg.contains("密码") || msg.contains("账号") ? msg : "123Pan sign-in failed; check your account and password")
+            throw CloudnError("123Pan sign-in failed. Check your account and password.", code: json["code"].int)
         }
         return token
     }

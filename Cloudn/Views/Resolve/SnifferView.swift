@@ -99,14 +99,20 @@ struct SnifferView: View {
                     }
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
-                            Button { browser.retry() } label: { Label("Reload", glyph: .refresh) }
-                            Button {
-                                Clipboard.copy(browser.currentURL)
-                                app.show("Page URL copied")
-                            } label: { Label("Copy Page URL", glyph: .link) }
-                            if let url = URL(string: browser.currentURL) {
-                                Button { UIApplication.shared.open(url) } label: { Label("Open in Safari", glyph: .share) }
+                            adBlockControls
+                            Button { browser.navigate(BrowserAddress.home) } label: {
+                                Label("Home", systemImage: "house")
                             }
+                            pageActions
+                            Menu {
+                                ForEach(app.bookmarks.bookmarks.filter { BrowserAddress.webURL($0.text) != nil }) { bookmark in
+                                    Button { browser.navigate(bookmark.text) } label: {
+                                        Text(bookmark.title)
+                                        Text(bookmark.text)
+                                    }
+                                }
+                            } label: { Label("Web Bookmarks", glyph: .star) }
+                            .disabled(!app.bookmarks.bookmarks.contains { BrowserAddress.webURL($0.text) != nil })
                         } label: {
                             IconView(.more, size: 20).foregroundStyle(Color.ink)
                         }
@@ -120,6 +126,44 @@ struct SnifferView: View {
         .sensoryFeedback(.success, trigger: browser.medias.isEmpty) { wasEmpty, isEmpty in wasEmpty && !isEmpty }
         // Still recording when the sniffer closes: discard (saving in progress is unaffected), and fully stop the web page and background probing
         .onDisappear { browser.shutdown() }
+    }
+
+    private var adBlockControls: some View {
+        Section {
+            Toggle("Block Ads", isOn: Binding(
+                get: { browser.blocksAds },
+                set: { browser.setBlocking($0) }
+            ))
+            if browser.blocksAds, let host = BrowserAdBlock.exceptionHost(browser.currentURL) {
+                Toggle("Allow Ads on \(host)", isOn: Binding(
+                    get: { browser.adExceptions.contains(host) },
+                    set: { browser.setException($0, host: host) }
+                ))
+            }
+            if browser.blockerFailed { Text("Ad blocker unavailable") }
+        }
+        .disabled(browser.recording || browser.savingRecording || browser.updatingRules || browser.loading)
+    }
+
+    @ViewBuilder
+    private var pageActions: some View {
+        if let url = BrowserAddress.webURL(browser.currentURL) {
+            let saved = app.bookmarks.isBookmarked(url.absoluteString)
+            Button {
+                let title = browser.title.isEmpty ? (url.host ?? url.absoluteString) : browser.title
+                app.bookmarks.toggle(title: title, text: url.absoluteString, source: Bookmark.browserSource)
+                app.show(saved ? "Bookmark removed" : "Bookmarked")
+            } label: {
+                Label(saved ? "Remove Bookmark" : "Bookmark Page", systemImage: saved ? "star.slash" : "star")
+            }
+            .disabled(browser.loading)
+            Button {
+                Clipboard.copy(url.absoluteString)
+                app.show("Page URL copied")
+            } label: { Label("Copy Page URL", glyph: .link) }
+            ShareLink(item: url) { Label("Share Page", systemImage: "square.and.arrow.up") }
+            Button { UIApplication.shared.open(url) } label: { Label("Open in Safari", systemImage: "safari") }
+        }
     }
 
     /// The page didn't open (offline, wrong address, certificate problem): explain why and offer retry, instead of a blank screen
@@ -280,10 +324,21 @@ struct SnifferView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.go)
-                .onSubmit { browser.navigate(address) }
+                .onSubmit {
+                    browser.navigate(address)
+                    addressFocused = false
+                }
             if addressFocused && !address.isEmpty {
                 Button { address = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.ink3) }
                     .accessibilityLabel("Clear")
+            }
+            if !addressFocused {
+                Button { browser.loading ? browser.stop() : browser.retry() } label: {
+                    Image(systemName: browser.loading ? "xmark" : "arrow.clockwise")
+                        .frame(width: 32, height: 38)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(browser.loading ? "Stop Loading" : "Reload")
             }
         }
         .font(.subheadline)
@@ -293,7 +348,7 @@ struct SnifferView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .background(.bar)
-        .onChange(of: addressFocused) { _, focused in if focused { address = browser.currentURL } }
+        .onChange(of: addressFocused) { _, _ in address = browser.currentURL }
         .onChange(of: browser.currentURL, initial: true) { _, url in if !addressFocused { address = url } }
     }
 
@@ -309,7 +364,7 @@ struct SnifferView: View {
             Button { browser.showingList = true } label: {
                 HStack(spacing: 6) {
                     if browser.loading { Spinner(size: 14) }
-                    Text(browser.medias.isEmpty ? (browser.loading ? "Looking for videos…" : "Caught automatically after playing") : "Found \(browser.medias.count) media")
+                    Text(browser.medias.isEmpty ? (browser.loading ? "Looking for videos…" : "Play a video to detect it") : "Media (\(browser.medias.count))")
                 }
             }
             .buttonStyle(PillButtonStyle(kind: browser.medias.isEmpty ? .secondary : .primary, height: 36))
@@ -422,6 +477,12 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     private(set) var loading = false
+    private let settings = AppModel.shared.settings
+    var blocksAds: Bool { settings.blocksAds }
+    var adExceptions: Set<String> { settings.adExceptions }
+    private(set) var updatingRules = false
+    private(set) var blockerFailed = false
+    @ObservationIgnored private var pendingPage: URL?
     /// Why the page couldn't open (shows an error card); cleared when a new navigation starts
     private(set) var loadError: String?
     /// Whether a page has ever displayed successfully: later navigation failures (a bad link) don't cover the shown page
@@ -482,8 +543,50 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         controller.add(WeakMessageHandler(self), name: "cloudnSniff")
         controller.add(WeakMessageHandler(self), name: "cloudnMSE")
         webView.navigationDelegate = self
-        if let target = URL(string: url) { webView.load(URLRequest(url: target)) }
+        pendingPage = URL(string: url)
+        applyAdRules()
         sourceScanTask = Task { [weak self] in await self?.scanSource(url) }
+    }
+
+    func setBlocking(_ enabled: Bool) {
+        guard !recording, !savingRecording, !updatingRules else { return }
+        settings.blocksAds = enabled
+        applyAdRules()
+    }
+
+    func setException(_ allowed: Bool, host: String) {
+        guard !recording, !savingRecording, !updatingRules else { return }
+        if allowed { settings.adExceptions.insert(host) } else { settings.adExceptions.remove(host) }
+        applyAdRules()
+    }
+
+    // Install before the first request. Keep the same web view, script handlers
+    // and download state even if WebKit cannot compile the local rules.
+    private func applyAdRules() {
+        updatingRules = true
+        let startingURL = currentURL
+        let finish: (WKContentRuleList?) -> Void = { [weak self] list in
+            guard let self, !self.isShutDown else { return }
+            let controller = self.webView.configuration.userContentController
+            controller.removeAllContentRuleLists()
+            if let list { controller.add(list) }
+            self.blockerFailed = self.blocksAds && list == nil
+            self.updatingRules = false
+            guard !self.recording, !self.savingRecording else { return }
+            if let url = self.pendingPage {
+                self.pendingPage = nil
+                self.webView.load(URLRequest(url: url))
+            } else if !self.loading && self.currentURL == startingURL {
+                self.retry()
+            }
+        }
+        guard blocksAds, let json = try? BrowserAdBlock.rules(exceptions: adExceptions) else {
+            finish(nil)
+            return
+        }
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: "Cloudn.BrowserAds", encodedContentRuleList: json
+        ) { list, _ in finish(list) }
     }
 
     /// Audio/video URLs written directly in the page source (og:video, <video> tags, .m3u8 / .mp4 in scripts): done alongside page loading,
@@ -681,13 +784,22 @@ final class SnifferBrowser: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         guard let target = BrowserAddress.url(for: input) else { return }
         loadError = nil
         currentURL = target.absoluteString
-        webView.load(URLRequest(url: target))
+        if updatingRules { pendingPage = target } else { webView.load(URLRequest(url: target)) }
         sourceScanTask?.cancel()
         sourceScanTask = Task { [weak self] in await self?.scanSource(target.absoluteString) }
     }
 
+    func stop() {
+        pendingPage = nil
+        sourceScanTask?.cancel()
+        webView.stopLoading()
+        loading = false
+        refreshState()
+    }
+
     /// Reload; if the page never opened successfully, the webView has no URL and reload does nothing, so load the original URL again
     func retry() {
+        guard !updatingRules else { return }
         loadError = nil
         if committed {
             webView.reload()

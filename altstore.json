@@ -26,6 +26,16 @@
       ],
       "versions": [
         {
+          "version": "1.4.4",
+          "buildVersion": "17",
+          "date": "2026-12-15T02:26:33Z",
+          "localizedDescription": "# Cloudn EN 1.4.4\n\nFixes for videos that finished downloading but came out damaged partway through.\n\n## Fixes\n\n- **m3u8 videos**: each segment is now checked before it's kept. Error pages, cut-off segments and segments disguised behind a fake image header are retried or cleaned up, instead of turning into a broken spot in the video.\n- **Videos that change settings midway** (often inserted ads at another resolution): these are now kept as the original TS file, which plays correctly, instead of an MP4 that shows garbage after the change.\n- **Multi-connection downloads**: a server reply for the wrong part of the file, or from a file of a different size, is now rejected and retried instead of being written into the file.\n\n## Installation\n\nAdd `https://raw.githubusercontent.com/macky2206/Cloudn-EN/main/altstore.json` as a source in AltStore / SideStore to get updates, or download `Cloudn-v1.4.4.ipa` below, sign it and install (iOS 17 or later).",
+          "downloadURL": "https://github.com/macky2206/Cloudn-EN/releases/download/v1.4.4/Cloudn-v1.4.4.ipa",
+          "size": 9057131,
+          "sha256": "2db7d7db65402b2928330de232ff0ef4fd4969311b71960ea8b4101b6459efc7",
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4.3",
           "buildVersion": "16",
           "date": "2026-12-13T15:40:38Z",

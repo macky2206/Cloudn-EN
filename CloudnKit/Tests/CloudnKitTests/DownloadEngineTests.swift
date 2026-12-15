@@ -121,6 +121,34 @@ final class DownloadEngineTests: XCTestCase {
         }
     }
 
+    func testRenewedBrowserStreamKeepsTaskAndMatchingSegments() async throws {
+        let engine = makeEngine(connections: 1)
+        let first = DownloadRequest(url: "\(server!)/stream/oldsignature/video/1700000000/123456/master.m3u8",
+                                    headers: ["Referer": "\(server!)/e/clip"], fileName: "clip.mp4", kind: .hls, source: "Web Sniffer")
+        let action = await engine.enqueueBrowserStream(first)
+        XCTAssertEqual(action, .added)
+        let initial = await engine.snapshot()
+        let id = try XCTUnwrap(initial.first?.id)
+        let failed = try await wait(engine, id, for: .failed)
+        XCTAssertEqual(failed.segmentsDone, 1)
+        var fresh = first
+        fresh.url = "\(server!)/stream/newsignature/video/1800000000/123456/master.m3u8"
+        fresh.headers["User-Agent"] = "new browser"
+        let update = await engine.enqueueBrowserStream(fresh)
+        XCTAssertEqual(update, .resumed)
+        let done = try await wait(engine, id, for: .completed)
+        XCTAssertEqual(done.request.url, fresh.url)
+        XCTAssertEqual(done.request.headers, fresh.headers)
+        let data = try Data(contentsOf: XCTUnwrap(engine.fileURL(for: done)))
+        XCTAssertEqual(data.count, 1880)
+        XCTAssertEqual(data.dropFirst().first, 97)
+        XCTAssertEqual(data.last, 98)
+        let repeatTap = await engine.enqueueBrowserStream(first)
+        XCTAssertEqual(repeatTap, .completed)
+        let final = await engine.snapshot()
+        XCTAssertEqual(final.map(\.id), [id])
+    }
+
     func testHLSRetriesBadBodiesBeforeReloadingExpiredPlaylist() async throws {
         let engine = makeEngine()
         let id = await engine.enqueue(DownloadRequest(url: "\(server!)/hls/burst.m3u8", fileName: "burst.mp4", kind: .hls))

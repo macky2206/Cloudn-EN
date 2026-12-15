@@ -122,6 +122,9 @@ public struct DownloadRequest: Codable, Sendable, Hashable {
     public var mirrors: [DownloadSource]?
     /// Re-fetch info for non-share sources (missing in old task tables)
     public var refresh: RefreshSource?
+    /// Optional probe facts for matching a renewed Web Sniffer playlist.
+    public var streamHeight: Int?
+    public var streamDuration: Double?
 
     /// Whether the link can be re-fetched after the direct link expires
     public var canRefresh: Bool { origin != nil || refresh != nil }

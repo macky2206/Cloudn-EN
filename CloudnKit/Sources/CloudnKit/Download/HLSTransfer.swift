@@ -197,6 +197,7 @@ struct HLSTransfer {
     let retryCount: Int
     let client: HTTPClient
     var limiter: RateLimiter?
+    var previousPlaylist: String? = nil
     private(set) var refreshed = false
 
     private var requestHeaders: [(String, String)] {
@@ -281,16 +282,30 @@ struct HLSTransfer {
     private func prepareResume(_ playlist: M3U8, in dir: URL, name: String) throws {
         let file = dir.appendingPathComponent(name + ".segments")
         let previous = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        let map = [playlist.mapURL ?? "", playlist.mapRange?.header ?? ""]
-        let ids = playlist.segments.map { segment in
-            let key = segment.key
-            let fields: [String] = map + [String(segment.sequence), segment.url, segment.range?.header ?? "",
-                                         key?.method ?? "", key?.uri ?? "", key?.iv?.base64EncodedString() ?? ""]
-            return SHA256Hasher.hex(Data(fields.joined(separator: "\n").utf8))
+        func identities(_ address: (String) -> String) -> [String] {
+            let map = [playlist.mapURL.map(address) ?? "", playlist.mapRange?.header ?? ""]
+            return playlist.segments.map { segment in
+                let key = segment.key
+                let keyURL = key.map { address($0.uri) } ?? ""
+                let fields: [String] = map + [String(segment.sequence), address(segment.url), segment.range?.header ?? "",
+                                             key?.method ?? "", keyURL, key?.iv?.base64EncodedString() ?? ""]
+                return SHA256Hasher.hex(Data(fields.joined(separator: "\n").utf8))
+            }
         }
+        let ids = identities { $0 }
         let manifest = ids.joined(separator: "\n")
         guard previous != manifest else { return }
         let old = previous.split(separator: "\n").map(String.init)
+        // For a matched video, allow a renewed directory only when the entire
+        // VOD layout reproduces the old manifest, including ranges, keys and IVs.
+        if !playlist.isLive, old.count == ids.count, let previousPlaylist,
+           let before = URL(string: previousPlaylist), let after = URL(string: url) {
+            let prior = identities { SniffedStream.previousResource($0, from: after, to: before) }
+            if prior == old {
+                try manifest.write(to: file, atomically: true, encoding: .utf8)
+                return
+            }
+        }
         let fm = FileManager.default
         let state = AppendState.load(in: dir, name: name)
         if state.count > 0 && (state.count > ids.count || !ids.prefix(state.count).elementsEqual(old.prefix(state.count))) {

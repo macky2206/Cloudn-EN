@@ -132,6 +132,11 @@ final class DownloadStore {
         Task { await engine.enqueue(request) }
     }
 
+    func enqueueBrowserStream(_ request: DownloadRequest) async -> DownloadEngine.StreamAction {
+        if UserDefaults.standard.bool(forKey: "notifyOnFinish") { Notifier.requestAuthorizationIfNeeded() }
+        return await engine.enqueueBrowserStream(request)
+    }
+
     func enqueue(link: DownloadLink, platform: SharePlatform, folder: String, origin: ShareOrigin?, group: DownloadGroup? = nil, slot: Int = 0,
                  mirrors: [DownloadLink] = [], refresh: RefreshSource? = nil) {
         let kind: DownloadKind = link.url.contains(".m3u8") ? .hls : .file

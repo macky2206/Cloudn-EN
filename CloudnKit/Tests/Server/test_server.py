@@ -55,6 +55,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "Content-Range": f"bytes {start}-{end}/{len(data)}", "Accept-Ranges": "bytes",
                     "Content-Type": "application/octet-stream"})
             return self.send_bytes(200, data, {"Content-Type": "application/octet-stream"})
+        # The old link can only serve the first segment. The replacement can
+        # only serve the second, so a successful join proves reuse on disk.
+        renewed = re.fullmatch(r"/stream/(oldsignature|newsignature)/video/\d{10}/123456/(master.m3u8|a.ts|b.ts)", path)
+        if renewed:
+            old = renewed.group(1) == "oldsignature"
+            part = renewed.group(2)
+            if part == "master.m3u8":
+                return self.send_bytes(200, b"#EXTM3U\n#EXTINF:4,\na.ts\n#EXTINF:4,\nb.ts\n#EXT-X-ENDLIST\n")
+            if (part == "a.ts") != old:
+                return self.send_bytes(404, b"gone")
+            return self.send_bytes(200, (b"G" + part[0].encode() * 187) * 5)
         if path == "/hls/burst.m3u8":
             if self.headers.get("Cache-Control") == "no-cache":
                 return self.send_bytes(404, b"playlist expired")

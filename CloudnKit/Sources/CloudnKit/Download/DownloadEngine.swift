@@ -21,6 +21,8 @@ public actor DownloadEngine {
     private var onFailed: (@Sendable (DownloadItem) async -> Void)?
 
     private var items: [DownloadItem]
+    /// Used only for matching the previous on-disk segment hashes on resume.
+    private var previousPlaylists: [UUID: String] = [:]
     private var runners: [UUID: Task<Void, Never>] = [:]
     private var progress: [UUID: TransferProgress] = [:]
     private var lastBytes: [UUID: (Int64, Date)] = [:]
@@ -149,6 +151,29 @@ public actor DownloadEngine {
         return item.id
     }
 
+    public enum StreamAction: Equatable, Sendable { case added, resumed, active, completed }
+
+    /// Match and enqueue on the engine actor so simultaneous taps can't create
+    /// duplicates before the next UI snapshot arrives.
+    public func enqueueBrowserStream(_ request: DownloadRequest) -> StreamAction {
+        let matches = items.filter { SniffedStream.matches($0.request, request) }
+        if matches.contains(where: { $0.status.isActive }) { return .active }
+        if matches.contains(where: { $0.status == .completed }) { return .completed }
+        guard let item = matches.max(by: { $0.receivedBytes < $1.receivedBytes }),
+              let i = index(item.id) else {
+            enqueue(request)
+            return .added
+        }
+        if request.url != item.request.url {
+            previousPlaylists[item.id] = item.request.url
+        }
+        items[i].request.streamHeight = request.streamHeight ?? item.request.streamHeight
+        items[i].request.streamDuration = request.streamDuration ?? item.request.streamDuration
+        suspended = false
+        replaceLink(item.id, url: request.url, headers: request.headers, kind: .hls)
+        return .resumed
+    }
+
     public func pause(_ id: UUID) {
         pause([id])
     }
@@ -270,6 +295,7 @@ public actor DownloadEngine {
             runIds[item.id] = nil
             lastRunner[item.id]?.cancel()
             lastRunner[item.id] = nil
+            previousPlaylists[item.id] = nil
             handingOff.remove(item.id)
             handOffBlocked.remove(item.id)
             progress[item.id] = nil
@@ -338,12 +364,13 @@ public actor DownloadEngine {
         let run = UUID()
         runIds[id] = run
         let previous = lastRunner[id]
+        let previousPlaylist = previousPlaylists.removeValue(forKey: id)
         let runner = Task { [weak self] in
             // The previous run (paused / cancelled for a link change) may still be wrapping up (like remuxing, concatenating): wait for it to fully exit before starting, so the two runs don't write the same files
             await previous?.value
             guard let self, !Task.isCancelled else { return }
             do {
-                let output = try await self.perform(item, box: box, config: config, run: run)
+                let output = try await self.perform(item, box: box, config: config, run: run, previousPlaylist: previousPlaylist)
                 if Task.isCancelled { return }
                 await self.finish(id, output: output, run: run)
             } catch is CancellationError {
@@ -375,7 +402,8 @@ public actor DownloadEngine {
         }
     }
 
-    private nonisolated func perform(_ item: DownloadItem, box: TransferProgress, config: DownloadSettings, run: UUID) async throws -> URL {
+    private nonisolated func perform(_ item: DownloadItem, box: TransferProgress, config: DownloadSettings, run: UUID,
+                                     previousPlaylist: String?) async throws -> URL {
         let dir = workDir(item.id)
         let fm = FileManager.default
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -402,7 +430,7 @@ public actor DownloadEngine {
         case .hls:
             let result = try await HLSTransfer(url: request.url, headers: request.headers, workDir: dir.appendingPathComponent("hls"),
                                                progress: box, connections: connections, retryCount: config.retryCount,
-                                               client: client, limiter: limiter).run()
+                                               client: client, limiter: limiter, previousPlaylist: previousPlaylist).run()
             // Each run uses its own output file: even if the old run hasn't stopped after pausing, it won't write the same file as the new run
             let output = dir.appendingPathComponent("merged-\(run.uuidString.prefix(8)).mp4")
             // TS: Photos / Files mostly can't play it, so remux to MP4 (merging a separate audio track that's also TS); fall back to the original .ts if remuxing fails

@@ -475,7 +475,7 @@ private struct SnifferPage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            DownloadStateControl(item: app.downloads.itemsByURL[media.url],
+            DownloadStateControl(item: controlItem(for: media),
                                  busy: enqueuing.contains(media.url)) { download(media) }
         }
         .contextMenu {
@@ -486,8 +486,15 @@ private struct SnifferPage: View {
         }
     }
 
+    private func controlItem(for media: SniffedMedia) -> DownloadItem? {
+        let item = app.downloads.itemsByURL[media.url]
+        // A re-detected URL can have new headers even if the path is unchanged.
+        if media.kind == .hls, item?.status == .failed || item?.status == .paused { return nil }
+        return item
+    }
+
     private func download(_ media: SniffedMedia) {
-        if app.downloads.items.contains(where: { $0.request.url == media.url && $0.status != .failed }) {
+        if media.kind != .hls && app.downloads.items.contains(where: { $0.request.url == media.url && $0.status != .failed }) {
             app.show("Already in the download list")
             return
         }
@@ -496,17 +503,24 @@ private struct SnifferPage: View {
             defer { enqueuing.remove(media.url) }
             let headers = await browser.headers(for: media)
             let base = FileNames.base(media.title, fallback: URL(string: media.page)?.host ?? "video")
-            let request: DownloadRequest
             switch media.kind {
             case .hls:
-                request = DownloadRequest(url: media.url, headers: headers, fileName: base + ".mp4", kind: .hls, source: "Web Sniffer")
+                var request = DownloadRequest(url: media.url, headers: headers, fileName: base + ".mp4", kind: .hls, source: "Web Sniffer")
+                if let height = media.info?.height, height > 0 { request.streamHeight = height }
+                request.streamDuration = media.info?.duration
+                switch await app.downloads.enqueueBrowserStream(request) {
+                case .added: app.show("Added to downloads")
+                case .resumed: app.show("Link updated. Resuming download")
+                case .active: app.show("Already downloading")
+                case .completed: app.show("Already downloaded")
+                }
             case .video, .audio:
                 let ext = URL(string: media.url)?.pathExtension.lowercased() ?? ""
                 let fallback = media.kind == .audio ? "m4a" : "mp4"
                 let name = base + "." + (ext.isEmpty || ext.count > 5 ? fallback : ext)
-                request = DownloadRequest(url: media.url, headers: headers, fileName: name, kind: .file, source: "Web Sniffer")
+                let request = DownloadRequest(url: media.url, headers: headers, fileName: name, kind: .file, source: "Web Sniffer")
+                if app.downloads.enqueue(request) { app.show("Added to downloads") }
             }
-            if app.downloads.enqueue(request) { app.show("Added to downloads") }
         }
     }
 }

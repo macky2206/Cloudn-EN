@@ -118,7 +118,8 @@ Watermark-free videos and original-resolution images, with Live Photos, animated
 
 ### Downloads
 
-- Multi-connection chunks and resume; expired direct links are fetched again automatically.
+- Multi-connection downloads support resuming. Cloudn can refresh expired links when the original source is available.
+- **Expired browser m3u8 link?** Keep the failed or paused task, reopen the video and tap the fresh stream in Found Media. When the page and stream identifiers match, Cloudn updates the same task and checks the playlist before reusing saved segments. Different qualities or unrelated videos can start separate tasks.
 - Keeps downloading in the background and on the Lock Screen, with a notification when done; Live Activities on the Lock Screen and in the Dynamic Island.
 - Global speed limit, retry count, per-platform connection count, network proxy.
 - m3u8 / TS converted to MP4 automatically; separate audio and video tracks (e.g. Bilibili) merged losslessly into one file.

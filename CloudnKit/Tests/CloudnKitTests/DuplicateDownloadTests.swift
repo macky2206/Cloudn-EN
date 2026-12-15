@@ -9,6 +9,40 @@ final class DuplicateDownloadTests: XCTestCase {
         return item
     }
 
+    func testBrowserStreamUsesPageAssetAndQuality() {
+        var old = DownloadRequest(url: "https://one.example/stream/oldsignature/video/1700000000/123456/master.m3u8",
+                                  headers: ["Referer": "https://one.example/e/clip"], fileName: "video.mp4", kind: .hls, source: "Web Sniffer")
+        var fresh = old
+        fresh.url = "https://two.example/stream/newsignature/video/1800000000/123456/master.m3u8"
+        fresh.headers["Referer"] = "https://two.example/e/clip"
+        XCTAssertTrue(SniffedStream.matches(old, fresh))
+        var different = fresh
+        different.url = fresh.url.replacingOccurrences(of: "123456", with: "999999")
+        XCTAssertFalse(SniffedStream.matches(old, different))
+        different = fresh
+        different.headers["Referer"] = "https://two.example/e/other"
+        XCTAssertFalse(SniffedStream.matches(old, different))
+        old.streamHeight = 720
+        fresh.streamHeight = 1080
+        XCTAssertFalse(SniffedStream.matches(old, fresh))
+        fresh.streamHeight = 720
+        old.streamDuration = 600
+        fresh.streamDuration = 30
+        XCTAssertFalse(SniffedStream.matches(old, fresh))
+    }
+
+    func testSignedQueryPreservesNonSigningParameters() {
+        let old = DownloadRequest(url: "https://cdn.example/master.m3u8?id=42&sig=old",
+                                  headers: ["Referer": "https://host.example/watch/42"], fileName: "video.mp4", kind: .hls, source: "Web Sniffer")
+        var fresh = old
+        fresh.url = "https://cdn.example/master.m3u8?id=42&sig=new"
+        XCTAssertTrue(SniffedStream.matches(old, fresh))
+        fresh.url = "https://cdn.example/master.m3u8?id=43&sig=new"
+        XCTAssertFalse(SniffedStream.matches(old, fresh))
+        fresh.url = "https://cdn.example/master.m3u8?id=42&sig=new&quality=720"
+        XCTAssertFalse(SniffedStream.matches(old, fresh))
+    }
+
     func testMatchesUnfinishedSameFile() {
         let new = DownloadRequest(url: "https://a.example/new", fileName: "movie.mp4")
         XCTAssertTrue(item("movie.mp4", status: .failed).isUnfinishedCopy(of: new))
